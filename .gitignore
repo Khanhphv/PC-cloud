@@ -1,0 +1,18 @@
+# Build artifacts (binary build bằng build.sh)
+dist/
+
+# Secrets / cấu hình máy local
+.env
+
+# Dữ liệu runtime (SQLite của pc-server)
+pc-server/data/
+
+# Log
+*.log
+
+# macOS
+.DS_Store
+
+# Go
+*.test
+*.out

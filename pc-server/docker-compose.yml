@@ -1,0 +1,29 @@
+# Chạy: docker compose up -d --build
+# Biến môi trường đặt trong file .env (copy từ .env.example)
+services:
+  server:
+    build: .
+    container_name: pc-server
+    restart: unless-stopped
+    command:
+      - -token=${AGENT_TOKEN:?cần AGENT_TOKEN trong .env}
+      - -api-token=${API_TOKEN:-}
+      - -ts-authkey=${TS_AUTHKEY:-}
+      - -ts-login-server=${TS_LOGIN_SERVER:-}
+    ports:
+      - "8080:8080"           # truy cập trực tiếp trên máy: http://localhost:8080
+    volumes:
+      - ./data:/data          # SQLite nằm ở ./data/pcdata.db
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: pc-ngrok
+    restart: unless-stopped
+    depends_on: [server]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?cần NGROK_AUTHTOKEN trong .env}
+    # URL ngẫu nhiên, đổi mỗi lần chạy lại. Nếu có static domain miễn phí của ngrok, đổi dòng dưới thành:
+    #   command: http server:8080 --url=ten-cua-ban.ngrok-free.app
+    command: http server:8080
+    ports:
+      - "4040:4040"           # trang quản lý ngrok: http://localhost:4040 (xem URL public)

@@ -1,0 +1,22 @@
+//go:build !windows
+
+package hostsetup
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+)
+
+// Ngoài Windows: chỉ báo cáo "unsupported".
+func platSupported() bool                                     { return false }
+func isElevated() bool                                        { return false }
+func sunshinePaths() (string, string)                         { return "", "" }
+func tailscaleExe() string                                    { return "" }
+func sunshineService() (string, bool, bool)                   { return "", false, false }
+func restartService(context.Context, string) error            { return errors.New("unsupported") }
+func fileVersion(string) string                               { return "" }
+func runMSI(context.Context, string, string, ...string) error { return errors.New("unsupported") }
+func hideWindow(*exec.Cmd)                                    {}
+func protect(b []byte) ([]byte, error)                        { return nil, errors.New("unsupported") }
+func unprotect(b []byte) ([]byte, error)                      { return nil, errors.New("unsupported") }
