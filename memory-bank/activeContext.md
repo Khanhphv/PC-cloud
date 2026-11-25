@@ -8,6 +8,7 @@ Bước 3 trong lộ trình (xem `CLAUDE.md` § Lộ trình): **chạy thật tr
 
 ## Vừa làm
 
+- Xóa ngrok khỏi dự án: `docker-compose.yml`, `.env.example`, các README, `CLAUDE.md` — chuyển sang tự port-forward/reverse proxy cổng `8080` khi cần truy cập server từ Internet (2026-11-25).
 - Rà soát `CLAUDE.md` và `README.md` ở root đối chiếu với code thực tế (tên service Sunshine, URL MSI, tên trường CSRF, Docker image, Task Scheduler, chu kỳ gửi message) — khớp hoàn toàn, không cần sửa (2026-11-25).
 - Thêm memory bank này + rule đọc/cập nhật trong `CLAUDE.md` (2026-11-25).
 

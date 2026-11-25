@@ -3,7 +3,7 @@
 Giả lập nhiều tiệm và nhiều máy gửi số liệu về `pc-server`, để test báo cáo khi chưa có máy thật. Simulator sinh sẵn 14 ngày dữ liệu lịch sử, sau đó tiếp tục gửi realtime.
 
 ```bash
-./dist/pc-simulator-mac-arm64 -server wss://<url-ngrok>/ws -token <AGENT_TOKEN> -venues 3 -machines 10
+./dist/pc-simulator-mac-arm64 -server ws://<dia-chi-server>/ws -token <AGENT_TOKEN> -venues 3 -machines 10
 # hoặc gửi thẳng vào server trên máy: -server ws://127.0.0.1:8080/ws
 ```
 

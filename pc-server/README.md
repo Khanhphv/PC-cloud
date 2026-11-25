@@ -2,26 +2,23 @@
 
 Server điều phối: nhận dữ liệu từ agent qua WebSocket, lưu SQLite, có API JSON để xem thông tin kết nối và ghép nối Moonlight.
 
-## Chạy bằng Docker + ngrok
+## Chạy bằng Docker
 
 ```bash
-cp .env.example .env      # rồi điền AGENT_TOKEN, API_TOKEN, NGROK_AUTHTOKEN
+cp .env.example .env      # rồi điền AGENT_TOKEN, API_TOKEN
 docker compose up -d --build
 docker compose logs -f server
 ```
 
-Lấy URL public của ngrok bằng một trong hai cách:
-- Mở http://localhost:4040
-- Hoặc: `curl -s localhost:4040/api/tunnels | grep -o 'https://[^"]*'`
-
-Agent kết nối bằng `wss://<url-ngrok>/ws`, ví dụ:
+Server lắng nghe ở `:8080` (map ra `localhost:8080`). Muốn agent ở xa kết nối vào thì tự port-forward
+cổng này trên router (hoặc đặt sau reverse proxy/VPN riêng) rồi dùng địa chỉ đó, ví dụ:
 ```
-pc-agent.exe -server wss://abcd-1-2-3-4.ngrok-free.app/ws -token <AGENT_TOKEN>
+pc-agent.exe -server ws://<ip-hoac-domain-cua-ban>:8080/ws -token <AGENT_TOKEN>
 ```
 
 Gọi API:
 ```bash
-curl -H "Authorization: Bearer <API_TOKEN>" https://<url-ngrok>/api/agents
+curl -H "Authorization: Bearer <API_TOKEN>" http://localhost:8080/api/agents
 ```
 
 Dừng: `docker compose down`. Dữ liệu vẫn giữ trong `./data`.
@@ -55,6 +52,7 @@ go run . -token <AGENT_TOKEN> -api-token <API_TOKEN>
 | `GET /api/report/idle-by-hour` | % máy rảnh theo giờ |
 | `GET /api/report/network` | Tổng hợp mạng theo IP public |
 
-## Lưu ý khi chạy server ở nhà qua ngrok
-- Server lấy IP thật của agent từ header `X-Forwarded-For` mà ngrok gắn vào.
+## Lưu ý khi chạy server ở nhà
+- Nếu đặt server sau reverse proxy/load balancer, server lấy IP thật của agent từ header `X-Forwarded-For` do proxy gắn vào.
 - Phép thử "khách có vào thẳng được Sunshine không" chạy từ chính máy của bạn tới IP public của PC host. Nếu PC host **cùng mạng nhà** với máy chạy server, kết quả phụ thuộc router có hỗ trợ NAT loopback không, nên có thể ra `none` dù UPnP vẫn chạy. Muốn kiểm tra chính xác thì cần server ở mạng khác (VPS), hoặc thử bằng Moonlight trên điện thoại dùng 4G.
+- Server mở ra Internet nên luôn đặt `API_TOKEN`. Không commit `.env` lên git.

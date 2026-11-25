@@ -3,7 +3,7 @@ REM Cai pc-agent tu chay khi user dang nhap Windows (Task Scheduler).
 REM Chay file nay bang quyen Administrator. Sua SERVER va TOKEN truoc khi chay.
 REM Agent chay voi quyen cao nhat (HIGHEST) de tu cai va cau hinh Sunshine.
 
-set SERVER=wss://YOUR-NGROK-URL.ngrok-free.app/ws
+set SERVER=ws://YOUR-SERVER-ADDRESS/ws
 set TOKEN=doi-token-nay
 set DIR=C:\pc-agent
 

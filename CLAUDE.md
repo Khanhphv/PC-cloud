@@ -25,7 +25,7 @@ Thư mục `memory-bank/` lưu trạng thái làm việc mà `CLAUDE.md` không 
 
 ```
 pc-cloud/
-├── pc-server/     Server điều phối: WebSocket cho agent, SQLite, API JSON. Chạy bằng Docker + ngrok
+├── pc-server/     Server điều phối: WebSocket cho agent, SQLite, API JSON. Chạy bằng Docker
 ├── pc-agent/      Agent trên máy host: thu thập số liệu + tự cài/cấu hình Sunshine (+ Tailscale)
 └── pc-simulator/  Giả lập nhiều máy gửi số liệu để test báo cáo (không bắt buộc)
 ```
@@ -75,11 +75,10 @@ pc-cloud/
 ## Lệnh thường dùng
 
 ```bash
-# Server (Docker + ngrok)
-cd pc-server && cp .env.example .env     # điền AGENT_TOKEN, API_TOKEN, NGROK_AUTHTOKEN
+# Server (Docker)
+cd pc-server && cp .env.example .env     # điền AGENT_TOKEN, API_TOKEN
 docker compose up -d --build
 docker compose logs -f server
-curl -s localhost:4040/api/tunnels | grep -o 'https://[^"]*'   # URL public
 
 # Server không cần Docker
 cd pc-server && go run . -token abc
@@ -116,10 +115,10 @@ Khi có log thực tế thì ưu tiên sửa các điểm sau:
 
 File log để debug: `C:\pc-agent\agent.log`, `sunshine-install.log`, `tailscale-install.log`.
 
-## Lưu ý khi chạy server ở nhà qua ngrok
+## Lưu ý khi chạy server ở nhà
 
-- URL ngrok bản miễn phí đổi mỗi lần chạy lại. Dùng static domain thì sửa `command:` trong `docker-compose.yml`.
-- IP thật của agent lấy từ `X-Forwarded-For`.
+- Không còn dùng ngrok để lộ server ra Internet. Muốn agent ở xa kết nối vào thì tự port-forward cổng `8080` trên router, hoặc đặt sau reverse proxy/VPN riêng.
+- Nếu đặt sau reverse proxy, IP thật của agent lấy từ header `X-Forwarded-For` do proxy gắn vào.
 - Phép thử "vào được Sunshine từ Internet" (TCP tới `IP_public:47989`) chạy từ máy chạy server. Nếu PC host cùng mạng LAN với máy đó, kết quả phụ thuộc router có hỗ trợ NAT loopback không. Muốn biết chính xác thì test bằng Moonlight qua 4G.
 - Server mở ra Internet nên **luôn đặt `API_TOKEN`**. Không commit `.env` lên git.
 
