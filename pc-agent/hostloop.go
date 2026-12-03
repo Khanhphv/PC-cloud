@@ -1,0 +1,46 @@
+// Vòng kiểm tra/cài/cấu hình Sunshine định kỳ, báo trạng thái về server.
+package main
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"pc-agent/internal/hostsetup"
+	"pc-agent/internal/proto"
+)
+
+// hostLoop: kiểm tra/cài/cấu hình Sunshine định kỳ và gửi trạng thái về server.
+func hostLoop(ctx context.Context, agentID string, ob *outbox, mgr *hostsetup.Manager,
+	every time.Duration, refresh <-chan struct{}) {
+
+	run := func() {
+		st := mgr.Ensure(ctx)
+		log.Printf("host: stage=%s sunshine(installed=%v running=%v api=%v ver=%s upnp=%v paired=%d) tailscale=%s firewall(open=%v rules=%v app=%v block=%d profiles=%v) %s",
+			st.Stage, st.Sunshine.Installed, st.Sunshine.Running, st.Sunshine.APIOK, st.Sunshine.Version,
+			st.Sunshine.UPnP, st.Sunshine.PairedClients, st.Tailscale.IP,
+			st.Firewall.Open, st.Firewall.RulesOK, st.Firewall.AppAllow, len(st.Firewall.Blocking), st.Firewall.Profiles, st.Error)
+		if st.Firewall.Error != "" {
+			log.Printf("host: firewall: %s", st.Firewall.Error)
+		}
+		ob.Push(envelope(agentID, proto.TypeHostStatus, st))
+	}
+	select {
+	case <-time.After(3 * time.Second):
+		run()
+	case <-ctx.Done():
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			run()
+		case <-refresh:
+			run()
+		}
+	}
+}

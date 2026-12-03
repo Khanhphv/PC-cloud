@@ -91,6 +91,8 @@ func runMSI(ctx context.Context, msi, logPath string, props ...string) error {
 			return nil
 		case 1618:
 			return errors.New("đang có một trình cài đặt khác chạy (msiexec 1618), sẽ thử lại sau")
+		case 1638:
+			return fmt.Errorf("msiexec 1638: đã có bản khác của sản phẩm này, cần gỡ Sunshine cũ thủ công rồi để agent cài lại (xem %s)", logPath)
 		}
 		return fmt.Errorf("msiexec thoát mã %d, xem %s", ee.ExitCode(), logPath)
 	}

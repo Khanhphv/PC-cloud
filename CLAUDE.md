@@ -32,6 +32,19 @@ pc-cloud/
 
 **`internal/proto/proto.go` được chép giống hệt nhau ở cả 3 project.** Sửa định dạng message thì phải sửa cả 3 bản, rồi `go vet ./...` ở từng project.
 
+## Tổ chức code trong từng module (không dồn vào 1 file)
+
+Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal/` package chỉ để chia nhỏ logic nghiệp vụ), nhưng **chia nhiều file theo từng concern** — không dồn hết vào `main.go`:
+
+- `main.go` **chỉ** làm: đọc flag, khởi tạo (mở DB, tạo manager...), đăng ký route/khởi động goroutine, rồi chạy. Không chứa handler, không chứa logic nghiệp vụ.
+- Mỗi file còn lại gom hàm/kiểu của **đúng 1 concern**. Ví dụ hiện tại:
+  - `pc-server`: `ws.go` (WebSocket + lưu message vào SQLite), `connect.go` (xác định đường Moonlight: public IP/Tailscale), `api.go` (handler HTTP `/api`).
+  - `pc-agent`: `conn.go` (kết nối WebSocket tới server + xử lý lệnh server gửi xuống), `hostloop.go` (vòng kiểm tra/cài Sunshine), `collectloop.go` (các vòng thu thập + chế độ `-once`), `outbox.go`/`pingstats.go` (kiểu dữ liệu riêng), `util.go` (tiện ích nhỏ).
+  - `pc-simulator`: `model.go` (dữ liệu mẫu + type `venue`/`machine`), `sim.go` (vòng đời 1 máy giả lập).
+- Biến dùng chung giữa các file trong cùng module (db, token, map kết nối online...) vẫn khai báo `var` ở package level — không cần bọc vào struct nếu chỉ dùng trong 1 binary, 1 tiến trình.
+- Chỉ tách thành package riêng dưới `internal/` khi logic **dùng lại được giữa nhiều nơi** hoặc **cần build khác theo OS** (như `internal/collect`, `internal/hostsetup`, `internal/proto` ở `pc-agent`) — không tách package chỉ vì file dài.
+- Ngưỡng tham khảo: khi 1 file vượt ~300-400 dòng hoặc gộp rõ nhiều concern (vd vừa DB vừa HTTP vừa WebSocket trong cùng file) thì tách ngay, không chờ đến khi khó đọc mới tách.
+
 ## Kiến trúc
 
 ```
@@ -65,9 +78,11 @@ pc-cloud/
 
 - **Stream dùng Sunshine + Moonlight**, không dùng Parsec, vì Parsec khó tự động hóa cho mục đích thương mại.
 - **Moonlight/Sunshine không tự xuyên NAT.** Thứ tự ưu tiên: UPnP/IP public → Tailscale (tự cài khi server có `-ts-authkey`).
-- **Mật khẩu quản trị Sunshine không bao giờ rời khỏi máy host.** Agent tạo user `pcagent` với mật khẩu ngẫu nhiên, lưu mã hóa DPAPI (`sunshine_creds.dat`). Server chỉ gửi lệnh mức cao (pair PIN), agent tự gọi API nội bộ.
+- **Mật khẩu quản trị Sunshine không bao giờ rời khỏi máy host.** Agent tạo user `pcagent` với mật khẩu ngẫu nhiên, lưu mã hóa DPAPI (`sunshine_creds.dat`). Server chỉ gửi lệnh mức cao (pair PIN), agent tự gọi API nội bộ. Giai đoạn phát triển: flag `-show-creds` (mặc định `true`) in user/mật khẩu ra console + `agent.log` **trên máy host** — nhớ đổi mặc định thành `false` trước khi đưa cho người khác dùng.
+- **Ghim phiên bản Sunshine:** agent tải MSI theo phiên bản cố định + SHA256 (`PinnedSunshineVersion`, `DefaultSunshineMSI`, `DefaultSunshineSHA256` trong `hostsetup.go`), không dùng `releases/latest`. Bản thấp hơn `MinSunshineVersion` (hiện `2026.1128.40447`) thì agent tự cài đè (mode `auto` + admin), thất bại thì 1 giờ sau mới thử lại. Lý do: v2026.906/v2026.914 có lỗi pair (bản ghi trùng cert → "Client certificate identity is not enabled", Moonlight báo 401). Nâng phiên bản ghim thì đổi cả 3 hằng số.
 - **Sửa `sunshine.conf` tối thiểu:** chỉ `upnp = enabled` là ghi đè. `encoder`, `origin_web_ui_allowed`, `sunshine_name` chỉ đặt khi chưa có. Luôn sao lưu `.pcagent.bak`, giữ nguyên các thiết lập khác.
 - **Agent chạy trong phiên đăng nhập của user** (Task Scheduler ONLOGON, `/RL HIGHEST`), không chạy dạng Windows Service, vì service ở session 0 không đọc được `idle_sec` (`GetLastInputInfo`).
+- **Windows Firewall:** agent tự quản 2 rule Allow inbound trong group `pc-agent` (TCP P-5,P,P+21; UDP P+9..P+11,P+13,P+21, gắn `sunshine.exe`), tạo lại cả group khi lệch. **Không mở P+1 (web UI).** Rule Block nhắm vào `sunshine.exe` thì chỉ **tắt**, không xóa. Không đụng rule khác của người dùng.
 - Agent bản này **chỉ điều khiển Sunshine/Tailscale**. Chưa khóa máy, chưa reset máy, chưa tính tiền.
 - Không dùng CGO: SQLite dùng `modernc.org/sqlite`, để cross-compile và build Docker đơn giản.
 - Server tin `agent_id` từ header `X-Agent-ID` đã xác thực bằng token, không tin giá trị trong body.
@@ -101,17 +116,19 @@ GOOS=windows go vet ./...                # bắt buộc với pc-agent (có code
 - `internal/collect/idle_{windows,darwin,other}.go`: idle, GPU/màn hình trên macOS (`ioreg`, `system_profiler`).
 - `internal/collect/gpu.go`: NVIDIA qua `nvidia-smi`; Windows qua WMI (PowerShell `Get-CimInstance`).
 - `internal/hostsetup/platform_{windows,other}.go`: cài MSI, service, DPAPI. Ngoài Windows trả `unsupported`.
+- `internal/hostsetup/firewall.go` (logic chung) + `firewall_windows.go` (PowerShell `NetSecurity`): rule Windows Firewall cho port stream Sunshine.
 - Lệnh con trên Windows phải gọi `hideWindow(cmd)` để không bật cửa sổ console.
 
 ## Những điểm CHƯA kiểm chứng trên Windows thật
 
 Khi có log thực tế thì ưu tiên sửa các điểm sau:
 - Tên service Sunshine: đang thử lần lượt `SunshineService`, `sunshinesvc`, `Sunshine`.
-- URL MSI: `https://github.com/LizardByte/Sunshine/releases/latest/download/Sunshine-Windows-AMD64-installer.msi`.
+- URL MSI ghim `v2026.1128.53041` (tên file `Sunshine-Windows-AMD64-installer.msi`, SHA256 đã kiểm từ GitHub). Chưa thử: `msiexec /i` đè lên bản cũ có nâng cấp được không (hay báo 1638 → phải gỡ tay), và `ProductVersion` của `sunshine.exe` có đúng dạng `2026.914.233613` không (không đọc được thì agent bỏ qua, không nâng cấp).
 - Tên trường CSRF token từ `GET /api/csrf-token`: đang thử `csrf_token`, `token`, `csrfToken`.
 - `sunshine.exe --creds` khi service đang chạy, và việc có cần restart sau đó không.
 - Thuộc tính MSI Tailscale `TS_UNATTENDEDMODE=always`.
 - Docker image (`golang:1.26-alpine`, `alpine:3.22`) chưa build thử.
+- Script PowerShell firewall (`firewall_windows.go`): `Get-NetFirewallApplicationFilter` quét toàn bộ rule có chậm không, JSON từ PowerShell 5.1 có parse được không, `New-NetFirewallRule -Group` có chạy đúng không.
 
 File log để debug: `C:\pc-agent\agent.log`, `sunshine-install.log`, `tailscale-install.log`.
 

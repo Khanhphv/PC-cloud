@@ -1,4 +1,4 @@
-// Package hostsetup tự cài, cấu hình và theo dõi Sunshine (+ Tailscale khi cần) trên máy host.
+// Package hostsetup tự cài, cấu hình và theo dõi Sunshine (+ Tailscale, Windows Firewall khi cần) trên máy host.
 //
 // Nguyên tắc:
 //   - Tài khoản quản trị Sunshine do agent tự tạo, lưu mã hóa (DPAPI) trên máy, KHÔNG gửi lên server.
@@ -34,7 +34,16 @@ import (
 )
 
 const (
-	DefaultSunshineMSI  = "https://github.com/LizardByte/Sunshine/releases/latest/download/Sunshine-Windows-AMD64-installer.msi"
+	// Ghim Sunshine theo 1 phiên bản cụ thể (kèm SHA256) thay vì "latest", để không vô tình
+	// kéo về bản lỗi. Đổi phiên bản thì cập nhật cả 3 hằng số dưới đây.
+	PinnedSunshineVersion = "2026.1128.53041"
+	DefaultSunshineMSI    = "https://github.com/LizardByte/Sunshine/releases/download/v" + PinnedSunshineVersion + "/Sunshine-Windows-AMD64-installer.msi"
+	DefaultSunshineSHA256 = "c324eeb15c086d938befcec9a063f827461113a81aeac92d932e84beda36ec1c"
+	// MinSunshineVersion: bản thấp hơn sẽ bị agent tự nâng cấp. v2026.906/v2026.914 có lỗi: mỗi lần pair
+	// lại Sunshine thêm 1 bản ghi trùng cert, rồi từ chối client ("Client certificate identity is not
+	// enabled", Moonlight báo 401) -> pair mãi không xong. Sửa ở #5737, có từ v2026.1128.40447.
+	MinSunshineVersion = "2026.1128.40447"
+
 	DefaultTailscaleMSI = "https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi"
 	defaultPort         = 47989
 	credsFile           = "sunshine_creds.dat"
@@ -48,12 +57,17 @@ type Config struct {
 	SunshineSHA256 string // để trống = không kiểm tra
 	TailscaleMSI   string
 	HasNVIDIA      bool
+	// ShowCreds: in user/mật khẩu quản trị Sunshine ra console + agent.log (CHỈ ở máy host,
+	// không gửi lên server). Bật mặc định trong giai đoạn phát triển, tắt bằng -show-creds=false.
+	ShowCreds bool
 }
 
 type Manager struct {
-	cfg   Config
-	mu    sync.Mutex
-	creds *creds
+	cfg         Config
+	mu          sync.Mutex
+	creds       *creds
+	credsLogged *creds    // creds đã in ra log gần nhất, để chỉ in lại khi đổi
+	upgradeAt   time.Time // lần gần nhất thử nâng cấp Sunshine, để không cài lại liên tục khi lỗi
 }
 
 type creds struct {
@@ -67,6 +81,10 @@ func New(cfg Config) *Manager {
 	}
 	if cfg.SunshineMSI == "" {
 		cfg.SunshineMSI = DefaultSunshineMSI
+	}
+	// Chỉ tự gắn SHA256 mặc định khi dùng đúng URL mặc định; URL tự đặt thì để người dùng truyền SHA riêng.
+	if cfg.SunshineSHA256 == "" && cfg.SunshineMSI == DefaultSunshineMSI {
+		cfg.SunshineSHA256 = DefaultSunshineSHA256
 	}
 	if cfg.TailscaleMSI == "" {
 		cfg.TailscaleMSI = DefaultTailscaleMSI
@@ -100,6 +118,12 @@ func (m *Manager) Ensure(ctx context.Context) proto.HostStatus {
 		}
 	}
 
+	if fileExists(exe) && m.cfg.Mode == "auto" && st.Elevated && st.Stage == "" {
+		if err := m.upgradeIfOld(ctx, exe); err != nil {
+			st.Stage, st.Error = "error", "nâng cấp Sunshine lỗi: "+err.Error()
+		}
+	}
+
 	if fileExists(exe) && m.cfg.Mode == "auto" {
 		if !st.Elevated {
 			if st.Stage == "" {
@@ -112,14 +136,29 @@ func (m *Manager) Ensure(ctx context.Context) proto.HostStatus {
 
 	st.Sunshine = m.sunshineStatus(ctx)
 	st.Tailscale = tailscaleStatus(ctx)
+	m.logCreds(st.Sunshine.Port)
+	if st.Sunshine.Installed {
+		// Chỉ sửa firewall ở mode auto và khi có quyền admin; còn lại chỉ đọc để báo cáo.
+		st.Firewall = firewall(ctx, st.Sunshine.Port, m.cfg.Mode == "auto" && st.Elevated)
+	}
 	if st.Stage == "" {
 		switch {
 		case !st.Sunshine.Installed:
 			st.Stage = "not_installed"
 		case !st.Sunshine.Running:
 			st.Stage, st.Error = "error", "service Sunshine không chạy"
+		case isOldSunshine(st.Sunshine.Version):
+			st.Stage, st.Error = "error", fmt.Sprintf("Sunshine %s cũ hơn %s: lỗi pair (Moonlight báo 401), cần nâng cấp", st.Sunshine.Version, MinSunshineVersion)
+			if !st.Elevated || m.cfg.Mode != "auto" {
+				st.Error += " (agent chỉ tự nâng cấp ở mode auto + quyền Administrator)"
+			}
 		case !st.Sunshine.APIOK && m.cfg.Mode == "auto":
 			st.Stage, st.Error = "error", "không đăng nhập được API Sunshine: "+st.Sunshine.Error
+		case st.Firewall.Checked && !st.Firewall.Open:
+			st.Stage, st.Error = "error", "Windows Firewall đang chặn port stream của Sunshine"
+			if !st.Elevated {
+				st.Error += " (cần quyền Administrator để agent tự mở)"
+			}
 		default:
 			st.Stage = "ready"
 		}
@@ -130,7 +169,7 @@ func (m *Manager) Ensure(ctx context.Context) proto.HostStatus {
 // ---------- cài đặt ----------
 
 func (m *Manager) installSunshine(ctx context.Context) error {
-	log.Printf("sunshine: chưa cài, tải %s", m.cfg.SunshineMSI)
+	log.Printf("sunshine: tải %s", m.cfg.SunshineMSI)
 	msi, err := download(ctx, m.cfg.SunshineMSI, filepath.Join(m.cfg.Dir, "downloads", "sunshine.msi"), m.cfg.SunshineSHA256)
 	if err != nil {
 		return err
@@ -148,6 +187,72 @@ func (m *Manager) installSunshine(ctx context.Context) error {
 	}
 	log.Println("sunshine: cài xong")
 	return nil
+}
+
+// upgradeIfOld cài đè bản Sunshine đã ghim khi bản đang có thấp hơn MinSunshineVersion.
+// Không đọc được phiên bản thì bỏ qua (tránh cài lại vô hạn); lỗi thì chờ 1 giờ mới thử lại.
+func (m *Manager) upgradeIfOld(ctx context.Context, exe string) error {
+	v := fileVersion(exe)
+	if !isOldSunshine(v) || time.Since(m.upgradeAt) < time.Hour {
+		return nil
+	}
+	m.upgradeAt = time.Now()
+	log.Printf("sunshine: phiên bản %s cũ hơn %s (lỗi pair Moonlight 401), cài đè bản %s", v, MinSunshineVersion, PinnedSunshineVersion)
+	if err := m.installSunshine(ctx); err != nil {
+		return err
+	}
+	if nv := fileVersion(exe); isOldSunshine(nv) {
+		return fmt.Errorf("cài xong nhưng sunshine.exe vẫn là %s, xem sunshine-install.log", nv)
+	} else {
+		log.Printf("sunshine: đã nâng cấp %s -> %s. Khách cần pair lại 1 lần (Moonlight: Delete PC rồi add lại)", v, nv)
+	}
+	return nil
+}
+
+// isOldSunshine: true khi đọc được phiên bản và nó thấp hơn MinSunshineVersion.
+func isOldSunshine(v string) bool {
+	cur, ok := parseVersion(v)
+	if !ok {
+		return false
+	}
+	min, _ := parseVersion(MinSunshineVersion)
+	for i := 0; i < len(cur) || i < len(min); i++ {
+		var a, b int
+		if i < len(cur) {
+			a = cur[i]
+		}
+		if i < len(min) {
+			b = min[i]
+		}
+		if a != b {
+			return a < b
+		}
+	}
+	return false
+}
+
+// parseVersion đọc "v2026.914.233613" / "2026.914.233613.0" thành dãy số; bỏ phần đuôi không phải số.
+func parseVersion(v string) ([]int, bool) {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	var out []int
+	for _, part := range strings.Split(v, ".") {
+		end := 0
+		for end < len(part) && part[end] >= '0' && part[end] <= '9' {
+			end++
+		}
+		if end == 0 {
+			break
+		}
+		n, err := strconv.Atoi(part[:end])
+		if err != nil {
+			break
+		}
+		out = append(out, n)
+		if end < len(part) {
+			break
+		}
+	}
+	return out, len(out) > 0
 }
 
 // configure đảm bảo có tài khoản quản trị do agent giữ và các key cấu hình cần thiết.
@@ -214,6 +319,20 @@ func (m *Manager) configure(ctx context.Context, host string) error {
 		m.waitAPI(ctx, 40*time.Second)
 	}
 	return nil
+}
+
+// logCreds in tài khoản quản trị Sunshine 1 lần mỗi khi agent khởi động hoặc khi tạo tài khoản mới.
+// Chỉ ghi ra console/agent.log trên máy host, không nằm trong HostStatus gửi lên server.
+func (m *Manager) logCreds(port int) {
+	if !m.cfg.ShowCreds || m.creds == nil || m.credsLogged == m.creds {
+		return
+	}
+	if port <= 0 {
+		port = defaultPort
+	}
+	log.Printf("sunshine: [DEV] tài khoản quản trị: user=%s pass=%s | web UI: https://localhost:%d (file mã hóa: %s)",
+		m.creds.User, m.creds.Pass, port+1, filepath.Join(m.cfg.Dir, credsFile))
+	m.credsLogged = m.creds
 }
 
 func (m *Manager) waitAPI(ctx context.Context, max time.Duration) {

@@ -1,0 +1,156 @@
+// Kết nối WebSocket tới server và xử lý lệnh server gửi xuống.
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"pc-agent/internal/hostsetup"
+	"pc-agent/internal/proto"
+)
+
+func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
+	ob *outbox, pings *pingStats, cmds *cmdHandler) error {
+
+	h := http.Header{}
+	h.Set("Authorization", "Bearer "+token)
+	h.Set("X-Agent-ID", agentID)
+	d := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
+	conn, _, err := d.DialContext(ctx, url, h)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	log.Println("đã kết nối server")
+
+	if err := writeEnv(conn, envelope(agentID, proto.TypeHello, hello)); err != nil {
+		return err
+	}
+
+	// đo RTT bằng ping/pong; payload = số thứ tự ping
+	conn.SetPongHandler(func(data string) error {
+		if len(data) == 8 {
+			pings.recv(binary.BigEndian.Uint64([]byte(data)))
+		}
+		return nil
+	})
+
+	readErr := make(chan error, 1)
+	go func() {
+		for {
+			_, msg, err := conn.ReadMessage()
+			if err != nil {
+				readErr <- err
+				return
+			}
+			var cmd proto.Command
+			if json.Unmarshal(msg, &cmd) == nil {
+				cmds.handle(ctx, cmd)
+			}
+		}
+	}()
+
+	pingTick := time.NewTicker(2 * time.Second)
+	defer pingTick.Stop()
+
+	for {
+		// gửi hết message đang chờ (gồm cả message tích lại khi mất mạng)
+		for {
+			env, ok := ob.Peek()
+			if !ok {
+				break
+			}
+			if err := writeEnv(conn, env); err != nil {
+				return err
+			}
+			ob.Pop()
+		}
+
+		select {
+		case <-ctx.Done():
+			_ = conn.WriteControl(websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.CloseNormalClosure, "bye"), time.Now().Add(time.Second))
+			return nil
+		case err := <-readErr:
+			return err
+		case <-ob.notify:
+		case <-pingTick.C:
+			b := make([]byte, 8)
+			binary.BigEndian.PutUint64(b, pings.next())
+			if err := conn.WriteControl(websocket.PingMessage, b, time.Now().Add(5*time.Second)); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func writeEnv(conn *websocket.Conn, env proto.Envelope) error {
+	_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	return conn.WriteJSON(env)
+}
+
+func envelope(agentID, typ string, data any) proto.Envelope {
+	raw, _ := json.Marshal(data)
+	return proto.Envelope{Type: typ, AgentID: agentID, TS: time.Now().Unix(), Data: raw}
+}
+
+type cmdHandler struct {
+	agentID     string
+	ob          *outbox
+	mgr         *hostsetup.Manager
+	netTrigger  chan<- string
+	hostRefresh chan<- struct{}
+}
+
+func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
+	switch cmd.Type {
+	case proto.CmdNetworkTest:
+		log.Println("server yêu cầu test mạng")
+		select {
+		case h.netTrigger <- "server":
+		default:
+		}
+	case proto.CmdHostRefresh:
+		h.refresh()
+	case proto.CmdSunshinePair:
+		var req proto.PairRequest
+		_ = json.Unmarshal(cmd.Data, &req)
+		go func() {
+			log.Printf("server yêu cầu ghép nối Moonlight (%s)", req.Name)
+			res := proto.PairResult{ReqID: req.ReqID, OK: true}
+			if err := h.mgr.Pair(ctx, req.PIN, req.Name); err != nil {
+				res.OK, res.Error = false, err.Error()
+				log.Printf("ghép nối lỗi: %v", err)
+			} else {
+				log.Println("ghép nối thành công")
+			}
+			h.ob.Push(envelope(h.agentID, proto.TypePairResult, res))
+			h.refresh()
+		}()
+	case proto.CmdTailscaleSetup:
+		var ts proto.TailscaleSetup
+		_ = json.Unmarshal(cmd.Data, &ts)
+		go func() {
+			log.Println("server yêu cầu cài/kết nối Tailscale")
+			if err := h.mgr.SetupTailscale(ctx, ts); err != nil {
+				log.Printf("tailscale lỗi: %v", err)
+			}
+			h.refresh()
+		}()
+	default:
+		log.Printf("bỏ qua lệnh không hỗ trợ: %q", cmd.Type)
+	}
+}
+
+func (h *cmdHandler) refresh() {
+	select {
+	case h.hostRefresh <- struct{}{}:
+	default:
+	}
+}

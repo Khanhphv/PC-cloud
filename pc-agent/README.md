@@ -27,8 +27,8 @@ pc-agent.exe -once        # in toàn bộ số liệu + trạng thái Sunshine r
 | `-server` | `ws://127.0.0.1:8080/ws` | URL WebSocket của server (`wss://` nếu server đứng sau TLS/reverse proxy) |
 | `-token` | | Token agent |
 | `-sunshine` | `auto` | `auto` = tự cài + cấu hình, `check` = chỉ báo cáo, `off` = tắt |
-| `-sunshine-msi` | bản mới nhất trên GitHub | URL file MSI Sunshine |
-| `-sunshine-sha256` | | Kiểm tra SHA256 của file MSI |
+| `-sunshine-msi` | bản ghim `v2026.1128.53041` trên GitHub | URL file MSI Sunshine (cũng dùng để tự nâng cấp khi Sunshine đang có cũ hơn `2026.1128.40447`) |
+| `-sunshine-sha256` | SHA đã ghim (khi dùng URL mặc định) | Kiểm tra SHA256 của file MSI |
 | `-tailscale-msi` | bản stable mới nhất | URL file MSI Tailscale |
 | `-host-interval` | `5m` | Chu kỳ kiểm tra lại Sunshine |
 | `-metrics-interval` | `15s` | Chu kỳ gửi chỉ số |
@@ -42,6 +42,7 @@ pc-agent.exe -once        # in toàn bộ số liệu + trạng thái Sunshine r
 | Cài | Tải MSI → `msiexec /quiet /norestart` (log ở `sunshine-install.log`) |
 | Tài khoản | Tạo user `pcagent` với mật khẩu ngẫu nhiên (`sunshine --creds`), lưu mã hóa DPAPI trong `sunshine_creds.dat`. Không gửi lên server |
 | Cấu hình | `upnp = enabled`. Chỉ đặt khi chưa có: `encoder = nvenc`, `origin_web_ui_allowed = pc`, `sunshine_name = <hostname>`. Bản gốc sao lưu ở `sunshine.conf.pcagent.bak` |
+| Firewall | Tạo 2 rule Allow inbound (group `pc-agent`) cho `sunshine.exe`: TCP 47984,47989,48010 + UDP 47998-48000,48002,48010 (tính theo `port` trong `sunshine.conf`). Không mở 47990 (web UI). Rule Block đang chặn `sunshine.exe` bị **tắt** (không xóa). Mode `check`/không có quyền admin thì chỉ báo cáo |
 | Theo dõi | Cứ 5 phút kiểm tra lại, tự bật service nếu bị tắt |
 
 ## Lưu ý

@@ -22,4 +22,7 @@ Danh sách đầy đủ và chi tiết nằm ở `CLAUDE.md` § "Những điểm
 
 ## Vấn đề đang theo dõi
 
-- Chưa có vấn đề phát sinh ngoài danh sách trên.
+- `-show-creds` đang mặc định `true` (chỉ để DEV). Trước khi phát hành cho host khác: đổi mặc định thành `false`.
+- Phần Windows Firewall (`firewall_windows.go`) chưa chạy trên Windows thật.
+- Tự nâng cấp Sunshine (`upgradeIfOld`) chưa chạy trên Windows thật: cần xác nhận `msiexec /i` đè được bản v2026.914 và client pair lại được 1 lần là xong.
+- Mac dev chưa cài Go: build bằng Docker (`./build.sh` tự fallback) hoặc `brew install go`.
