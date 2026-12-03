@@ -36,16 +36,23 @@ import (
 const (
 	// Ghim Sunshine theo 1 phiên bản cụ thể (kèm SHA256) thay vì "latest", để không vô tình
 	// kéo về bản lỗi. Đổi phiên bản thì cập nhật cả 3 hằng số dưới đây.
-	PinnedSunshineVersion = "2026.1128.53041"
-	DefaultSunshineMSI    = "https://github.com/LizardByte/Sunshine/releases/download/v" + PinnedSunshineVersion + "/Sunshine-Windows-AMD64-installer.msi"
-	DefaultSunshineSHA256 = "c324eeb15c086d938befcec9a063f827461113a81aeac92d932e84beda36ec1c"
+	// Repo đã chuyển từ LizardByte/Sunshine sang SunshineStream/Sunshine (LizardByte/Sunshine
+	// giờ chỉ redirect 301) — dùng thẳng tên repo mới, không dựa vào redirect.
+	PinnedSunshineVersion = "2026.1202.222431"
+	DefaultSunshineMSI    = "https://github.com/SunshineStream/Sunshine/releases/download/v" + PinnedSunshineVersion + "/Sunshine-Windows-AMD64-installer.msi"
+	DefaultSunshineSHA256 = "cf159032124f2f168a23add0b49f730efe53cc48d4414afe4ba31089aed88147"
 	// MinSunshineVersion: bản thấp hơn sẽ bị agent tự nâng cấp. v2026.906/v2026.914 có lỗi: mỗi lần pair
 	// lại Sunshine thêm 1 bản ghi trùng cert, rồi từ chối client ("Client certificate identity is not
-	// enabled", Moonlight báo 401) -> pair mãi không xong. Sửa ở #5737, có từ v2026.1128.40447.
-	MinSunshineVersion = "2026.1128.40447"
+	// enabled", Moonlight báo 401) -> pair mãi không xong. Sửa ở #5737, có từ v2026.1202.204451.
+	MinSunshineVersion = "2026.1202.204451"
 
-	DefaultTailscaleMSI = "https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi"
-	defaultPort         = 47989
+	// Ghim Tailscale theo 1 phiên bản cụ thể (kèm SHA256), cùng lý do như Sunshine ở trên:
+	// tránh vô tình kéo về bản mới chưa kiểm chứng qua URL "-latest-". Đổi phiên bản thì cập
+	// nhật cả 2 hằng số dưới đây (lấy SHA256 từ https://pkgs.tailscale.com/stable/<file>.sha256).
+	PinnedTailscaleVersion = "1.106.3"
+	DefaultTailscaleMSI    = "https://pkgs.tailscale.com/stable/tailscale-setup-" + PinnedTailscaleVersion + "-amd64.msi"
+	DefaultTailscaleSHA256 = "e395695f0dda1d6cbf50331f497c64de67afa2033d5f23bcb80c17e5d84e8f2f"
+	defaultPort            = 47989
 	credsFile           = "sunshine_creds.dat"
 	adminUser           = "pcagent"
 )
@@ -56,6 +63,7 @@ type Config struct {
 	SunshineMSI    string
 	SunshineSHA256 string // để trống = không kiểm tra
 	TailscaleMSI   string
+	TailscaleSHA256 string // để trống = không kiểm tra
 	HasNVIDIA      bool
 	// ShowCreds: in user/mật khẩu quản trị Sunshine ra console + agent.log (CHỈ ở máy host,
 	// không gửi lên server). Bật mặc định trong giai đoạn phát triển, tắt bằng -show-creds=false.
@@ -88,6 +96,9 @@ func New(cfg Config) *Manager {
 	}
 	if cfg.TailscaleMSI == "" {
 		cfg.TailscaleMSI = DefaultTailscaleMSI
+	}
+	if cfg.TailscaleSHA256 == "" && cfg.TailscaleMSI == DefaultTailscaleMSI {
+		cfg.TailscaleSHA256 = DefaultTailscaleSHA256
 	}
 	return &Manager{cfg: cfg}
 }
@@ -476,7 +487,7 @@ func (m *Manager) SetupTailscale(ctx context.Context, ts proto.TailscaleSetup) e
 			return errors.New("cần quyền Administrator để cài Tailscale")
 		}
 		log.Printf("tailscale: tải %s", m.cfg.TailscaleMSI)
-		msi, err := download(ctx, m.cfg.TailscaleMSI, filepath.Join(m.cfg.Dir, "downloads", "tailscale.msi"), "")
+		msi, err := download(ctx, m.cfg.TailscaleMSI, filepath.Join(m.cfg.Dir, "downloads", "tailscale.msi"), m.cfg.TailscaleSHA256)
 		if err != nil {
 			return err
 		}

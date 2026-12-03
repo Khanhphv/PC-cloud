@@ -37,6 +37,7 @@ func main() {
 	sunMSI := flag.String("sunshine-msi", hostsetup.DefaultSunshineMSI, "URL file cài Sunshine (MSI)")
 	sunSHA := flag.String("sunshine-sha256", "", "SHA256 của file MSI Sunshine; để trống + dùng URL mặc định thì tự kiểm tra bằng SHA đã ghim")
 	tsMSI := flag.String("tailscale-msi", hostsetup.DefaultTailscaleMSI, "URL file cài Tailscale (MSI)")
+	tsSHA := flag.String("tailscale-sha256", "", "SHA256 của file MSI Tailscale; để trống + dùng URL mặc định thì tự kiểm tra bằng SHA đã ghim")
 	hostEvery := flag.Duration("host-interval", 5*time.Minute, "chu kỳ kiểm tra lại Sunshine/Tailscale")
 	showCreds := flag.Bool("show-creds", true, "[DEV] in user/mật khẩu quản trị Sunshine ra console + agent.log (không gửi lên server)")
 	flag.Parse()
@@ -77,7 +78,7 @@ func main() {
 	}
 	mgr := hostsetup.New(hostsetup.Config{
 		Mode: *sunMode, Dir: dir, SunshineMSI: *sunMSI, SunshineSHA256: *sunSHA,
-		TailscaleMSI: *tsMSI, HasNVIDIA: hasNV, ShowCreds: *showCreds,
+		TailscaleMSI: *tsMSI, TailscaleSHA256: *tsSHA, HasNVIDIA: hasNV, ShowCreds: *showCreds,
 	})
 	hostRefresh := make(chan struct{}, 1)
 	go hostLoop(ctx, agentID, ob, mgr, *hostEvery, hostRefresh)

@@ -27,9 +27,10 @@ pc-agent.exe -once        # in toàn bộ số liệu + trạng thái Sunshine r
 | `-server` | `ws://127.0.0.1:8080/ws` | URL WebSocket của server (`wss://` nếu server đứng sau TLS/reverse proxy) |
 | `-token` | | Token agent |
 | `-sunshine` | `auto` | `auto` = tự cài + cấu hình, `check` = chỉ báo cáo, `off` = tắt |
-| `-sunshine-msi` | bản ghim `v2026.1128.53041` trên GitHub | URL file MSI Sunshine (cũng dùng để tự nâng cấp khi Sunshine đang có cũ hơn `2026.1128.40447`) |
+| `-sunshine-msi` | bản ghim `v2026.1202.222431` trên GitHub | URL file MSI Sunshine (cũng dùng để tự nâng cấp khi Sunshine đang có cũ hơn `2026.1202.204451`) |
 | `-sunshine-sha256` | SHA đã ghim (khi dùng URL mặc định) | Kiểm tra SHA256 của file MSI |
-| `-tailscale-msi` | bản stable mới nhất | URL file MSI Tailscale |
+| `-tailscale-msi` | bản ghim `v1.106.3` trên `pkgs.tailscale.com` | URL file MSI Tailscale |
+| `-tailscale-sha256` | SHA đã ghim (khi dùng URL mặc định) | Kiểm tra SHA256 của file MSI Tailscale |
 | `-host-interval` | `5m` | Chu kỳ kiểm tra lại Sunshine |
 | `-metrics-interval` | `15s` | Chu kỳ gửi chỉ số |
 | `-nettest-interval` | `2h` | Chu kỳ test mạng |
