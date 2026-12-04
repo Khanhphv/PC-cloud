@@ -35,7 +35,7 @@ go run . -token <AGENT_TOKEN> -api-token <API_TOKEN>
 | `-db` | File SQLite |
 | `-token` | Token agent (bắt buộc) |
 | `-api-token` | Token cho `/api` |
-| `-ts-authkey`, `-ts-login-server` | Tự cài Tailscale cho agent khi không vào được trực tiếp |
+| `-ts-authkey`, `-ts-login-server` | Tự cài Tailscale cho agent khi không vào được trực tiếp. Khuyến nghị tự host Headscale (xem `headscale/README.md`) và điền domain Headscale vào `-ts-login-server`, thay vì dùng tài khoản Tailscale cloud |
 | `-tz` | Múi giờ cho báo cáo, mặc định 7 |
 
 ## API
@@ -51,6 +51,12 @@ go run . -token <AGENT_TOKEN> -api-token <API_TOKEN>
 | `POST /api/agents/{id}/network-test` | Test mạng ngay |
 | `GET /api/report/idle-by-hour` | % máy rảnh theo giờ |
 | `GET /api/report/network` | Tổng hợp mạng theo IP public |
+
+## Tự host Headscale (thay Tailscale cloud)
+
+Thư mục `headscale/` có sẵn docker-compose + hướng dẫn để tự host Headscale (control-plane) + 1 DERP
+relay gần VN/SG, chạy trên 1 VPS riêng. Xem `headscale/README.md`. Sau khi có domain Headscale, điền
+`TS_AUTHKEY`/`TS_LOGIN_SERVER` ở `.env` của `pc-server` (file này) như trên.
 
 ## Lưu ý khi chạy server ở nhà
 - Nếu đặt server sau reverse proxy/load balancer, server lấy IP thật của agent từ header `X-Forwarded-For` do proxy gắn vào.

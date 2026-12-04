@@ -53,18 +53,18 @@ const (
 	DefaultTailscaleMSI    = "https://pkgs.tailscale.com/stable/tailscale-setup-" + PinnedTailscaleVersion + "-amd64.msi"
 	DefaultTailscaleSHA256 = "e395695f0dda1d6cbf50331f497c64de67afa2033d5f23bcb80c17e5d84e8f2f"
 	defaultPort            = 47989
-	credsFile           = "sunshine_creds.dat"
-	adminUser           = "pcagent"
+	credsFile              = "sunshine_creds.dat"
+	adminUser              = "pcagent"
 )
 
 type Config struct {
-	Mode           string // auto (tự cài + cấu hình) | check (chỉ báo cáo) | off
-	Dir            string // thư mục của agent: lưu creds, file tải về, log cài đặt
-	SunshineMSI    string
-	SunshineSHA256 string // để trống = không kiểm tra
-	TailscaleMSI   string
+	Mode            string // auto (tự cài + cấu hình) | check (chỉ báo cáo) | off
+	Dir             string // thư mục của agent: lưu creds, file tải về, log cài đặt
+	SunshineMSI     string
+	SunshineSHA256  string // để trống = không kiểm tra
+	TailscaleMSI    string
 	TailscaleSHA256 string // để trống = không kiểm tra
-	HasNVIDIA      bool
+	HasNVIDIA       bool
 	// ShowCreds: in user/mật khẩu quản trị Sunshine ra console + agent.log (CHỈ ở máy host,
 	// không gửi lên server). Bật mặc định trong giai đoạn phát triển, tắt bằng -show-creds=false.
 	ShowCreds bool

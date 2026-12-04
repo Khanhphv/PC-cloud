@@ -1,0 +1,38 @@
+# Cấu hình tối thiểu cho Headscale tự host (control-plane thay login.tailscale.com).
+# Sửa "headscale.example.com" thành domain thật của bạn (khớp HEADSCALE_DOMAIN trong .env),
+# rồi khớp với derp.yaml bên cạnh. Tham khảo đầy đủ: https://headscale.net/stable/ref/configuration/
+# (bản image 0.29.7 — các field có thể đổi khi nâng version, chưa kiểm chứng ngoài bản này).
+
+server_url: https://headscale.example.com:8443
+listen_addr: 0.0.0.0:8080
+metrics_listen_addr: 127.0.0.1:9090
+grpc_listen_addr: 127.0.0.1:50443
+grpc_allow_insecure: false
+
+noise:
+  private_key_path: /var/lib/headscale/noise_private.key
+
+prefixes:
+  v4: 100.64.0.0/10
+  v6: fd7a:115c:a1e0::/48
+
+database:
+  type: sqlite
+  sqlite:
+    path: /var/lib/headscale/db.sqlite
+
+# Tắt hẳn fallback về DERP công khai của Tailscale — chỉ dùng đúng 1 relay tự host
+# khai báo trong derp.yaml (gần VN/SG, xem README.md).
+derp:
+  server:
+    enabled: false
+  urls: []
+  paths:
+    - /etc/headscale/derp.yaml
+  auto_update_enabled: false
+
+disable_check_updates: true
+ephemeral_node_inactivity_timeout: 30m
+
+log:
+  level: info

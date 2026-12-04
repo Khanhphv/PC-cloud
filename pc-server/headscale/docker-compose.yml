@@ -1,0 +1,58 @@
+# Headscale (control-plane tự host thay Tailscale cloud) + DERP relay tự host gần VN/SG.
+# Chạy TRÊN 1 VPS RIÊNG (không phải máy chạy pc-server ở nhà) — cần IP public cố định + domain.
+# Độc lập với ../docker-compose.yml (pc-server vẫn chạy ở nhà như cũ, chỉ trỏ TS_LOGIN_SERVER
+# sang domain Headscale ở đây).
+#
+# Trước khi chạy:
+#   cp .env.example .env     # điền HEADSCALE_DOMAIN, DERP_DOMAIN (xem README.md)
+#   docker compose up -d --build
+#
+# Cổng cần mở trên VPS: 80, 8443 (Headscale qua Caddy), 443 TCP + 3478 UDP (DERP relay).
+services:
+  headscale:
+    image: headscale/headscale:0.29.7
+    container_name: headscale
+    restart: unless-stopped
+    command: serve
+    volumes:
+      - ./config:/etc/headscale
+      - ./data:/var/lib/headscale
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: headscale-caddy
+    restart: unless-stopped
+    depends_on:
+      - headscale
+    ports:
+      - "80:80"
+      - "8443:8443"
+    environment:
+      HEADSCALE_DOMAIN: ${HEADSCALE_DOMAIN:?cần HEADSCALE_DOMAIN trong .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+
+  derper:
+    build:
+      context: .
+      dockerfile: derper.Dockerfile
+    container_name: derper
+    restart: unless-stopped
+    network_mode: host # cần nghe trực tiếp TCP 443 (DERP + tự xin cert) và UDP 3478 (STUN)
+    environment:
+      DERP_DOMAIN: ${DERP_DOMAIN:?cần DERP_DOMAIN trong .env}
+    command:
+      - -hostname=${DERP_DOMAIN:?cần DERP_DOMAIN trong .env}
+      - -a=:443
+      - -stun=true
+      - -stunport=3478
+      - -certmode=letsencrypt
+      - -certdir=/var/lib/derper/certs
+    volumes:
+      - ./derper-certs:/var/lib/derper/certs
+
+volumes:
+  caddy_data:

@@ -4,10 +4,11 @@
 
 ## Trọng tâm hiện tại
 
-Bước 3 trong lộ trình (xem `CLAUDE.md` § Lộ trình): **chạy thật trên PC Windows**, xác nhận/sửa các điểm trong `CLAUDE.md` § "Những điểm CHƯA kiểm chứng trên Windows thật".
+Vẫn bước 3 trong lộ trình (xem `CLAUDE.md` § Lộ trình), nhưng vừa thêm 1 nhánh việc mới: **chuyển control-plane NAT traversal sang self-hosted Headscale** (xem `CLAUDE.md` § Quyết định thiết kế, `decisions-log.md` 2026-12-04). Phần code đã xong (ghim version Tailscale, docs); phần hạ tầng (`pc-server/headscale/`) **chưa deploy lên VPS thật** — xem "Tiếp theo".
 
 ## Vừa làm
 
+- **Chuyển sang self-hosted Headscale**: thêm `pc-server/headscale/` (docker-compose cho `headscale` + `derper` (tự build từ source) + `caddy`, config.yaml/derp.yaml, README hướng dẫn deploy VPS + tạo preauthkey). Ghim version client Tailscale trong `hostsetup.go` (`PinnedTailscaleVersion=1.106.3` + SHA256 lấy thật từ `pkgs.tailscale.com`, theo đúng pattern Sunshine), thêm field `TailscaleSHA256`/flag `-tailscale-sha256`. Cập nhật `CLAUDE.md`, `pc-server/README.md`, `.env.example`, `pc-agent/README.md`. Chưa đổi `proto.go` (không cần — hook `LoginServer` đã có sẵn từ trước). Chưa deploy VPS thật, chưa chạy `gofmt`/`go vet` sau đợt sửa này (2026-12-04).
 - **Sửa lỗi cài Sunshine 404 trên Windows thật** (log thật 2026-12-03: `tải file: HTTP 404`): bản ghim `v2026.1128.53041` trong `hostsetup.go` **không hề tồn tại** trên GitHub — tag đó không có, và `LizardByte/Sunshine` giờ chỉ redirect 301 sang `SunshineStream/Sunshine`. Lịch sử release thật nhảy thẳng từ `v2026.914.233613` sang `v2026.1202.204451`. Đổi `PinnedSunshineVersion` → `2026.1202.222431` (bản mới nhất có PR #5737 fix pair), `DefaultSunshineMSI` → trỏ thẳng `SunshineStream/Sunshine` (không qua redirect), `DefaultSunshineSHA256` → tự tải file thật từ GitHub và tính lại SHA256 (đối chiếu đúng kích thước API trả về). `MinSunshineVersion` → `2026.1202.204451` (bản thật đầu tiên có fix, thay cho `2026.1128.40447` cũng không tồn tại). Đã sửa `CLAUDE.md` và `pc-agent/README.md` theo. Đã `gofmt`/`go vet` (cả `GOOS=windows`) qua Docker (2026-12-04).
 - `pc-agent`: ghim Sunshine `v2026.1128.53041` + SHA256 thay cho `latest`; thêm `upgradeIfOld` tự cài đè khi bản đang có < `MinSunshineVersion` (`2026.1128.40447`), `stage=error` nếu vẫn còn bản cũ; xử lý `msiexec` mã 1638. Nguyên nhân: host đang chạy v2026.914.233613 bị lỗi pair (Moonlight 401). Đã `gofmt`/`go vet` (cả `GOOS=windows`) + test tạm phần so sánh phiên bản (2026-12-01).
 - `pc-agent`: thêm flag `-show-creds` (mặc định `true`, giai đoạn DEV) — in user/mật khẩu quản trị Sunshine + URL web UI ra console/`agent.log` khi khởi động và khi tạo tài khoản mới; cả chế độ `-once`. Không đưa vào `HostStatus`, không gửi lên server (2026-12-01).
@@ -22,6 +23,8 @@ Bước 3 trong lộ trình (xem `CLAUDE.md` § Lộ trình): **chạy thật tr
 
 - Cài `pc-agent` lên một PC Windows + GPU NVIDIA thật, theo dõi `C:\pc-agent\agent.log`, `sunshine-install.log`, `tailscale-install.log`.
 - Với mỗi điểm chưa kiểm chứng, khi có log thật: sửa code, rồi cập nhật cả `CLAUDE.md` (bỏ khỏi danh sách "chưa kiểm chứng") và `progress.md`.
+- Thuê VPS gần VN/SG, deploy `pc-server/headscale/` thật theo README, xác nhận: Caddy xin cert cho `HEADSCALE_DOMAIN` ở cổng 8443 không xung đột `derper` ở cổng 443 trên cùng VPS, `derper` tự xin Let's Encrypt thành công, agent Windows join đúng Headscale (không phải `controlplane.tailscale.com`) khi điền `TS_AUTHKEY`/`TS_LOGIN_SERVER` thật.
+- Chạy `gofmt -l . && go vet ./...` (+ `GOOS=windows go vet ./...` cho `pc-agent`) sau đợt sửa Headscale — chưa chạy trong lượt vừa rồi.
 
 ## Quyết định đang mở (chưa chốt)
 
