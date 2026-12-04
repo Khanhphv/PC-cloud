@@ -69,6 +69,12 @@ func main() {
 	mux.HandleFunc("GET /api/report/idle-by-hour", api(reportIdle))
 	mux.HandleFunc("GET /api/report/network", api(reportNetwork))
 
+	// Route public, không qua API_TOKEN — dùng cho app client (MVP giai đoạn 1: list host + tự pair,
+	// không đăng nhập). Xem memory-bank/decisions-log.md 2026-12-04.
+	mux.HandleFunc("GET /api/public/hosts", publicAPI(listPublicHosts))
+	mux.HandleFunc("GET /api/public/hosts/{id}/connect", publicAPI(getConnectPublic))
+	mux.HandleFunc("POST /api/public/hosts/{id}/pair", publicAPI(pairPublic))
+
 	log.Printf("pc-server lắng nghe %s, db=%s", *addr, *dbPath)
 	log.Fatal(http.ListenAndServe(*addr, mux))
 }

@@ -1,5 +1,5 @@
 # DERP map tự định nghĩa — thay cho DERP map công khai của Tailscale.
-# Sửa "derp.example.com" thành domain thật (khớp DERP_DOMAIN trong .env, khác domain Headscale).
+# Domain thật: derp.pc-cloud.vsharp.net (khớp DERP_DOMAIN trong .env, khác domain Headscale).
 regions:
   900:
     regionid: 900
@@ -8,7 +8,7 @@ regions:
     nodes:
       - name: "900a"
         regionid: 900
-        hostname: "derp.example.com"
+        hostname: "derp.pc-cloud.vsharp.net"
         stunport: 3478
         stunonly: false
         derpport: 443

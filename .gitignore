@@ -16,3 +16,10 @@ pc-server/data/
 # Go
 *.test
 *.out
+
+# Terraform (terraform/)
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars
+*.pem

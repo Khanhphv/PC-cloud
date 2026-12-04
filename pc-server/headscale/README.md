@@ -5,8 +5,12 @@ cộng 1 DERP relay tự host gần Việt Nam/Singapore để không phải ph�
 Tailscale Inc. Xem lý do ở `CLAUDE.md` § Quyết định thiết kế.
 
 **Chạy trên 1 VPS riêng** (không phải máy chạy `pc-server` ở nhà — nhà thường không có IP tĩnh,
-khó xin TLS tự động). `pc-server` ở nhà vẫn giữ nguyên, chỉ cần trỏ `-ts-login-server` sang domain
-Headscale ở đây.
+khó xin TLS tự động). Hiện đã chuyển cả `pc-server` lên cùng VPS Singapore này (xem `../../terraform/`
+để dựng VPS bằng Terraform — AWS `ap-southeast-1`), 1 instance chạy chung cả `pc-server` và stack
+Headscale/derper/Caddy ở đây (3 stack không đụng cổng nhau).
+
+Domain thật đang dùng: `headscale.pc-cloud.vsharp.net` (Headscale) và `derp.pc-cloud.vsharp.net`
+(derper) — đã điền sẵn trong `.env.example`/`config/`.
 
 ## Vì sao 2 domain, cổng 8443 cho Headscale?
 
@@ -24,14 +28,17 @@ VPS thật, trước khi coi đây là xong.
 
 ## Cài lần đầu
 
-1. Trỏ DNS: cả `HEADSCALE_DOMAIN` và `DERP_DOMAIN` (A record) về IP VPS.
-2. Mở cổng trên VPS/firewall: TCP 80, TCP 8443, TCP 443, UDP 3478.
+0. Dựng VPS bằng Terraform (`../../terraform/`, xem `README.md` ở đó) — tạo xong sẽ có 1 Elastic IP.
+   Cổng cần mở (TCP 80, TCP 8443, TCP 443, UDP 3478) đã khai báo sẵn trong security group Terraform,
+   không cần mở tay.
+1. Trỏ DNS tay (Terraform không làm việc này): `HEADSCALE_DOMAIN` (`headscale.pc-cloud.vsharp.net`)
+   và `DERP_DOMAIN` (`derp.pc-cloud.vsharp.net`) — A record về Elastic IP ở bước 0.
+2. SSH vào VPS (`terraform output ssh_command`), copy thư mục `pc-server/headscale/` lên đó.
 3. ```bash
-   cp .env.example .env     # điền HEADSCALE_DOMAIN, DERP_DOMAIN
+   cp .env.example .env     # domain thật đã điền sẵn (headscale.pc-cloud.vsharp.net / derp.pc-cloud.vsharp.net)
    ```
-   Sửa `headscale.example.com` trong `config/config.yaml` và `derp.example.com` trong `config/derp.yaml`
-   thành đúng 2 domain ở `.env` (Headscale/derp map hiện đọc trực tiếp từ file, chưa template qua biến
-   môi trường).
+   `config/config.yaml` và `config/derp.yaml` cũng đã điền sẵn 2 domain thật — chỉ cần đổi nếu dùng
+   domain khác (Headscale/derp map đọc trực tiếp từ file, chưa template qua biến môi trường).
 4. ```bash
    docker compose up -d --build
    docker compose logs -f headscale derper caddy    # kiểm tra không lỗi, derper xin cert LE thành công
@@ -42,12 +49,12 @@ VPS thật, trước khi coi đây là xong.
    docker exec headscale headscale preauthkeys create --user pcagent-host --reusable --expiration 999d
    ```
    Lệnh thứ 2 in ra 1 chuỗi key — copy lại.
-6. Ở máy chạy `pc-server` (tại nhà), điền vào `pc-server/.env`:
+6. Trên cùng VPS (nay `pc-server` cũng chạy ở đây, không còn ở nhà), điền vào `pc-server/.env`:
    ```
    TS_AUTHKEY=<key vừa tạo ở bước 5>
-   TS_LOGIN_SERVER=https://headscale.example.com:8443
+   TS_LOGIN_SERVER=https://headscale.pc-cloud.vsharp.net:8443
    ```
-   rồi `docker compose up -d --build` lại `pc-server`.
+   rồi `docker compose up -d --build` cho `pc-server` (xem `../README.md`).
 
 ## Kiểm tra đã join đúng Headscale (không phải Tailscale cloud)
 

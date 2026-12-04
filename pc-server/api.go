@@ -21,15 +21,29 @@ func api(h func(w http.ResponseWriter, r *http.Request) (any, error)) http.Handl
 			return
 		}
 		v, err := h(w, r)
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			v = map[string]string{"error": err.Error()}
-		}
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(v)
+		writeAPI(w, v, err)
 	}
+}
+
+// publicAPI: giống api() nhưng không yêu cầu API_TOKEN — dùng cho route app client gọi trực tiếp
+// (MVP giai đoạn 1: list host + tự pair, không đăng nhập). Handler đứng sau phải tự giới hạn dữ liệu
+// trả về ở mức an toàn cho public (không lộ số liệu máy, địa chỉ nội bộ...).
+func publicAPI(h func(w http.ResponseWriter, r *http.Request) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		v, err := h(w, r)
+		writeAPI(w, v, err)
+	}
+}
+
+func writeAPI(w http.ResponseWriter, v any, err error) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		v = map[string]string{"error": err.Error()}
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
 }
 
 func listAgents(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -144,18 +158,52 @@ func getConnect(w http.ResponseWriter, r *http.Request) (any, error) {
 // pairAgent: khách mở Moonlight -> Add PC -> Moonlight hiện PIN 4 số -> gọi API này với PIN đó.
 func pairAgent(w http.ResponseWriter, r *http.Request) (any, error) {
 	var req proto.PairRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.PIN) != 4 {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return map[string]string{"error": `body cần dạng {"pin":"1234","name":"ten-thiet-bi"}`}, nil
 	}
-	c := onlineConn(r.PathValue("id"))
+	v, status, err := doPair(r.Context(), r.PathValue("id"), req.PIN, req.Name)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		w.WriteHeader(status)
+	}
+	return v, nil
+}
+
+// pairPublic: giống pairAgent nhưng không cần token, dùng cho app client (MVP giai đoạn 1 — xem
+// memory-bank/decisions-log.md 2026-12-04). App client tự sinh PIN (không hiện cho người dùng), tự
+// làm phần pairing phía Moonlight protocol bằng PIN đó, rồi gọi API này để relay PIN xuống agent.
+func pairPublic(w http.ResponseWriter, r *http.Request) (any, error) {
+	var req proto.PairRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return map[string]string{"error": `body cần dạng {"pin":"1234","name":"ten-thiet-bi"}`}, nil
+	}
+	v, status, err := doPair(r.Context(), r.PathValue("id"), req.PIN, req.Name)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		w.WriteHeader(status)
+	}
+	return v, nil
+}
+
+// doPair: gửi PIN cho agent qua WebSocket và chờ kết quả — dùng chung cho pairAgent (có token) và
+// pairPublic (không token).
+func doPair(ctx context.Context, agentID, pin, name string) (any, int, error) {
+	if len(pin) != 4 {
+		return map[string]string{"error": `body cần dạng {"pin":"1234","name":"ten-thiet-bi"}`}, http.StatusBadRequest, nil
+	}
+	c := onlineConn(agentID)
 	if c == nil {
-		w.WriteHeader(http.StatusNotFound)
-		return map[string]string{"error": "agent không online"}, nil
+		return map[string]string{"error": "agent không online"}, http.StatusNotFound, nil
 	}
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
-	req.ReqID = hex.EncodeToString(b)
+	req := proto.PairRequest{ReqID: hex.EncodeToString(b), PIN: pin, Name: name}
 	ch := make(chan proto.PairResult, 1)
 	pairMu.Lock()
 	pairWaiters[req.ReqID] = ch
@@ -164,19 +212,18 @@ func pairAgent(w http.ResponseWriter, r *http.Request) (any, error) {
 
 	data, _ := json.Marshal(req)
 	if err := c.send(proto.Command{Type: proto.CmdSunshinePair, Data: data}); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	select {
 	case res := <-ch:
 		if !res.OK {
-			w.WriteHeader(http.StatusBadGateway)
+			return res, http.StatusBadGateway, nil
 		}
-		return res, nil
-	case <-ctx.Done():
-		w.WriteHeader(http.StatusGatewayTimeout)
-		return map[string]string{"error": "agent không phản hồi"}, nil
+		return res, http.StatusOK, nil
+	case <-cctx.Done():
+		return map[string]string{"error": "agent không phản hồi"}, http.StatusGatewayTimeout, nil
 	}
 }
 
@@ -190,6 +237,57 @@ func refreshAgent(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	return map[string]string{"status": "đã yêu cầu agent kiểm tra lại Sunshine"}, nil
+}
+
+// listPublicHosts: danh sách host đang online cho app client (MVP giai đoạn 1 — không đăng nhập).
+// Chỉ trả tối thiểu, khác listAgents (không lộ cpu/ram/gpu/remote_addr).
+func listPublicHosts(w http.ResponseWriter, r *http.Request) (any, error) {
+	rows, err := db.Query(`SELECT agent_id, hostname FROM agents`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	connsMu.Lock()
+	online := map[string]bool{}
+	for id := range conns {
+		online[id] = true
+	}
+	connsMu.Unlock()
+
+	out := []map[string]any{}
+	for rows.Next() {
+		var id, host string
+		if err := rows.Scan(&id, &host); err != nil {
+			return nil, err
+		}
+		if !online[id] {
+			continue
+		}
+		out = append(out, map[string]any{"agent_id": id, "hostname": host, "online": true})
+	}
+	return out, rows.Err()
+}
+
+// getConnectPublic: rút gọn getConnect cho app client — chỉ mode/address/port, không lộ thông tin
+// debug nội bộ (lan_addresses/detail/hint).
+func getConnectPublic(w http.ResponseWriter, r *http.Request) (any, error) {
+	var hostJSON, mode, addr sql.NullString
+	err := db.QueryRow(`SELECT host_json, connect_mode, connect_addr FROM agents WHERE agent_id=?`,
+		r.PathValue("id")).Scan(&hostJSON, &mode, &addr)
+	if err != nil {
+		return nil, err
+	}
+	if mode.String == "" || mode.String == "none" {
+		w.WriteHeader(http.StatusNotFound)
+		return map[string]string{"error": "host chưa có đường kết nối"}, nil
+	}
+	var h proto.HostStatus
+	_ = json.Unmarshal([]byte(hostJSON.String), &h)
+	port := h.Sunshine.Port
+	if port == 0 {
+		port = 47989
+	}
+	return map[string]any{"mode": mode.String, "address": addr.String, "port": port}, nil
 }
 
 func nz(s, def string) string {

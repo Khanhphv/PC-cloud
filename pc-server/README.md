@@ -10,11 +10,14 @@ docker compose up -d --build
 docker compose logs -f server
 ```
 
-Server lắng nghe ở `:8080` (map ra `localhost:8080`). Muốn agent ở xa kết nối vào thì tự port-forward
-cổng này trên router (hoặc đặt sau reverse proxy/VPN riêng) rồi dùng địa chỉ đó, ví dụ:
+Server lắng nghe ở `:8080` (map ra `localhost:8080`). Đang chạy trên VPS Singapore (xem `../terraform/`
+để dựng VPS + `headscale/README.md` cho stack cùng instance), domain thật `server.pc-cloud.vsharp.net`
+(trỏ DNS tay về Elastic IP của VPS). Agent kết nối:
 ```
-pc-agent.exe -server ws://<ip-hoac-domain-cua-ban>:8080/ws -token <AGENT_TOKEN>
+pc-agent.exe -server ws://server.pc-cloud.vsharp.net:8080/ws -token <AGENT_TOKEN>
 ```
+Chạy ở nhà (cách cũ, không khuyến nghị — không có IP tĩnh): tự port-forward cổng `8080` trên router
+hoặc đặt sau reverse proxy/VPN riêng, rồi dùng IP/domain đó thay cho `server.pc-cloud.vsharp.net` ở trên.
 
 Gọi API:
 ```bash
@@ -58,7 +61,7 @@ Thư mục `headscale/` có sẵn docker-compose + hướng dẫn để tự hos
 relay gần VN/SG, chạy trên 1 VPS riêng. Xem `headscale/README.md`. Sau khi có domain Headscale, điền
 `TS_AUTHKEY`/`TS_LOGIN_SERVER` ở `.env` của `pc-server` (file này) như trên.
 
-## Lưu ý khi chạy server ở nhà
+## Lưu ý khi chạy server trên VPS (Singapore)
 - Nếu đặt server sau reverse proxy/load balancer, server lấy IP thật của agent từ header `X-Forwarded-For` do proxy gắn vào.
-- Phép thử "khách có vào thẳng được Sunshine không" chạy từ chính máy của bạn tới IP public của PC host. Nếu PC host **cùng mạng nhà** với máy chạy server, kết quả phụ thuộc router có hỗ trợ NAT loopback không, nên có thể ra `none` dù UPnP vẫn chạy. Muốn kiểm tra chính xác thì cần server ở mạng khác (VPS), hoặc thử bằng Moonlight trên điện thoại dùng 4G.
+- Phép thử "khách có vào thẳng được Sunshine không" chạy từ chính VPS tới IP public của PC host — vì server ở mạng khác (không cùng mạng nhà với PC host) nên không bị ảnh hưởng bởi NAT loopback như khi chạy server ở nhà.
 - Server mở ra Internet nên luôn đặt `API_TOKEN`. Không commit `.env` lên git.

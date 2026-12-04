@@ -22,6 +22,8 @@ Danh sách đầy đủ và chi tiết nằm ở `CLAUDE.md` § "Những điểm
 
 ## Vấn đề đang theo dõi
 
+- `terraform/` (hạ tầng AWS Singapore): **đã `apply` thật** (EC2 `i-0cbcdbf9a32781ecb`, Elastic IP `52.76.171.207`). Đã xác nhận: security group tạo đúng (sau khi sửa description bỏ dấu tiếng Việt — AWS chỉ nhận ASCII), Elastic IP gắn instance thành công. **Chưa xác nhận**: `cloud-init.sh` cài Docker thành công trên instance thật (chưa SSH vào kiểm tra), DNS chưa trỏ, 2 docker-compose stack chưa deploy.
+- IP của operator để SSH vào EC2 là **IP động** (ISP nhà/mạng hiện tại), đã đổi 1 lần ngay trong buổi test đầu (`113.190.252.125` → `13.192.172.154`). Nếu lần sau không SSH được: kiểm tra lại bằng `curl ifconfig.me`, sửa `terraform/terraform.tfvars` (`allowed_ssh_cidr`), `terraform apply` lại.
 - `-show-creds` đang mặc định `true` (chỉ để DEV). Trước khi phát hành cho host khác: đổi mặc định thành `false`.
 - Phần Windows Firewall (`firewall_windows.go`) chưa chạy trên Windows thật.
 - Tự nâng cấp Sunshine (`upgradeIfOld`) chưa chạy trên Windows thật: cần xác nhận `msiexec /i` đè được bản v2026.914 và client pair lại được 1 lần là xong.
