@@ -24,9 +24,17 @@ import (
 
 const agentVersion = "0.2.0"
 
+// defaultServer/defaultToken: giá trị mặc định, có thể ghi đè lúc build bằng
+// -ldflags "-X main.defaultServer=... -X main.defaultToken=..." để đóng gói
+// sẵn vào file .exe, khỏi cần truyền flag -server/-token khi chạy.
+var (
+	defaultServer = "ws://127.0.0.1:8080/ws"
+	defaultToken  = ""
+)
+
 func main() {
-	serverURL := flag.String("server", "ws://127.0.0.1:8080/ws", "WebSocket URL của server")
-	token := flag.String("token", "", "agent token (phải khớp với server)")
+	serverURL := flag.String("server", defaultServer, "WebSocket URL của server")
+	token := flag.String("token", defaultToken, "agent token (phải khớp với server)")
 	metricsEvery := flag.Duration("metrics-interval", 15*time.Second, "chu kỳ gửi chỉ số realtime")
 	netEvery := flag.Duration("nettest-interval", 2*time.Hour, "chu kỳ test mạng (STUN + speedtest)")
 	doSpeedtest := flag.Bool("speedtest", true, "có chạy speedtest không (tốn băng thông vài giây)")

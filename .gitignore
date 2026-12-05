@@ -1,5 +1,7 @@
-# Build artifacts (binary build bằng build.sh)
+# Build artifacts (binary build bằng build.sh) — có thể chứa token bake sẵn
 dist/
+dist.zip
+*.exe
 
 # Secrets / cấu hình máy local
 .env
