@@ -274,6 +274,10 @@ func getConnectPublic(w http.ResponseWriter, r *http.Request) (any, error) {
 	var hostJSON, mode, addr sql.NullString
 	err := db.QueryRow(`SELECT host_json, connect_mode, connect_addr FROM agents WHERE agent_id=?`,
 		r.PathValue("id")).Scan(&hostJSON, &mode, &addr)
+	if err == sql.ErrNoRows {
+		w.WriteHeader(http.StatusNotFound)
+		return map[string]string{"error": "không có host này"}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

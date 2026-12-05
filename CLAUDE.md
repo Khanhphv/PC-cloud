@@ -19,6 +19,18 @@ Thư mục `memory-bank/` lưu trạng thái làm việc mà `CLAUDE.md` không 
 2. **Sau khi có thay đổi đáng kể** (xong một phần việc, đổi trọng tâm, phát hiện/sửa một điểm trong danh sách "chưa kiểm chứng", chốt một quyết định mới): cập nhật `activeContext.md` và/hoặc `progress.md` ngay, không để cuối phiên mới làm. Quyết định đáng ghi nhớ thì thêm một dòng vào `decisions-log.md` (ngày + nội dung ngắn).
 3. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì viết vào `CLAUDE.md` § Quyết định thiết kế, không chỉ để trong memory bank.
 
+## Quy trình làm việc với AI (bắt buộc)
+
+Áp dụng cho yêu cầu có thay đổi code (tính năng mới, sửa lỗi không phải 1 dòng, refactor...). Không áp dụng cho câu hỏi đơn thuần, đọc/giải thích code, hay sửa lỗi nhỏ hiển nhiên.
+
+1. **Kiểm tra code hiện tại** liên quan đến yêu cầu trước khi đề xuất cách làm.
+2. **Lên kế hoạch** cho toàn bộ yêu cầu (dùng chế độ Plan nếu có).
+3. **Chia kế hoạch thành các task nhỏ**, mỗi task là một đơn vị việc làm và kiểm tra được độc lập.
+4. **Hỏi người dùng** trước khi bắt đầu: làm **từng task một** (chờ xác nhận giữa các task) hay làm **toàn bộ** luôn.
+5. Nếu người dùng chọn làm **từng task**: sau khi xong 1 task, **dừng lại và chờ người dùng bảo "làm tiếp"** mới sang task kế tiếp — không tự ý làm tiếp khi chưa được xác nhận.
+6. Khi triển khai mỗi task: **giải thích ngắn gọn cách làm** (hướng tiếp cận, đánh đổi nếu có) trước, sau đó nêu rõ **các thay đổi code** đã thực hiện.
+7. **Sau khi xong toàn bộ** các task (hoặc toàn bộ yêu cầu nếu người dùng chọn làm 1 lần): tạo 1 subagent dùng **model cao hơn** (Opus) để review lại toàn bộ thay đổi và báo cáo kết quả cho người dùng.
+
 ## Cấu trúc
 
 3 Go module độc lập, không có module dùng chung:
@@ -59,6 +71,27 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 - Agent luôn tự kết nối ra ngoài (NAT-friendly), server không gọi ngược vào agent.
 - Message: `proto.Envelope{type, agent_id, ts, data}` từ agent lên; `proto.Command{type, data}` từ server xuống.
 
+### Mô hình kết nối khi dùng Tailscale (qua Headscale tự host)
+
+```
+                     ┌─ Headscale (control-plane, tự host) ──┐
+                     │  "IP ảo của máy B là gì, key của nó?" │
+[Tailscale client    │                                       │  [Tailscale client
+ trên PC host]  ──── đăng ký 1 lần khi join, không ở đường stream ──── trên máy khách, nếu có]
+       │                                                              │
+       └──────────────── thử nối P2P trực tiếp trước ─────────────────┘
+                              │
+                     thất bại (CGNAT khó xuyên)
+                              ▼
+                   ┌─ derper (relay, tự host gần VN/SG) ─┐
+                   │  chỉ dùng khi không P2P được        │
+                   └──────────────────────────────────────┘
+```
+
+- **Headscale**: chỉ điều phối (trao đổi địa chỉ/key giữa các node), không chuyển tiếp dữ liệu stream.
+- **derper**: lưới an toàn khi 2 máy không hole-punch P2P trực tiếp được; đặt gần VN/SG để nếu phải relay thì ping vẫn chấp nhận được.
+- Mục tiêu thiết kế là P2P trực tiếp thành công trong đa số trường hợp — Headscale và derper không nằm trên đường stream khi đó. Chi tiết hạ tầng/cổng: `pc-server/headscale/README.md`.
+
 | Agent → Server | Khi nào |
 |---|---|
 | `hello` | Mỗi lần kết nối: phần cứng, GPU, màn hình |
@@ -76,6 +109,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 
 ## Quyết định thiết kế (giữ nguyên trừ khi được yêu cầu đổi)
 
+- **App client (fork `moonlight-qt`, `pc-client/`): OS hỗ trợ chính thức chỉ Windows**, không phân phối bản macOS/Linux cho khách. Lý do: host luôn là Windows + GPU NVIDIA (xem đầu file), khách thuê máy để chơi game cũng chủ yếu dùng Windows — build thêm macOS/Linux chỉ tăng chi phí bảo trì (CI, ký app, bug riêng từng platform) mà không phục vụ MVP. Có thể build bản macOS trên máy dev (Mac) trong lúc phát triển/patch code — **chỉ để dev/test nội bộ, không phải bản phân phối cho khách.**
 - **Stream dùng Sunshine + Moonlight**, không dùng Parsec, vì Parsec khó tự động hóa cho mục đích thương mại.
 - **Moonlight/Sunshine không tự xuyên NAT.** Thứ tự ưu tiên: UPnP/IP public → Tailscale (tự cài khi server có `-ts-authkey`).
 - **Control-plane NAT traversal: tự host Headscale, không dùng Tailscale cloud.** Client vẫn là Tailscale chính hãng (NAT traversal/hole-punching của nó trưởng thành nhất, quan trọng vì CGNAT phổ biến ở ISP Việt Nam ảnh hưởng trực tiếp tới ping stream game) — chỉ đổi server nó join vào, qua `TailscaleSetup.LoginServer`/flag `-ts-login-server` đã có sẵn trong code. Lý do đổi: tránh ràng buộc ToS/giới hạn tài khoản của Tailscale Inc., và tự chọn vị trí DERP relay gần VN để kiểm soát ping khi fallback khỏi P2P trực tiếp (quan trọng hơn khi tự host, vì mặc định Headscale vẫn rơi về DERP công khai của Tailscale nếu không tắt `derp.urls`). Đã cân nhắc và loại Nebula/Netbird/Netmaker vì cùng lý do NAT traversal kém trưởng thành hơn Tailscale với CGNAT. Hạ tầng tự host (Headscale + DERP + Caddy) ở `pc-server/headscale/`, chạy trên VPS riêng gần VN/SG (không chạy tại nhà vì không có IP tĩnh) — xem `pc-server/headscale/README.md`. Pre-auth key dùng 1 key tĩnh tái sử dụng (đủ cho quy mô 1 operator hiện tại; mint key riêng theo từng agent là việc của roadmap mục 7 "mở rộng tiệm net").
@@ -131,9 +165,11 @@ Khi có log thực tế thì ưu tiên sửa các điểm sau:
 - `sunshine.exe --creds` khi service đang chạy, và việc có cần restart sau đó không.
 - Thuộc tính MSI Tailscale `TS_UNATTENDEDMODE=always`.
 - URL MSI ghim Tailscale `v1.106.3` — đã tải SHA256 thật từ `pkgs.tailscale.com/stable/tailscale-setup-1.106.3-amd64.msi.sha256` (2026-12-04), chưa thử cài thật trên Windows.
-- Hạ tầng `pc-server/headscale/` (Headscale + derper + Caddy): sơ đồ cổng (derper giữ 443+3478/udp, Headscale qua Caddy ở 8443, Caddy xin cert ở 80) là thiết kế trên giấy theo tài liệu chính thức, **chưa deploy thật lên VPS để kiểm chứng** không xung đột cổng/gia hạn cert. Agent có tự mở firewall port UDP của Tailscale (41641) hay MSI tự làm — chưa kiểm chứng, hiện `firewall.go` chỉ quản port Sunshine.
-- `terraform/` (hạ tầng AWS Singapore): **đã `apply` thật lên AWS** (2026-12-04, Elastic IP `52.76.171.207`) — security group/key pair/EC2/Elastic IP tạo đúng. Lưu ý đã rút ra: AWS **không nhận ký tự có dấu** trong `description` của security group (đã sửa sang ASCII trong `network.tf`). **`cloud-init.sh` bản đầu KHÔNG cài được Docker** — log thật: `apt-get install -y docker.io docker-compose-plugin` báo `E: Unable to locate package docker-compose-plugin` (gói này không có trong apt repo mặc định Ubuntu 22.04, chỉ có ở repo chính thức `download.docker.com`), khiến cả lệnh thất bại, không cài gì. Đã sửa `cloud-init.sh` sang thêm repo chính thức Docker trước khi cài — **chưa kiểm chứng bản sửa này trên 1 instance mới** (mới cài tay trên instance đang chạy, chưa `terraform destroy`+`apply` lại để xác nhận `cloud-init.sh` mới tự chạy đúng từ đầu). DNS đã trỏ (Cloudflare) — lưu ý: **phải để "DNS only" (grey cloud), không được Proxied**, vì `derper` cần IP gốc để tự xin Let's Encrypt + làm STUN (UDP không qua được Cloudflare proxy). 2 docker-compose stack (`pc-server/`, `pc-server/headscale/`) đang trong quá trình deploy lần đầu.
-- Docker image (`golang:1.26-alpine`, `alpine:3.22`) chưa build thử.
+- `terraform/` (hạ tầng AWS Singapore): **đã `apply` thật lên AWS** (2026-12-04, Elastic IP `52.76.171.207`) — security group/key pair/EC2/Elastic IP tạo đúng. Lưu ý đã rút ra: AWS **không nhận ký tự có dấu** trong `description` của security group (đã sửa sang ASCII trong `network.tf`). `cloud-init.sh` (bản dùng repo chính thức Docker) đã cài Docker thành công — **vẫn chưa kiểm chứng chạy tự động từ đầu** (chưa `terraform destroy`+`apply` lại 1 instance mới để xác nhận `cloud-init.sh` tự chạy đúng không cần can thiệp tay).
+- **Stack `pc-server/headscale/` (`headscale`+`derper`+`caddy`): đã deploy thật + verify xong từ bên ngoài (2026-12-05) — hết chưa kiểm chứng.** `curl` từ máy ngoài VPS xác nhận `https://headscale.pc-cloud.vsharp.net:8443/health` → `200` và `https://derp.pc-cloud.vsharp.net/` → trang debug derper, cert Let's Encrypt hợp lệ cả 2 domain, sơ đồ cổng (derper 443+3478/udp, Headscale qua Caddy 8443, Caddy ACME HTTP-01 ở 80) không xung đột. Chi tiết 6 lỗi thật đã sửa trong quá trình deploy: xem `memory-bank/decisions-log.md` mục 2026-12-05 (derper version pin + `GOBIN`, flag `-stun-port`, `-http-port=-1` tránh đụng cổng 80, `dns.override_local_dns`/`dns.magic_dns` ở `config.yaml`). DNS đã trỏ (Cloudflare, "DNS only" — xác nhận đúng, không Proxied).
+- **Deploy stack `pc-server/` trên cùng EC2: chưa làm** — xem `memory-bank/activeContext.md` § Tiếp theo.
+- Agent có tự mở firewall port UDP của Tailscale (41641) hay MSI tự làm — chưa kiểm chứng, hiện `firewall.go` chỉ quản port Sunshine.
+- Docker image (`golang:1.26-alpine`, `alpine:3.22`) của `pc-server` (không phải `derper.Dockerfile`, đã build+chạy thật) chưa build thử.
 - Script PowerShell firewall (`firewall_windows.go`): `Get-NetFirewallApplicationFilter` quét toàn bộ rule có chậm không, JSON từ PowerShell 5.1 có parse được không, `New-NetFirewallRule -Group` có chạy đúng không.
 
 File log để debug: `C:\pc-agent\agent.log`, `sunshine-install.log`, `tailscale-install.log`.

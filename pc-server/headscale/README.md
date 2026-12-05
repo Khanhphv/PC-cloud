@@ -21,10 +21,10 @@ Domain thật đang dùng: `headscale.pc-cloud.vsharp.net` (Headscale) và `derp
   không ảnh hưởng gì tới việc join.
 - Caddy tự xin cert cho `HEADSCALE_DOMAIN` qua cổng 80 (không đụng cổng 443/`derper`).
 
-**Chưa kiểm chứng trên VPS thật** (ghi theo đúng tinh thần mục "CHƯA kiểm chứng" của `CLAUDE.md`):
-sơ đồ cổng trên là thiết kế trên giấy dựa theo tài liệu chính thức của `derper`/Caddy/Headscale, chưa
-từng deploy thật để xác nhận không có xung đột cổng hay vấn đề gia hạn cert. Ưu tiên kiểm chứng khi có
-VPS thật, trước khi coi đây là xong.
+**Đã kiểm chứng trên VPS thật (2026-12-05):** sơ đồ cổng trên đã deploy thật lên EC2 Singapore, `curl`
+từ máy ngoài VPS xác nhận cả `headscale.pc-cloud.vsharp.net:8443` và `derp.pc-cloud.vsharp.net` trả
+response hợp lệ, cert Let's Encrypt hợp lệ — không xung đột cổng, không vấn đề gia hạn cert ban đầu.
+Chi tiết các lỗi thật gặp phải và cách sửa: xem `../../memory-bank/decisions-log.md` mục 2026-12-05.
 
 ## Cài lần đầu
 
