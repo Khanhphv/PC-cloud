@@ -24,9 +24,12 @@ database:
 # Không dùng MagicDNS/override DNS — ở đây Headscale chỉ làm control-plane NAT traversal.
 # override_local_dns: true (mặc định của bản 0.29.7 khi không khai báo gì) đòi phải có
 # nameservers.global, báo lỗi "Fatal config error: dns.nameservers.global must be set when
-# dns.override_local_dns is true" nếu thiếu (log thật 2026-12-04) — tắt hẳn cho đơn giản.
+# dns.override_local_dns is true" nếu thiếu (log thật 2026-12-04). Tắt override_local_dns vẫn
+# chưa đủ — magic_dns mặc định cũng bật, đòi thêm dns.base_domain (log thật tiếp theo:
+# "dns.base_domain must be set when using MagicDNS") — tắt luôn magic_dns cho đơn giản.
 dns:
   override_local_dns: false
+  magic_dns: false
 
 # Tắt hẳn fallback về DERP công khai của Tailscale — chỉ dùng đúng 1 relay tự host
 # khai báo trong derp.yaml (gần VN/SG, xem README.md).
@@ -39,7 +42,11 @@ derp:
   auto_update_enabled: false
 
 disable_check_updates: true
-ephemeral_node_inactivity_timeout: 30m
+# "ephemeral_node_inactivity_timeout" bị deprecate ở bản 0.29.7 (log thật: WARN đổi tên thành
+# "node.ephemeral.inactivity_timeout") — dùng field mới để tránh bị xoá ở bản sau.
+node:
+  ephemeral:
+    inactivity_timeout: 30m
 
 log:
   level: info
