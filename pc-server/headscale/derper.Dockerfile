@@ -6,9 +6,12 @@
 # toolchain mới hơn nếu version ghim đòi hỏi, không phải đoán đúng version base image.
 FROM golang:1.26-alpine AS build
 ENV GOTOOLCHAIN=auto
-RUN go install tailscale.com/cmd/derper@v1.106.3
+ENV GOBIN=/out
+RUN mkdir -p /out && go install tailscale.com/cmd/derper@v1.106.3
+# /root/go/bin không đáng tin (vị trí mặc định của "go install" đổi theo GOOS/GOARCH khi cross-build,
+# log thật 2026-12-04: "/root/go/bin/derper": not found) — ép GOBIN về 1 đường dẫn cố định.
 
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates
-COPY --from=build /root/go/bin/derper /usr/local/bin/derper
+COPY --from=build /out/derper /usr/local/bin/derper
 ENTRYPOINT ["/usr/local/bin/derper"]
