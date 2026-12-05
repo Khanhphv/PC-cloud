@@ -6,6 +6,9 @@ Server điều phối: nhận dữ liệu từ agent qua WebSocket, lưu SQLite,
 
 ```bash
 cp .env.example .env      # rồi điền AGENT_TOKEN, API_TOKEN
+mkdir -p data && chown 10001:10001 data   # image chạy non-root (uid 10001) — tạo trước thư mục
+                                           # đúng quyền, nếu không Docker tự tạo thuộc root, "app"
+                                           # user không ghi được, lỗi permission denied khi tạo db
 docker compose up -d --build
 docker compose logs -f server
 ```
@@ -54,6 +57,25 @@ go run . -token <AGENT_TOKEN> -api-token <API_TOKEN>
 | `POST /api/agents/{id}/network-test` | Test mạng ngay |
 | `GET /api/report/idle-by-hour` | % máy rảnh theo giờ |
 | `GET /api/report/network` | Tổng hợp mạng theo IP public |
+
+## Kiểm tra server đã chạy chưa (test từ bên ngoài)
+
+Luôn test từ máy khác, không SSH vào VPS rồi `curl localhost` — `curl` ngay trong VPS không phát hiện
+được lỗi DNS/security group mà khách thật ở ngoài sẽ gặp.
+
+```bash
+# Trong VPS: container đang Up, không bị restart loop, log không lỗi
+docker compose ps
+docker compose logs -f server
+
+# Từ máy khác (laptop, điện thoại 4G...), không phải từ trong VPS:
+curl -o /dev/null -s -w "%{http_code}\n" http://server.pc-cloud.vsharp.net:8080/
+curl -H "Authorization: Bearer <API_TOKEN>" http://server.pc-cloud.vsharp.net:8080/api/agents
+```
+- Trả JSON hợp lệ (mảng rỗng `[]` nếu chưa có agent nào connect) = server sống, cổng đã mở, DNS đã trỏ đúng.
+- Timeout/connection refused từ ngoài nhưng `curl localhost` trong VPS lại OK → DNS chưa trỏ đúng Elastic
+  IP, hoặc security group (`terraform/`) chưa mở cổng `8080`.
+- Chưa có endpoint `/healthz` riêng — dùng luôn 1 route API thật (`/api/agents`) làm phép thử "còn sống".
 
 ## Tự host Headscale (thay Tailscale cloud)
 

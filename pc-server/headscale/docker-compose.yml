@@ -47,8 +47,13 @@ services:
     command:
       - -hostname=${DERP_DOMAIN:?cần DERP_DOMAIN trong .env}
       - -a=:443
+      - -http-port=-1 # tắt cổng HTTP riêng của derper (mặc định :80) — cổng 80 đã dành cho
+      # caddy tự xin cert cho HEADSCALE_DOMAIN, 2 container cùng host network không thể cùng
+      # giữ cổng 80. derper vẫn xin được cert Let's Encrypt cho DERP_DOMAIN qua TLS-ALPN-01
+      # (autocert tự thương lượng qua cổng 443 đang mở, không cần cổng 80) — thiết kế phòng
+      # ngừa theo tài liệu autocert, CHƯA có log thật xác nhận xin cert thành công theo cách này.
       - -stun=true
-      - -stunport=3478
+      - -stun-port=3478
       - -certmode=letsencrypt
       - -certdir=/var/lib/derper/certs
     volumes:
