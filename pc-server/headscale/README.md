@@ -56,6 +56,26 @@ VPS thật, trước khi coi đây là xong.
    ```
    rồi `docker compose up -d --build` cho `pc-server` (xem `../README.md`).
 
+## Kiểm tra đã chạy chưa (test từ bên ngoài)
+
+Luôn test từ máy khác, không SSH vào VPS rồi `curl localhost` — dễ bị firewall/NAT loopback của VPS che
+mất lỗi thật mà client ở ngoài sẽ gặp (nhất là DNS chưa trỏ đúng hoặc security group chưa mở cổng).
+
+```bash
+# Trong VPS: container đang Up, không restart loop; derper phải xin cert LE xong (không retry liên tục)
+docker compose ps
+docker compose logs -f headscale derper caddy
+
+# Từ máy khác, ngoài VPS:
+curl -v https://headscale.pc-cloud.vsharp.net:8443/health   # Headscale qua Caddy
+curl -v https://derp.pc-cloud.vsharp.net/                    # derper tự trả trang debug nếu sống
+```
+- Cả 2 phải trả response hợp lệ, không timeout, không lỗi TLS — lỗi cert ở bước này nghĩa là derper/Caddy
+  chưa xin được Let's Encrypt (xem lại log ở trên).
+- Timeout/connection refused từ ngoài nhưng VPS tự `curl localhost` lại OK → kiểm tra DNS đã trỏ đúng
+  Elastic IP chưa (và phải để "DNS only", **không Proxied** qua Cloudflare — `derper` cần IP gốc để xin
+  cert + làm STUN), và security group (`terraform/`) đã mở đúng cổng 80/8443/443/3478 UDP chưa.
+
 ## Kiểm tra đã join đúng Headscale (không phải Tailscale cloud)
 
 Trên máy host Windows sau khi agent tự join:
