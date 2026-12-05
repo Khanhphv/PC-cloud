@@ -1,0 +1,22 @@
+*pro.user
+
+
+**/.vs/
+.vscode/
+build/
+libs/
+config.tests/*/.qmake.stash
+config.tests/*/Makefile
+
+# Build byproduct của build dev thủ công (qmake6 + make), khác build/ của
+# scripts/build-arch.bat (đã ignore ở trên) — không commit, build lại được từ source.
+Makefile
+Makefile.Debug
+Makefile.Release
+.qmake.cache
+.qmake.stash
+config.log
+*.a
+debug/
+*.app/
+app/qml_qmlcache.qrc

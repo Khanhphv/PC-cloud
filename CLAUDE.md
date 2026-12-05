@@ -33,16 +33,19 @@ Thư mục `memory-bank/` lưu trạng thái làm việc mà `CLAUDE.md` không 
 
 ## Cấu trúc
 
-3 Go module độc lập, không có module dùng chung:
+3 Go module độc lập, không có module dùng chung, cộng 1 module Qt/C++ (`pc-client/`):
 
 ```
 pc-cloud/
 ├── pc-server/     Server điều phối: WebSocket cho agent, SQLite, API JSON. Chạy bằng Docker
 ├── pc-agent/      Agent trên máy host: thu thập số liệu + tự cài/cấu hình Sunshine (+ Tailscale)
-└── pc-simulator/  Giả lập nhiều máy gửi số liệu để test báo cáo (không bắt buộc)
+├── pc-simulator/  Giả lập nhiều máy gửi số liệu để test báo cáo (không bắt buộc)
+└── pc-client/     App client (fork moonlight-qt, Qt/C++, không phải Go) — xem dưới
 ```
 
-**`internal/proto/proto.go` được chép giống hệt nhau ở cả 3 project.** Sửa định dạng message thì phải sửa cả 3 bản, rồi `go vet ./...` ở từng project.
+**`internal/proto/proto.go` được chép giống hệt nhau ở cả 3 project Go.** Sửa định dạng message thì phải sửa cả 3 bản, rồi `go vet ./...` ở từng project.
+
+**`pc-client/` là fork `moonlight-qt`** (gốc `https://github.com/moonlight-stream/moonlight-qt`, nhánh `master`, commit `141ac1a289c8d42d009eac23a48ae877c3d3ed34` lúc gộp vào — xem `decisions-log.md` 2026-12-06). Track trực tiếp trong repo này (đã bỏ `.git` con + 3 submodule gốc `moonlight-common-c`/`qmdnsengine`/`SDL_GameControllerDB`, giờ là file thường), **không phải git submodule** — đơn giản hơn cho 1 operator, đổi lại không `git pull` cập nhật từ upstream được (nếu cần bản mới hơn thì clone lại rồi áp lại patch tay). License gốc **GPL-3.0** (`pc-client/LICENSE`) — chưa phát hành cho khách thật nên chưa cần xử lý, nhưng phải xem lại trước bước 6/7. Build Windows cần MSVC thật (Visual Studio + Qt kit MSVC) trên Windows hoặc qua GitHub Actions (`.github/workflows/pc-client-windows-build.yml`, trigger khi đổi file trong `pc-client/`) — không build được bằng Docker/MinGW.
 
 ## Tổ chức code trong từng module (không dồn vào 1 file)
 

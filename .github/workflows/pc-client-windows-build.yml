@@ -1,0 +1,60 @@
+name: pc-client Windows build
+
+# Build thủ công file .exe cho pc-client (fork moonlight-qt, patch tích hợp pc-server —
+# xem memory-bank/decisions-log.md 2026-12-06). Rút gọn từ workflow gốc của moonlight-qt
+# (.github/workflows/build-win-mac.yml cũ, đã bỏ khi gộp pc-client vào repo này):
+# chỉ build Windows x64 Release, không build macOS/arm64/AppImage/Steam Link — pc-client
+# đã build+test trên Mac dev trực tiếp, không cần CI cho việc đó.
+
+on:
+  push:
+    paths:
+      - 'pc-client/**'
+      - '.github/workflows/pc-client-windows-build.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        working-directory: pc-client
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Download dependencies
+        run: powershell ./setup-deps.ps1
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          cache: true
+          set-env: false
+          add-tools-to-path: false
+          version: '6.12.1'
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
+
+      - name: Build x64 binaries
+        shell: cmd
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          scripts\build-arch.bat Release x64
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin
+
+      - name: Build Package
+        shell: cmd
+        run: scripts\generate-bundle.bat Release
+
+      - name: Upload Windows x64 build
+        uses: actions/upload-artifact@v4
+        with:
+          name: pc-client-windows-x64
+          path: pc-client/build/deploy-x64-release/*
+          if-no-files-found: error
