@@ -48,10 +48,10 @@ jobs:
         env:
           QT_PATH: ${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin
 
-      - name: Build Package
-        shell: cmd
-        run: scripts\generate-bundle.bat Release
-
+      # Không chạy scripts\generate-bundle.bat (đóng gói installer .msi/.exe) vì nó luôn
+      # đòi build cả x64 lẫn arm64 cùng lúc (xem scripts/generate-bundle.bat:52-60). Chỉ cần
+      # chạy thử nên dùng thẳng thư mục deploy-x64-release mà build-arch.bat đã tự đóng gói
+      # sẵn Moonlight.exe + toàn bộ DLL cần thiết — chạy ngay không cần cài đặt.
       - name: Upload Windows x64 build
         uses: actions/upload-artifact@v4
         with:
