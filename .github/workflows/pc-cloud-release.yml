@@ -1,0 +1,134 @@
+name: PC Cloud Windows release
+
+on:
+  push:
+    tags:
+      - 'pc-client-v*'
+      - 'pc-agent-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    outputs:
+      component: ${{ steps.tag.outputs.component }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Validate release settings
+        id: tag
+        shell: pwsh
+        env:
+          PC_CLOUD_UPDATE_KEY: ${{ vars.PC_CLOUD_UPDATE_KEY }}
+          PC_CLOUD_SERVER_URL: ${{ vars.PC_CLOUD_SERVER_URL }}
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^pc-(client|agent)-v((?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5}))$') {
+            throw 'Use pc-client-vX.Y.Z or pc-agent-vX.Y.Z'
+          }
+          $component = $Matches[1]
+          $version = $Matches[2]
+          $major, $minor, $patch = $version.Split('.')
+          if ($component -eq 'client' -and ([int]$major -gt 255 -or [int]$minor -gt 255 -or [int]$patch -gt 65535)) {
+            throw 'Windows Installer version is out of range'
+          }
+          if ([Convert]::FromBase64String($env:PC_CLOUD_UPDATE_KEY).Length -ne 32) {
+            throw 'Configure PC_CLOUD_UPDATE_KEY before releasing'
+          }
+          if ($component -eq 'client' -and $env:PC_CLOUD_SERVER_URL -cnotmatch '^https://[a-zA-Z0-9.-]+(?::[0-9]+)?$') {
+            throw 'Configure PC_CLOUD_SERVER_URL as an HTTPS origin'
+          }
+          "component=$component" >> $env:GITHUB_OUTPUT
+          "PC_CLOUD_VERSION=$version" >> $env:GITHUB_ENV
+          "PC_CLOUD_UPDATE_KEY=$env:PC_CLOUD_UPDATE_KEY" >> $env:GITHUB_ENV
+          "PC_CLOUD_SERVER_URL=$env:PC_CLOUD_SERVER_URL" >> $env:GITHUB_ENV
+
+      - name: Download client dependencies
+        if: steps.tag.outputs.component == 'client'
+        working-directory: pc-client
+        run: powershell ./setup-deps.ps1
+
+      - name: Install Qt
+        if: steps.tag.outputs.component == 'client'
+        uses: jurplel/install-qt-action@v4
+        with:
+          cache: true
+          set-env: false
+          add-tools-to-path: false
+          version: '6.12.1'
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
+
+      - name: Build PC Client Windows Installer
+        if: steps.tag.outputs.component == 'client'
+        working-directory: pc-client
+        shell: cmd
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          call scripts\build-arch.bat Release x64
+          if errorlevel 1 exit /b 1
+          mkdir ..\release
+          copy build\build-x64-release\Moonlight.msi ..\release\pc-client-windows-x64.msi
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin
+
+      - name: Install Go
+        if: steps.tag.outputs.component == 'agent'
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: pc-agent/go.mod
+          cache-dependency-path: pc-agent/go.sum
+
+      - name: Build PC Agent
+        if: steps.tag.outputs.component == 'agent'
+        working-directory: pc-agent
+        env:
+          CGO_ENABLED: '0'
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          New-Item -ItemType Directory ../release
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -trimpath -ldflags "-s -w -X main.agentVersion=$env:PC_CLOUD_VERSION -X main.updatePublicKey=$env:PC_CLOUD_UPDATE_KEY" -o ../release/pc-agent-windows-x64.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item scripts/install-release.ps1 ../release/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc-cloud-release-input
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pc-cloud-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pc-cloud-release-input
+          path: release
+
+      - name: Sign release descriptor
+        env:
+          PC_CLOUD_SIGNING_KEY: ${{ secrets.PC_CLOUD_SIGNING_KEY }}
+          PC_CLOUD_UPDATE_KEY: ${{ vars.PC_CLOUD_UPDATE_KEY }}
+          COMPONENT: ${{ needs.build.outputs.component }}
+        run: |
+          version="${GITHUB_REF_NAME#pc-$COMPONENT-v}"
+          if [ "$COMPONENT" = client ]; then
+            asset=release/pc-client-windows-x64.msi
+          else
+            asset=release/pc-agent-windows-x64.exe
+          fi
+          python3 .github/scripts/sign-pc-cloud-release.py "$COMPONENT" "$version" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$asset"
+
+      - name: Publish tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes release/*

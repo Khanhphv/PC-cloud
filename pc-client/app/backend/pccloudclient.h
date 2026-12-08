@@ -23,6 +23,9 @@ class PcCloudClient : public QObject
 public:
     explicit PcCloudClient(QObject* parent = nullptr);
 
+    static QString serverUrl();
+    static QString streamBlockReason(const QString& agentId);
+
     void refreshHosts();
 
     void pairHost(const QString& agentId, const QString& pin, const QString& name);

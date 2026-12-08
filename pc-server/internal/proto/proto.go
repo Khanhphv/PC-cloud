@@ -42,6 +42,7 @@ type Command struct {
 // ---------- hello ----------
 
 type Hello struct {
+	CanUpdate    bool          `json:"can_update,omitempty"`
 	AgentVersion string        `json:"agent_version"`
 	Machine      MachineInfo   `json:"machine"`
 	GPUs         []GPUInfo     `json:"gpus"`

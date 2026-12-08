@@ -106,10 +106,15 @@ type cmdHandler struct {
 	mgr         *hostsetup.Manager
 	netTrigger  chan<- string
 	hostRefresh chan<- struct{}
+	updater     *agentUpdater
 }
 
 func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 	switch cmd.Type {
+	case "agent.update", "agent.update-approved", "agent.update-confirmed":
+		if h.updater != nil {
+			h.updater.handle(cmd)
+		}
 	case proto.CmdNetworkTest:
 		log.Println("server yêu cầu test mạng")
 		select {

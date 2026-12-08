@@ -2,6 +2,7 @@
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
 #include "backend/richpresencemanager.h"
+#include "backend/pccloudclient.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -1623,6 +1624,17 @@ public:
 // Called in a non-main thread
 bool Session::startConnectionAsync()
 {
+    QString agentId;
+    {
+        QReadLocker lock(&m_Computer->lock);
+        agentId = m_Computer->agentId;
+    }
+    const QString blocked = PcCloudClient::streamBlockReason(agentId);
+    if (!blocked.isEmpty()) {
+        emit displayLaunchError(blocked);
+        return false;
+    }
+
     // The UI should have ensured the old game was already quit
     // if we decide to stream a different game.
     Q_ASSERT(m_Computer->currentGameId == 0 ||

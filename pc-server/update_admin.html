@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cập nhật PC Cloud</title>
+<script src="/admin/updates.js" defer></script>
+<main>
+  <h1>Cập nhật PC Cloud</h1>
+  <p>
+    <label>API token <input id="token" type="password" autocomplete="off"></label>
+    <button id="refresh" type="button">Tải trạng thái</button>
+  </p>
+  <p id="status" role="status"></p>
+  <h2>Phiên bản tối thiểu</h2>
+  <p>Để trống để tắt cập nhật bắt buộc. Agent sẽ chờ máy rảnh trước khi cài.</p>
+  <p>
+    <label>PC Client <input id="client" autocomplete="off"></label>
+    <button id="save-client" type="button" disabled>Lưu</button>
+    <span id="latest-client"></span>
+  </p>
+  <p>
+    <label>PC Agent <input id="agent" autocomplete="off"></label>
+    <button id="save-agent" type="button" disabled>Lưu</button>
+    <span id="latest-agent"></span>
+  </p>
+  <h2>Máy host</h2>
+  <table>
+    <thead><tr><th>Máy</th><th>Kết nối</th><th>Phiên bản</th><th>Cập nhật</th><th>Thao tác</th></tr></thead>
+    <tbody id="hosts"></tbody>
+  </table>
+</main>
+</html>

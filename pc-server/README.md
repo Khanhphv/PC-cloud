@@ -87,3 +87,28 @@ relay gần VN/SG, chạy trên 1 VPS riêng. Xem `headscale/README.md`. Sau khi
 - Nếu đặt server sau reverse proxy/load balancer, server lấy IP thật của agent từ header `X-Forwarded-For` do proxy gắn vào.
 - Phép thử "khách có vào thẳng được Sunshine không" chạy từ chính VPS tới IP public của PC host — vì server ở mạng khác (không cùng mạng nhà với PC host) nên không bị ảnh hưởng bởi NAT loopback như khi chạy server ở nhà.
 - Server mở ra Internet nên luôn đặt `API_TOKEN`. Không commit `.env` lên git.
+
+## Phát hành và cập nhật PC Cloud (Windows x64)
+
+### Thiết lập một lần
+
+1. Tạo một cặp khóa Ed25519 và lưu khóa riêng ở nơi quản lý bí mật. Chạy lệnh dưới đây để lấy khóa công khai 32 byte dạng base64.
+
+   ```sh
+   openssl genpkey -algorithm ED25519 -out pc-cloud-release.pem
+   openssl pkey -in pc-cloud-release.pem -pubout -outform DER | tail -c 32 | openssl base64 -A
+   ```
+
+2. Đặt khóa công khai vào GitHub Actions variable `PC_CLOUD_UPDATE_KEY` và cùng giá trị trong `pc-server/.env`. Đặt nội dung PEM của **khóa riêng**, mã hóa base64 một dòng, vào secret `PC_CLOUD_SIGNING_KEY` của GitHub environment `pc-cloud-release`. Giữ khóa riêng ngoài repo và máy chủ.
+3. Triển khai cấu hình Caddy đã thêm reverse proxy cho `pc-server` trên cổng HTTPS 8443. Với domain hiện tại, đặt GitHub Actions variable `PC_CLOUD_SERVER_URL` thành `https://server.pc-cloud.vsharp.net:8443`. Agent cài lần đầu sẽ dùng `wss://server.pc-cloud.vsharp.net:8443/ws`. Nếu đổi domain, cấu hình `PC_SERVER_DOMAIN` của stack Caddy và các URL cho khớp.
+4. Đặt `RELEASE_CATALOG=/data/releases.json` trong `pc-server/.env`. File phía host là `pc-server/data/releases.json`. Có thể bắt đầu với `{}`. Giữ `API_TOKEN` để đăng nhập màn hình quản trị cập nhật.
+
+### Mỗi lần phát hành
+
+- Tạo tag theo thành phần, ví dụ `pc-client-v0.1.0` hoặc `pc-agent-v0.3.0`, rồi push tag. Workflow build gói Windows và thêm vào GitHub Release cùng file mô tả gói đã ký. URL trong mô tả phải truy cập được từ các máy cần nâng cấp. Nếu repo GitHub giới hạn quyền tải, cần thiết lập nguồn tải nội bộ trước khi bật chính sách cập nhật.
+- Tải `client-release.json` và `agent-release.json` của các phiên bản muốn phân phối. Gộp với danh mục hiện tại bằng `jq -s 'add'`, sau đó thay `data/releases.json` bằng cách ghi file tạm trong cùng thư mục rồi đổi tên. Gói và chữ ký đã phát hành cần được giữ lại khi còn agent có yêu cầu chờ.
+- Pha đầu, cài MSI trực tiếp trên máy client. Nếu đang dùng bản portable, giữ bản cũ cho đến khi xác nhận cấu hình và pairing trong bản cài mới. Với agent, đặt `install-release.ps1` cạnh `pc-agent-windows-x64.exe` và chạy PowerShell với quyền Administrator. Nhập URL WSS và `AGENT_TOKEN` tại màn hình nhắc. Trình cài giữ ID từ `C:\pc-agent` nếu có và lưu server/token cục bộ với quyền truy cập giới hạn. Có thể kiểm tra phiên bản bằng `pc-agent.exe -version`.
+- Mở `/admin/updates` qua HTTPS, nhập `API_TOKEN` và bấm **Tải trạng thái**. **Cập nhật agent** chờ Sunshine báo rảnh, **Cập nhật ngay** bỏ bước chờ sau khi xác nhận. Trạng thái agent offline được lưu vào SQLite. Agent chỉ báo đã cài sau khi chạy bản mới và kết nối lại, hoặc báo lỗi sau khi khôi phục bản cũ.
+- Sau khi thử nâng cấp thật trên Windows, đặt **Phiên bản tối thiểu** theo từng thành phần. Để trống để tắt ngưỡng. Đổi ngưỡng sẽ tính lại yêu cầu cập nhật bắt buộc đang chờ. Các yêu cầu thủ công và bản đang cài vẫn được giữ. Nếu phát hành lỗi, hạ ngưỡng trước rồi phát hành bản sửa với số phiên bản cao hơn.
+
+Giới hạn hiện tại: chính sách phiên bản áp dụng với API PC Cloud và client có bước kiểm tra trước `launch`/`resume`. Sunshine vẫn phục vụ GameStream trực tiếp, nên client cũ đã ghép nối sẵn hoặc Moonlight thêm host bằng địa chỉ vẫn có thể truy cập ngoài luồng PC Cloud. Để chặn các kết nối đó cần bổ sung kiểm soát `launch`/`resume` ở host.

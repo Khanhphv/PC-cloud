@@ -1,3 +1,7 @@
 {$HEADSCALE_DOMAIN}:8443 {
 	reverse_proxy headscale:8080
 }
+
+{$PC_SERVER_DOMAIN:server.pc-cloud.vsharp.net}:8443 {
+	reverse_proxy host.docker.internal:8080
+}

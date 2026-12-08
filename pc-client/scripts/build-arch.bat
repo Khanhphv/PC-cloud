@@ -292,6 +292,11 @@ if "%ML_SYMBOL_STORE%" NEQ "" (
     if !ERRORLEVEL! NEQ 0 goto Error
 )
 
+rem PC Cloud distributes the x64 MSI directly, so include the app-local VC runtime.
+if defined PC_CLOUD_VERSION (
+    copy "%VC_REDIST_DLL_PATH%\*.dll" %DEPLOY_FOLDER%
+    if !ERRORLEVEL! NEQ 0 goto Error
+)
 echo Building MSI
 cmd /c "set VERSION= && msbuild -Restore %SOURCE_ROOT%\wix\Moonlight\Moonlight.wixproj /p:Configuration=%BUILD_CONFIG% /p:Platform=%ARCH% /p:MSBuildProjectExtensionsPath=%BUILD_FOLDER%\"
 if !ERRORLEVEL! NEQ 0 goto Error

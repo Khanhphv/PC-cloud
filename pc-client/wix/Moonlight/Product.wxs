@@ -1,35 +1,19 @@
-﻿<?define ShortName = "Moonlight" ?>
-<?define FullName = "Moonlight Game Streaming Client" ?>
+﻿<?define ShortName = "PC Cloud" ?>
+<?define FullName = "PC Cloud" ?>
 
 <?define ShortcutName = "$(var.ShortName)" ?>
 <?define ShortcutDesc = "Stream games and other applications from another PC" ?>
-<?define InstallFolder = "Moonlight Game Streaming" ?>
+<?define InstallFolder = "PC Cloud" ?>
 
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:fire="http://wixtoolset.org/schemas/v4/wxs/firewall" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
   <Package Name="$(var.FullName)"
            Language="1033"
            Version="!(bind.fileVersion.MoonlightExe)"
-           Manufacturer="Moonlight Game Streaming Project"
-           UpgradeCode="5c09f94e-f809-4c6a-9b7b-597c99f041fe">
+           Manufacturer="PC Cloud"
+           UpgradeCode="fa152bd8-39d7-404f-b82c-fa5d445ead09">
     <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." Schedule="afterInstallInitialize" />
     <MediaTemplate CompressionLevel="high" EmbedCab="yes" />
-
-    <Property Id="APPDATAFOLDER" Value="%LOCALAPPDATA%\Moonlight Game Streaming Project" />
-
-    <!-- There's no way to delete a registry key on uninstall but not major upgrade, so
-        we have to roll our own deletion via custom action -->
-    <CustomAction Id="DeleteRegistryKey"
-                  Directory="ProgramFiles6432Folder"
-                  ExeCommand="reg.exe delete &quot;HKCU\Software\Moonlight Game Streaming Project&quot; /f"
-                  Execute="deferred"
-                  Return="ignore"
-                  Impersonate="yes" />
-    <InstallExecuteSequence>
-      <Custom Action="DeleteRegistryKey"
-              Before="InstallFinalize"
-              Condition="Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
-    </InstallExecuteSequence>
 
     <Component Id="MoonlightShortcuts" Directory="INSTALLFOLDER">
       <Shortcut Id="StartMenuShortcut"
@@ -41,11 +25,8 @@
       <RemoveFolder Id="CleanupStartMenuShortcut"
                     Directory="ApplicationProgramsFolder"
                     On="uninstall" />
-      <util:RemoveFolderEx Id="CleanupAppDataFolder"
-                           On="uninstall"
-                           Property="APPDATAFOLDER" />
       <RegistryValue Root="HKCU"
-                     Key="Software\Moonlight Game Streaming Project"
+                     Key="Software\PC Cloud"
                      Name="Installed"
                      Type="integer"
                      Value="1"
@@ -63,7 +44,7 @@
                     Directory="DesktopFolder"
                     On="uninstall" />
       <RegistryValue Root="HKCU"
-                     Key="Software\Moonlight Game Streaming Project"
+                     Key="Software\PC Cloud"
                      Name="DesktopShortcutInstalled"
                      Type="integer"
                      Value="1"
@@ -75,7 +56,7 @@
          product -->
     <Component Id="MoonlightDesktopShortcutState" Directory="INSTALLFOLDER">
       <RegistryValue Root="HKCU"
-                     Key="Software\Moonlight Game Streaming Project"
+                     Key="Software\PC Cloud"
                      Name="DesktopShortcutInstallState"
                      Type="integer"
                      Value="[ADDDESKTOPSHORTCUT]"

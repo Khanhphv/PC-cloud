@@ -99,9 +99,9 @@ public:
     int serverCodecModeSupport;
     QString gpuModel;
     bool isSupportedServerVersion;
-    QString agentId; // agent_id của pc-server, rỗng nếu host không đến từ pc-cloud
 
     // Persisted traits
+    QString agentId; // rỗng nếu host không đến từ PC Cloud
     NvAddress localAddress;
     NvAddress remoteAddress;
     NvAddress ipv6Address;

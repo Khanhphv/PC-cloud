@@ -8,10 +8,13 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"database/sql"
+	"encoding/base64"
 	"flag"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 
 	_ "modernc.org/sqlite"
@@ -34,7 +37,15 @@ func main() {
 	tz := flag.Int("tz", 7, "múi giờ (giờ) dùng cho báo cáo theo khung giờ")
 	flag.StringVar(&tsAuthKey, "ts-authkey", "", "auth key Tailscale để agent tự join khi không vào được trực tiếp (trống = không dùng)")
 	flag.StringVar(&tsLogin, "ts-login-server", "", "URL Headscale (trống = Tailscale chính hãng)")
+	flag.StringVar(&releaseCatalog, "release-catalog", "", "file JSON chứa gói phát hành PC Cloud")
 	flag.Parse()
+	if releaseCatalog != "" {
+		key, err := base64.StdEncoding.DecodeString(os.Getenv("PC_CLOUD_UPDATE_KEY"))
+		if err != nil || len(key) != ed25519.PublicKeySize {
+			log.Fatal("cần PC_CLOUD_UPDATE_KEY (khóa Ed25519 công khai base64)")
+		}
+		releasePublicKey = ed25519.PublicKey(key)
+	}
 	if agentToken == "" {
 		log.Fatal("cần -token")
 	}
@@ -49,7 +60,7 @@ func main() {
 		log.Fatal(err)
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + updateSchema); err != nil {
 		log.Fatal("tạo bảng: ", err)
 	}
 	for _, col := range []string{"host_json TEXT", "connect_mode TEXT", "connect_addr TEXT", "connect_checked INTEGER", "connect_detail TEXT"} {
@@ -71,9 +82,16 @@ func main() {
 
 	// Route public, không qua API_TOKEN — dùng cho app client (MVP giai đoạn 1: list host + tự pair,
 	// không đăng nhập). Xem memory-bank/decisions-log.md 2026-12-04.
-	mux.HandleFunc("GET /api/public/hosts", publicAPI(listPublicHosts))
-	mux.HandleFunc("GET /api/public/hosts/{id}/connect", publicAPI(getConnectPublic))
-	mux.HandleFunc("POST /api/public/hosts/{id}/pair", publicAPI(pairPublic))
+	mux.HandleFunc("GET /api/public/hosts", versionGate(publicAPI(listPublicHosts), false))
+	mux.HandleFunc("GET /api/public/hosts/{id}/connect", versionGate(publicAPI(getConnectPublic), true))
+	mux.HandleFunc("POST /api/public/hosts/{id}/pair", versionGate(publicAPI(pairPublic), true))
+
+	mux.HandleFunc("GET /api/public/updates/{component}", updateStatus)
+	mux.HandleFunc("PUT /api/admin/updates/{component}/policy", updateAdmin(setUpdatePolicy))
+	mux.HandleFunc("POST /api/admin/agents/{id}/update", updateAdmin(queueAgentUpdate))
+	mux.HandleFunc("GET /api/admin/agents/updates", updateAdmin(listAgentUpdates))
+	mux.HandleFunc("GET /admin/updates", updatePage)
+	mux.HandleFunc("GET /admin/updates.js", updatePageScript)
 
 	log.Printf("pc-server lắng nghe %s, db=%s", *addr, *dbPath)
 	log.Fatal(http.ListenAndServe(*addr, mux))

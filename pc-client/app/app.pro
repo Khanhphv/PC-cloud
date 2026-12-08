@@ -581,5 +581,16 @@ macx {
     }
 }
 
+# Phiên bản PC Cloud độc lập với phiên bản Moonlight dùng trong giao thức.
+PC_CLOUD_VERSION = $$(PC_CLOUD_VERSION)
+isEmpty(PC_CLOUD_VERSION): PC_CLOUD_VERSION = $$cat(pccloud-version.txt)
+PC_CLOUD_UPDATE_KEY = $$(PC_CLOUD_UPDATE_KEY)
+PC_CLOUD_SERVER_URL = $$(PC_CLOUD_SERVER_URL)
+isEmpty(PC_CLOUD_SERVER_URL): PC_CLOUD_SERVER_URL = http://server.pc-cloud.vsharp.net:8080
+DEFINES += PC_CLOUD_VERSION=\\\"$$PC_CLOUD_VERSION\\\" \
+    PC_CLOUD_UPDATE_KEY=\\\"$$PC_CLOUD_UPDATE_KEY\\\" \
+    PC_CLOUD_SERVER_URL=\\\"$$PC_CLOUD_SERVER_URL\\\"
+
 VERSION = "$$cat(version.txt)"
+win32: VERSION = $$PC_CLOUD_VERSION
 DEFINES += VERSION_STR=\\\"$$cat(version.txt)\\\"

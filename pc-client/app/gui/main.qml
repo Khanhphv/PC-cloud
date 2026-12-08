@@ -349,37 +349,14 @@ ApplicationWindow {
             }
 
             NavigableToolButton {
-                property string browserUrl: ""
-
                 id: updateButton
-
                 iconSource: "qrc:/res/update.svg"
-
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered || visible
-
-                // Invisible until we get a callback notifying us that
-                // an update is available
-                visible: false
-
-                onClicked: {
-                    if (SystemProperties.hasBrowser) {
-                        Qt.openUrlExternally(browserUrl);
-                    }
-                }
-
-                function updateAvailable(version, url)
-                {
-                    ToolTip.text = qsTr("Update available for Moonlight: Version %1").arg(version)
-                    updateButton.browserUrl = url
-                    updateButton.visible = true
-                }
-
-                Component.onCompleted: {
-                    AutoUpdateChecker.onUpdateAvailable.connect(updateAvailable)
-                    AutoUpdateChecker.start()
-                }
+                visible: AutoUpdateChecker.supported &&
+                         (AutoUpdateChecker.required || AutoUpdateChecker.availableVersion !== "")
+                ToolTip.text: AutoUpdateChecker.status
+                ToolTip.visible: hovered
+                onClicked: pcCloudUpdateDialog.open()
+                Component.onCompleted: AutoUpdateChecker.start()
 
                 Keys.onDownPressed: {
                     stackView.currentItem.forceActiveFocus(Qt.TabFocus)
@@ -450,6 +427,40 @@ ApplicationWindow {
                 ToolTip.timeout: 3000
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Settings") + (settingsShortcut.nativeText ? (" ("+settingsShortcut.nativeText+")") : "")
+            }
+        }
+    }
+
+    Connections {
+        target: AutoUpdateChecker
+        function onChanged() {
+            if (AutoUpdateChecker.required && !pcCloudUpdateDialog.shownRequired) {
+                pcCloudUpdateDialog.shownRequired = true
+                pcCloudUpdateDialog.open()
+            } else if (!AutoUpdateChecker.required) {
+                pcCloudUpdateDialog.shownRequired = false
+            }
+        }
+    }
+
+    NavigableDialog {
+        id: pcCloudUpdateDialog
+        property bool shownRequired: false
+        width: Math.min(380, window.width - 32)
+        title: AutoUpdateChecker.required ? qsTr("Cập nhật bắt buộc") : qsTr("Cập nhật PC Cloud")
+        standardButtons: Dialog.Close
+
+        contentItem: ColumnLayout {
+            Label {
+                text: AutoUpdateChecker.status
+                wrapMode: Text.WordWrap
+                Layout.preferredWidth: 320
+                Layout.fillWidth: true
+            }
+            Button {
+                text: qsTr("Tải và cài")
+                enabled: !AutoUpdateChecker.busy && AutoUpdateChecker.availableVersion !== ""
+                onClicked: AutoUpdateChecker.install()
             }
         }
     }

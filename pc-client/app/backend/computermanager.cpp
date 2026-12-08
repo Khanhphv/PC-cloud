@@ -790,13 +790,14 @@ class PendingAddTask : public QObject, public QRunnable
     Q_OBJECT
 
 public:
-    PendingAddTask(ComputerManager* computerManager, QString name, NvAddress address, NvAddress mdnsIpv6Address, bool mdns, bool silent = false)
+    PendingAddTask(ComputerManager* computerManager, QString name, NvAddress address, NvAddress mdnsIpv6Address, bool mdns, bool silent, const QString& agentId)
         : m_ComputerManager(computerManager),
           m_Name(name),
           m_Address(address),
           m_MdnsIpv6Address(mdnsIpv6Address),
           m_Mdns(mdns),
           m_Silent(silent),
+          m_AgentId(agentId),
           m_AboutToQuit(false)
     {
         connect(this, &PendingAddTask::computerAddCompleted,
@@ -898,6 +899,7 @@ private:
 
         // Create initial newComputer using HTTP serverinfo with no pinned cert
         NvComputer* newComputer = new NvComputer(http, serverInfo);
+        newComputer->agentId = m_AgentId;
         http.setTrueUid(!newComputer->isNvidiaServerSoftware);
 
         // Check if we have a record of this host UUID to pull the pinned cert
@@ -1036,15 +1038,16 @@ private:
     NvAddress m_Address;
     NvAddress m_MdnsIpv6Address;
     bool m_Mdns;
-    bool m_Silent; // không emit computerAddCompleted/mở dialog lỗi (host pc-cloud, xem fix #1 review)
+    bool m_Silent; // không emit computerAddCompleted/mở dialog lỗi khi thêm host PC Cloud
+    const QString m_AgentId;
     bool m_AboutToQuit;
 };
 
-void ComputerManager::addNewHost(NvAddress address, bool mdns, QString name, NvAddress mdnsIpv6Address, bool silent)
+void ComputerManager::addNewHost(NvAddress address, bool mdns, QString name, NvAddress mdnsIpv6Address, bool silent, const QString& agentId)
 {
     // Punt to a worker thread to avoid stalling the
     // UI while waiting for serverinfo query to complete
-    PendingAddTask* addTask = new PendingAddTask(this, name, address, mdnsIpv6Address, mdns, silent);
+    PendingAddTask* addTask = new PendingAddTask(this, name, address, mdnsIpv6Address, mdns, silent, agentId);
     QThreadPool::globalInstance()->start(addTask);
 }
 
@@ -1102,9 +1105,7 @@ void ComputerManager::handlePcCloudHostsReady(QVector<PcCloudHost> hosts)
 
         // silent=true: không mở dialog "Unable to connect" nếu host pc-cloud tạm
         // chưa tới được — khác với host người dùng tự thêm tay (addNewHostManually).
-        // Lượt poll kế tiếp sẽ gán agentId khi so khớp manualAddress, sau khi
-        // PendingAddTask tạo xong NvComputer.
-        addNewHost(targetAddress, false, h.hostname, NvAddress(), /*silent=*/true);
+        addNewHost(targetAddress, false, h.hostname, NvAddress(), /*silent=*/true, h.agentId);
     }
 }
 

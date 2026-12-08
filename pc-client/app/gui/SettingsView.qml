@@ -7,6 +7,7 @@ import StreamingPreferences 1.0
 import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
 import SystemProperties 1.0
+import AutoUpdateChecker 1.0
 
 Flickable {
     id: settingsPage
@@ -98,6 +99,37 @@ Flickable {
         id: settingsColumn1
         width: settingsPage.width / 2
         spacing: 15
+
+        GroupBox {
+            title: qsTr("Cập nhật PC Cloud")
+            width: settingsColumn1.width - settingsColumn1.padding * 2
+
+            ColumnLayout {
+                anchors.fill: parent
+
+                Label {
+                    text: qsTr("Phiên bản %1").arg(AutoUpdateChecker.version)
+                }
+                Label {
+                    visible: text !== ""
+                    text: AutoUpdateChecker.status
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                Button {
+                    visible: AutoUpdateChecker.supported
+                    enabled: !AutoUpdateChecker.busy
+                    text: qsTr("Kiểm tra cập nhật")
+                    onClicked: AutoUpdateChecker.start()
+                }
+                Button {
+                    visible: AutoUpdateChecker.availableVersion !== ""
+                    enabled: !AutoUpdateChecker.busy
+                    text: qsTr("Tải và cài")
+                    onClicked: AutoUpdateChecker.install()
+                }
+            }
+        }
 
         GroupBox {
             id: basicSettingsGroupBox

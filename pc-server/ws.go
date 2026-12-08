@@ -96,8 +96,19 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		env.AgentID = agentID // tin header đã xác thực, không tin body
+		if env.Type == "agent.update-status" {
+			if err := saveAgentUpdate(agentID, env.Data, c); err != nil {
+				log.Printf("[%s] lưu trạng thái cập nhật: %v", agentID, err)
+			}
+			continue
+		}
 		if err := store(env, remote); err != nil {
 			log.Printf("[%s] lưu %s lỗi: %v", agentID, env.Type, err)
+		} else if env.Type == proto.TypeHello {
+			var hello proto.Hello
+			if json.Unmarshal(env.Data, &hello) == nil && hello.CanUpdate {
+				acknowledgeAgentVersion(agentID, hello.AgentVersion, c)
+			}
 		}
 	}
 }

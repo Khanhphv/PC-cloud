@@ -1,4 +1,4 @@
-// pc-agent v0: chỉ THU THẬP và GỬI số liệu (không điều khiển máy).
+// pc-agent: thu thập số liệu, quản lý Sunshine và nhận cập nhật PC Cloud.
 //
 // Code chia theo file cùng package main (xem CLAUDE.md § Tổ chức code):
 //   - main.go:         flag, khởi động các vòng lặp, loop kết nối lại server.
@@ -12,7 +12,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -22,7 +24,7 @@ import (
 	"pc-agent/internal/hostsetup"
 )
 
-const agentVersion = "0.2.0"
+var agentVersion = "0.3.0"
 
 // defaultServer/defaultToken: giá trị mặc định, có thể ghi đè lúc build bằng
 // -ldflags "-X main.defaultServer=... -X main.defaultToken=..." để đóng gói
@@ -33,6 +35,22 @@ var (
 )
 
 func main() {
+	dir := exeDir()
+	config, err := os.ReadFile(filepath.Join(dir, "agent-config.json"))
+	if err == nil {
+		var settings struct {
+			Server string `json:"server"`
+			Token  string `json:"token"`
+		}
+		if err := json.Unmarshal(config, &settings); err != nil {
+			log.Fatal("cấu hình agent không hợp lệ: ", err)
+		}
+		defaultServer, defaultToken = settings.Server, settings.Token
+	} else if !os.IsNotExist(err) {
+		log.Fatal("đọc cấu hình agent: ", err)
+	}
+	version := flag.Bool("version", false, "in phiên bản agent")
+	streamPort := flag.Int("sunshine-stream-port", 47989, "cổng HTTP GameStream của Sunshine")
 	serverURL := flag.String("server", defaultServer, "WebSocket URL của server")
 	token := flag.String("token", defaultToken, "agent token (phải khớp với server)")
 	metricsEvery := flag.Duration("metrics-interval", 15*time.Second, "chu kỳ gửi chỉ số realtime")
@@ -50,7 +68,10 @@ func main() {
 	showCreds := flag.Bool("show-creds", true, "[DEV] in user/mật khẩu quản trị Sunshine ra console + agent.log (không gửi lên server)")
 	flag.Parse()
 
-	dir := exeDir()
+	if *version {
+		fmt.Println(agentVersion)
+		return
+	}
 	setupLog(filepath.Join(dir, "agent.log"))
 	stunServers := splitCSV(*stunList)
 
@@ -70,6 +91,11 @@ func main() {
 	netTrigger := make(chan string, 1)
 
 	hello := buildHello()
+	updater := newAgentUpdater(dir, *serverURL, agentID, ob, stop, *streamPort)
+	if updater != nil {
+		hello.CanUpdate = true
+		go updater.run(ctx)
+	}
 	log.Printf("máy: %s | CPU: %s (%d core) | RAM: %dMB", hello.Machine.Hostname, hello.Machine.CPUModel, hello.Machine.CPUCores, hello.Machine.RAMTotalMB)
 	for _, g := range hello.GPUs {
 		log.Printf("gpu[%d]: %s (%s, driver %s, %dMB VRAM, encoder %s)", g.Index, g.Name, g.Vendor, g.DriverVersion, g.VRAMMB, g.Encoder)
@@ -90,7 +116,7 @@ func main() {
 	})
 	hostRefresh := make(chan struct{}, 1)
 	go hostLoop(ctx, agentID, ob, mgr, *hostEvery, hostRefresh)
-	cmds := &cmdHandler{agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh}
+	cmds := &cmdHandler{agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater}
 
 	go metricsLoop(ctx, agentID, ob, pings, *metricsEvery)
 	go netLoop(ctx, agentID, ob, *netEvery, stunServers, *doSpeedtest, netTrigger)

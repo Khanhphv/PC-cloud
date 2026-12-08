@@ -1,4 +1,7 @@
 #include "pccloudclient.h"
+#include "autoupdatechecker.h"
+
+#include <QEventLoop>
 
 #include <QNetworkReply>
 #include <QJsonDocument>
@@ -7,13 +10,55 @@
 #include <QUrl>
 #include <QSharedPointer>
 
-// Chưa có UI cấu hình server ở patch này — sửa hằng số này khi đổi server.
-static const QString k_PcCloudBaseUrl = QStringLiteral("http://server.pc-cloud.vsharp.net:8080");
+QString PcCloudClient::serverUrl()
+{
+    return QStringLiteral(PC_CLOUD_SERVER_URL);
+}
+
+static QNetworkRequest cloudRequest(const QString& path)
+{
+    QNetworkRequest request{QUrl(path)};
+    request.setRawHeader("X-PC-Cloud-Version", AutoUpdateChecker::version().toLatin1());
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(5000);
+    return request;
+}
 
 // pc-server sinh agent_id, nhưng vẫn percent-encode trước khi ghép vào URL cho chắc.
 static QString encodedAgentPath(const QString& agentId, const QString& suffix)
 {
-    return k_PcCloudBaseUrl + "/api/public/hosts/" + QString::fromUtf8(QUrl::toPercentEncoding(agentId)) + suffix;
+    return PcCloudClient::serverUrl() + "/api/public/hosts/" + QString::fromUtf8(QUrl::toPercentEncoding(agentId)) + suffix;
+}
+
+QString PcCloudClient::streamBlockReason(const QString& agentId)
+{
+    if (agentId.isEmpty()) {
+        return {};
+    }
+    QNetworkAccessManager network;
+    QEventLoop eventLoop;
+    auto reply = network.get(cloudRequest(encodedAgentPath(agentId, "/connect")));
+    QObject::connect(reply, &QNetworkReply::finished, &eventLoop, &QEventLoop::quit);
+    if (!reply->isFinished()) {
+        eventLoop.exec();
+    }
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status == 426) {
+        return tr("Cần cập nhật PC Cloud. Mở Cài đặt để tải bản mới.");
+    }
+    if (status == 503) {
+        const auto error = QJsonDocument::fromJson(reply->readAll()).object().value("error");
+        if (error == "agent_update_required") {
+            return tr("Máy host cần cập nhật PC Agent trước khi mở phiên.");
+        }
+        if (error == "agent_updating") {
+            return tr("Máy host đang cập nhật PC Agent. Hãy thử lại sau khi cập nhật xong.");
+        }
+    }
+    if (status != 200 || reply->error() != QNetworkReply::NoError) {
+        return tr("Không kiểm tra được trạng thái kết nối PC Cloud. Hãy thử lại.");
+    }
+    return {};
 }
 
 PcCloudClient::PcCloudClient(QObject* parent)
@@ -30,8 +75,7 @@ void PcCloudClient::refreshHosts()
     }
     m_RefreshInFlight = true;
 
-    QNetworkRequest request(QUrl(k_PcCloudBaseUrl + "/api/public/hosts"));
-    request.setTransferTimeout(5000);
+    auto request = cloudRequest(serverUrl() + "/api/public/hosts");
     QNetworkReply* reply = m_Nam->get(request);
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
@@ -72,8 +116,7 @@ void PcCloudClient::refreshHosts()
 
             (*pending)++;
 
-            QNetworkRequest connReq(QUrl(encodedAgentPath(agentId, "/connect")));
-            connReq.setTransferTimeout(5000);
+            auto connReq = cloudRequest(encodedAgentPath(agentId, "/connect"));
             QNetworkReply* connReply = m_Nam->get(connReq);
 
             connect(connReply, &QNetworkReply::finished, this,
@@ -115,7 +158,7 @@ void PcCloudClient::refreshHosts()
 
 void PcCloudClient::pairHost(const QString& agentId, const QString& pin, const QString& name)
 {
-    QNetworkRequest request(QUrl(encodedAgentPath(agentId, "/pair")));
+    auto request = cloudRequest(encodedAgentPath(agentId, "/pair"));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setTransferTimeout(5000);
 
