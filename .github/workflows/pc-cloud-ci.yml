@@ -1,0 +1,59 @@
+name: PC Cloud CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go-tests:
+    name: ${{ matrix.module }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: pc-server
+            os: ubuntu-latest
+          - module: pc-agent
+            os: windows-2025
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+      - name: Run Go tests
+        working-directory: ${{ matrix.module }}
+        run: go test ./...
+
+  client-tests:
+    name: pc-client
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          cache: true
+          version: '6.12.1'
+          arch: win64_msvc2022_64
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
+      - name: Run Qt tests
+        working-directory: pc-client
+        shell: cmd
+        run: |
+          call scripts\find-vswhere.bat || exit /b 1
+          for /f "usebackq delims=" %%i in (`%VSWHERE% -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS_INSTALL=%%i"
+          if not defined VS_INSTALL exit /b 1
+          call "%VS_INSTALL%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          mkdir "%RUNNER_TEMP%\pc-client-tests" || exit /b 1
+          cd /d "%RUNNER_TEMP%\pc-client-tests" || exit /b 1
+          qmake "%GITHUB_WORKSPACE%\pc-client\tests\pc-client-tests.pro" || exit /b 1
+          nmake /NOLOGO check

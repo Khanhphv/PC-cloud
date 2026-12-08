@@ -1,5 +1,6 @@
 #include "pccloudclient.h"
 #include "autoupdatechecker.h"
+#include "pccloudendpoint.h"
 
 #include <QEventLoop>
 
@@ -126,14 +127,14 @@ void PcCloudClient::refreshHosts()
                 if (connReply->error() == QNetworkReply::NoError) {
                     QJsonObject connObj = QJsonDocument::fromJson(connReply->readAll()).object();
                     QString address = connObj.value("address").toString();
-                    int port = connObj.value("port").toInt();
+                    const quint16 port = parsePcCloudPort(connObj.value("port"));
 
-                    if (!address.isEmpty() && port > 0) {
+                    if (!address.isEmpty() && port != 0) {
                         PcCloudHost host;
                         host.agentId = agentId;
                         host.hostname = hostname;
                         host.address = address;
-                        host.port = static_cast<quint16>(port);
+                        host.port = port;
                         results->append(host);
                     }
                 }

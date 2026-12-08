@@ -223,6 +223,7 @@ HEADERS += \
     backend/opensslutils.h \
     backend/computermanager.h \
     backend/pccloudclient.h \
+    backend/pccloudendpoint.h \
     backend/boxartmanager.h \
     backend/richpresencemanager.h \
     cli/commandlineparser.h \
