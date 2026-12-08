@@ -19,6 +19,12 @@ Thư mục `memory-bank/` lưu trạng thái làm việc mà `CLAUDE.md` không 
 2. **Sau khi có thay đổi đáng kể** (xong một phần việc, đổi trọng tâm, phát hiện/sửa một điểm trong danh sách "chưa kiểm chứng", chốt một quyết định mới): cập nhật `activeContext.md` và/hoặc `progress.md` ngay, không để cuối phiên mới làm. Quyết định đáng ghi nhớ thì thêm một dòng vào `decisions-log.md` (ngày + nội dung ngắn).
 3. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì viết vào `CLAUDE.md` § Quyết định thiết kế, không chỉ để trong memory bank.
 
+## Quy trình unit test (bắt buộc)
+
+@AGENTS.md
+
+Áp dụng quy trình UT chung cho mọi thay đổi hành vi của code, kể cả bản sửa lỗi một dòng. Chỉ báo hoàn tất khi bộ test của các module bị ảnh hưởng đã pass.
+
 ## Quy trình làm việc với AI (bắt buộc)
 
 Áp dụng cho yêu cầu có thay đổi code (tính năng mới, sửa lỗi không phải 1 dòng, refactor...). Không áp dụng cho câu hỏi đơn thuần, đọc/giải thích code, hay sửa lỗi nhỏ hiển nhiên.

@@ -21,6 +21,8 @@ jobs:
             os: ubuntu-latest
           - module: pc-agent
             os: windows-2025
+          - module: pc-simulator
+            os: ubuntu-latest
     env:
       CGO_ENABLED: '0'
     steps:
