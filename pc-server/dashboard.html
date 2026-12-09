@@ -1,10 +1,73 @@
 <!doctype html>
-<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Thiết bị · PC Cloud</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#192b40;font:16px/1.5 Inter,system-ui,sans-serif}header{background:#12344a;color:white;padding:1rem 5vw;font-weight:700}main{max-width:1280px;margin:3rem auto;padding:0 5vw}h1{font-size:2rem;margin:0}section{background:white;border:1px solid #dce4ea;border-radius:12px;overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:1rem;border-bottom:1px solid #edf0f3}th{white-space:nowrap;background:#eef4f6;font-size:.87rem}small{display:block;color:#586876}.online{color:#067753}.empty{padding:2rem}a{color:#09657d}
+:root { color-scheme: light; --ink: #172c3b; --muted: #526975; --line: #d7e2e6; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f1f5f5; color: var(--ink); font: 16px/1.5 Inter, system-ui, sans-serif; }
+header { background: #102e38; color: white; }
+.bar, main { width: min(1360px, 92%); margin: auto; }
+.bar { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { font-size: 21px; font-weight: 750; letter-spacing: -.04em; }
+.mark { display: inline-grid; place-items: center; background: #a6f3d7; border-radius: 8px; width: 34px; height: 34px; margin-right: 8px; vertical-align: middle; }
+.mark::before { content: ""; width: 17px; height: 11px; border: 2px solid #153d42; border-radius: 3px; box-shadow: 0 5px 0 -3px #153d42; }
+.bar a { color: #dcf6ef; text-underline-offset: 4px; }
+main { padding: clamp(24px, 5vw, 64px) 0; }
+.overview { background: linear-gradient(110deg,#17434b,#205d60); border-radius: 18px; padding: clamp(24px,4vw,48px); display: flex; align-items: center; justify-content: space-between; gap: 24px; color: white; }
+.overview p { margin: 0; color: #b7e7da; }
+h1 { font-size: clamp(32px,5vw,58px); letter-spacing: -.045em; line-height: 1.1; margin: 8px 0 0; }
+.metric { border-left: 1px solid #73a5a5; padding-left: 24px; }
+.metric strong { display: block; font-size: 42px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+section { background: white; border: 1px solid var(--line); border-radius: 16px; margin-top: 24px; overflow: hidden; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; padding: 20px 24px; gap: 12px; }
+h2 { margin: 0; font-size: 20px; }
+.refresh { color: #16564d; background: #eef8f4; border: 1px solid #bcd9ce; padding: 7px 14px; border-radius: 8px; font-weight: 600; text-decoration: none; }
+.refresh:hover { background: #dbf1e8; }
+.scroll { overflow-x: auto; }
+table { width: 100%; min-width: 780px; border-collapse: collapse; text-align: left; font-size: 14px; }
+th, td { padding: 15px 18px; border-top: 1px solid var(--line); }
+th { background: #f4f8f8; font-size: 13px; color: var(--muted); }
+td { overflow-wrap: anywhere; }
+tbody tr:hover { background: #f8fbfa; }
+small { display: block; color: var(--muted); }
+.status { display: inline-flex; gap: 7px; align-items: center; padding: 3px 10px; border-radius: 20px; background: #edf0f3; color: #536370; font-weight: 600; }
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.online { background: #def5e9; color: #176645; }
+.empty { text-align: center; color: var(--muted); background: #f8fbfa; border: 1px dashed #c7d7d7; margin: 0 24px 24px; padding: 42px 16px; border-radius: 10px; }
+@media (max-width: 540px) {
+  .overview { align-items: flex-start; flex-direction: column; }
+  .metric { padding: 12px 0 0; border: 0; border-top: 1px solid #73a5a5; width: 100%; }
+  .metric strong { display: inline; font-size: 26px; margin-right: 5px; }
+  .toolbar { padding: 16px; }
+}
 </style>
-<header>PC Cloud · Quản trị</header>
-<main><h1>Thiết bị host</h1><p>{{len .}} host đã ghi nhận · <a href="/admin/devices">Làm mới</a> · <a href="/admin/clients">Quyền client</a></p>
-<section>{{if .}}<table><thead><tr><th>Host</th><th>Agent</th><th>Trạng thái host gần nhất</th><th>Đường kết nối</th><th>Địa chỉ</th><th>Lần cuối liên lạc</th></tr></thead>
-<tbody>{{range .}}<tr><td><strong>{{.Name}}</strong><small>{{.ID}}</small></td><td>{{if .Online}}<span class="online">Online</span>{{else}}Offline{{end}}</td><td>{{or .Stage "—"}}</td><td>{{or .Mode "—"}}</td><td>{{or .Address "—"}}</td><td>{{or .LastSeen "—"}}</td></tr>{{end}}</tbody></table>{{else}}<p class="empty">Chưa có host nào đăng ký.</p>{{end}}</section></main></html>
+</head>
+<body>
+<header><div class="bar"><div class="brand"><span class="mark" aria-hidden="true"></span>PC Cloud</div><a href="/admin/clients">Quyền client</a></div></header>
+<main>
+<div class="overview">
+  <div><p>Quản trị PC Server</p><h1>Thiết bị host</h1></div>
+  <div class="metric"><strong>{{len .}}</strong> host đã ghi nhận</div>
+</div>
+<section aria-labelledby="hosts">
+  <div class="toolbar"><h2 id="hosts">Danh sách host</h2><a class="refresh" href="/admin/devices">Làm mới</a></div>
+  {{if .}}
+  <div class="scroll"><table>
+    <thead><tr><th>Host</th><th>Agent</th><th>Trạng thái host gần nhất</th><th>Đường kết nối</th><th>Địa chỉ</th><th>Lần cuối liên lạc</th></tr></thead>
+    <tbody>{{range .}}
+      <tr>
+        <td><strong>{{.Name}}</strong><small>{{.ID}}</small></td>
+        <td>{{if .Online}}<span class="status online">Online</span>{{else}}<span class="status">Offline</span>{{end}}</td>
+        <td>{{or .Stage "—"}}</td><td>{{or .Mode "—"}}</td>
+        <td>{{or .Address "—"}}</td><td>{{or .LastSeen "—"}}</td>
+      </tr>
+    {{end}}</tbody>
+  </table></div>
+  {{else}}<p class="empty">Chưa có host nào đăng ký.</p>{{end}}
+</section>
+</main>
+</body>
+</html>
