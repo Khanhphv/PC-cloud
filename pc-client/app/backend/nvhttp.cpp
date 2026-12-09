@@ -490,6 +490,9 @@ NvHTTP::openConnection(QUrl baseUrl,
                        int timeoutMs,
                        NvLogLevel logLevel)
 {
+    if (pairingCancelled && pairingCancelled->load()) {
+        throw QtNetworkReplyException(QNetworkReply::OperationCanceledError, tr("Đã hủy ghép nối."));
+    }
     // Port must be set
     Q_ASSERT(baseUrl.port(0) != 0);
 
@@ -526,6 +529,20 @@ NvHTTP::openConnection(QUrl baseUrl,
     QNetworkReply* reply = m_Nam->get(request);
     QEventLoop loop;
 
+    QTimer cancelTimer;
+    if (pairingCancelled) {
+        connect(&cancelTimer, &QTimer::timeout, &loop, [this, &loop]() {
+            if (pairingCancelled->load()) loop.quit();
+        });
+        cancelTimer.start(100);
+    }
+    if (onCertificateRequestSent && command == "pair" && arguments.contains("phrase=getservercert")) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
+        connect(reply, &QNetworkReply::requestSent, reply, std::move(onCertificateRequestSent), Qt::SingleShotConnection);
+#else
+        onCertificateRequestSent();
+#endif
+    }
     // Connect the quit signals
     connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, &loop, &QEventLoop::quit);

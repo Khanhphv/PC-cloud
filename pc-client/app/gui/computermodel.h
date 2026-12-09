@@ -43,7 +43,9 @@ public:
 
     // Giống pairComputer(), nhưng thêm relay PIN xuống pc-server cho host pc-cloud
     // (không hiện dialog PIN cho người dùng — xem PcView.qml).
-    Q_INVOKABLE void pairComputerViaPcCloud(int computerIndex, QString pin);
+    Q_INVOKABLE bool isPaired(int row) const;
+    Q_INVOKABLE int indexOfAgent(const QString& agent) const;
+    Q_INVOKABLE bool pairComputerViaPcCloud(int computerIndex, QString pin);
 
     Q_INVOKABLE void testConnectionForComputer(int computerIndex);
 
@@ -55,6 +57,7 @@ public:
 
 signals:
     void pairingCompleted(QVariant error);
+    void cloudPairCompleted(QString agent, QString error);
     void connectionTestCompleted(int result, QString blockedPorts);
 
 private slots:

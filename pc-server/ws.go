@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -15,13 +16,32 @@ import (
 
 var (
 	pairMu      sync.Mutex
-	pairWaiters = map[string]chan proto.PairResult{}
+	pairWaiters = map[string]pairWaiter{}
 
 	connsMu sync.Mutex
 	conns   = map[string]*agentConn{}
 )
 
+type pairWaiter struct {
+	conn   *agentConn
+	result chan proto.PairResult
+}
+
+func acceptPairResult(c *agentConn, r proto.PairResult) {
+	pairMu.Lock()
+	defer pairMu.Unlock()
+	waiter, ok := pairWaiters[r.ReqID]
+	if ok && waiter.conn == c {
+		select {
+		case waiter.result <- r:
+		default:
+		}
+	}
+}
+
 type agentConn struct {
+	secure bool
+	health atomic.Pointer[hostHealth]
 	mu     sync.Mutex
 	ws     *websocket.Conn
 	addr   string
@@ -57,7 +77,7 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 	if remote == "" {
 		remote = r.RemoteAddr
 	}
-	c := &agentConn{ws: ws, addr: remote, at: time.Now()}
+	c := &agentConn{secure: r.TLS != nil || fromTLSProxy(r), ws: ws, addr: remote, at: time.Now()}
 
 	connsMu.Lock()
 	if old := conns[agentID]; old != nil {
@@ -99,6 +119,21 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 		if env.Type == "agent.update-status" {
 			if err := saveAgentUpdate(agentID, env.Data, c); err != nil {
 				log.Printf("[%s] lưu trạng thái cập nhật: %v", agentID, err)
+			}
+			continue
+		}
+		if env.Type == proto.TypePairResult {
+			var result proto.PairResult
+			if json.Unmarshal(env.Data, &result) == nil {
+				acceptPairResult(c, result)
+			}
+			continue
+		}
+		if env.Type == "host.health" {
+			var h hostHealth
+			if json.Unmarshal(env.Data, &h) == nil {
+				h.received = time.Now()
+				c.health.Store(&h)
 			}
 			continue
 		}
@@ -170,18 +205,6 @@ func store(env proto.Envelope, remote string) error {
 			h.Sunshine.Installed, h.Sunshine.Running, h.Sunshine.Version, h.Sunshine.UPnP, h.Tailscale.IP, h.Firewall.Open, h.Error)
 		go checkConnect(env.AgentID, remote, h)
 		return err
-
-	case proto.TypePairResult:
-		var r proto.PairResult
-		if err := json.Unmarshal(env.Data, &r); err != nil {
-			return err
-		}
-		pairMu.Lock()
-		if ch := pairWaiters[r.ReqID]; ch != nil {
-			ch <- r
-		}
-		pairMu.Unlock()
-		return nil
 
 	case proto.TypeNetwork:
 		var n proto.NetworkTest

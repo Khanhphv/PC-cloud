@@ -35,6 +35,21 @@ jobs:
         working-directory: ${{ matrix.module }}
         run: go test ./...
 
+      - name: Build PC Agent for Windows x64
+        if: matrix.module == 'pc-agent'
+        working-directory: pc-agent
+        env:
+          GOARCH: amd64
+        run: go build -trimpath -ldflags "-s -w" -o "$env:RUNNER_TEMP/pc-agent.exe" .
+
+      - name: Upload PC Agent
+        if: matrix.module == 'pc-agent'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pc-agent-windows-x64
+          path: ${{ runner.temp }}/pc-agent.exe
+          if-no-files-found: error
+
   client-tests:
     name: pc-client
     runs-on: windows-2025

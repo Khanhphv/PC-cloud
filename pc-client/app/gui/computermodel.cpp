@@ -224,18 +224,34 @@ void ComputerModel::pairComputer(int computerIndex, QString pin)
     m_ComputerManager->pairHost(m_Computers[computerIndex], pin);
 }
 
-void ComputerModel::pairComputerViaPcCloud(int computerIndex, QString pin)
+bool ComputerModel::isPaired(int row) const
+{
+    return data(index(row), PairedRole).toBool() && data(index(row), OnlineRole).toBool();
+}
+
+int ComputerModel::indexOfAgent(const QString& agent) const
+{
+    for (int i = 0; i < m_Computers.size(); ++i) {
+        if (m_Computers[i]->agentId == agent) return i;
+    }
+    return -1;
+}
+
+bool ComputerModel::pairComputerViaPcCloud(int computerIndex, QString pin)
 {
     Q_ASSERT(computerIndex >= 0 && computerIndex < m_Computers.count());
 
     NvComputer* computer = m_Computers[computerIndex];
 
-    m_ComputerManager->pairHost(computer, pin);
-    m_ComputerManager->relayPinToPcCloud(computer->agentId, pin);
+    return m_ComputerManager->startCloudPair(computer, pin);
 }
 
-void ComputerModel::handlePairingCompleted(NvComputer*, QString error)
+void ComputerModel::handlePairingCompleted(NvComputer* computer, QString error)
 {
+    if (!computer->agentId.isEmpty()) {
+        emit cloudPairCompleted(computer->agentId, error);
+        return;
+    }
     emit pairingCompleted(error.isEmpty() ? QVariant() : error);
 }
 

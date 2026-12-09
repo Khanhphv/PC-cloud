@@ -56,6 +56,28 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 		}
 	}()
 
+	healthCtx, cancelHealth := context.WithCancel(ctx)
+	defer cancelHealth()
+	healthReports := make(chan hostsetup.Health)
+	go func() {
+		ticker := time.NewTicker(8 * time.Second)
+		defer ticker.Stop()
+		for {
+			probe, cancel := context.WithTimeout(healthCtx, 4*time.Second)
+			health := cmds.mgr.Health(probe)
+			cancel()
+			select {
+			case healthReports <- health:
+			case <-healthCtx.Done():
+				return
+			}
+			select {
+			case <-ticker.C:
+			case <-healthCtx.Done():
+				return
+			}
+		}
+	}()
 	pingTick := time.NewTicker(2 * time.Second)
 	defer pingTick.Stop()
 
@@ -79,6 +101,10 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 			return nil
 		case err := <-readErr:
 			return err
+		case health := <-healthReports:
+			if err := writeEnv(conn, envelope(agentID, "host.health", health)); err != nil {
+				return err
+			}
 		case <-ob.notify:
 		case <-pingTick.C:
 			b := make([]byte, 8)

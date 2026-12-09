@@ -12,6 +12,7 @@ services:
       - -ts-authkey=${TS_AUTHKEY:-}
       - -ts-login-server=${TS_LOGIN_SERVER:-}
     environment:
+      PC_CLOUD_PROXY_SECRET: ${PC_CLOUD_PROXY_SECRET:-}
       PC_CLOUD_UPDATE_KEY: ${PC_CLOUD_UPDATE_KEY:-}
     ports:
       - "8080:8080"           # truy cập trực tiếp trên máy: http://localhost:8080

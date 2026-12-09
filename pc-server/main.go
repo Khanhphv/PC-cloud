@@ -67,7 +67,19 @@ func main() {
 		_, _ = db.Exec("ALTER TABLE agents ADD COLUMN " + col) // bỏ qua lỗi nếu cột đã có
 	}
 
+	if err := migratePairing(db); err != nil {
+		log.Fatal("migration SQLite: ", err)
+	}
+
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/clients/enroll", requireTLS(enrollDevice))
+	mux.HandleFunc("POST /api/v1/attempts/{attempt}/result", requireTLS(moonlightResult))
+	mux.HandleFunc("GET /api/v1/hosts", requireTLS(versionGate(listClientHosts, false)))
+	mux.HandleFunc("GET /api/v1/hosts/resolve", requireTLS(versionGate(listClientHosts, false)))
+	mux.HandleFunc("GET /api/v1/hosts/events", requireTLS(versionGate(hostEvents, false)))
+	mux.HandleFunc("POST /api/v1/hosts/{id}/pair", authorizedHost(versionGate(pairGrantedHost, true)))
+	mux.HandleFunc("GET /admin/clients", requireTLS(http.NewCrossOriginProtection().Handler(http.HandlerFunc(clientDashboard)).ServeHTTP))
+	mux.HandleFunc("POST /admin/clients", requireTLS(http.NewCrossOriginProtection().Handler(http.HandlerFunc(clientDashboard)).ServeHTTP))
 	mux.HandleFunc("GET /ws", handleWS)
 	mux.HandleFunc("GET /api/agents", api(listAgents))
 	mux.HandleFunc("GET /api/agents/{id}", api(getAgent))
@@ -90,6 +102,7 @@ func main() {
 	mux.HandleFunc("PUT /api/admin/updates/{component}/policy", updateAdmin(setUpdatePolicy))
 	mux.HandleFunc("POST /api/admin/agents/{id}/update", updateAdmin(queueAgentUpdate))
 	mux.HandleFunc("GET /api/admin/agents/updates", updateAdmin(listAgentUpdates))
+	mux.HandleFunc("GET /admin/devices", deviceDashboard)
 	mux.HandleFunc("GET /admin/updates", updatePage)
 	mux.HandleFunc("GET /admin/updates.js", updatePageScript)
 

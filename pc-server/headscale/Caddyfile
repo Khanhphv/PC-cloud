@@ -3,5 +3,8 @@
 }
 
 {$PC_SERVER_DOMAIN:server.pc-cloud.vsharp.net}:8443 {
-	reverse_proxy host.docker.internal:8080
+	reverse_proxy host.docker.internal:8080 {
+		header_up X-PC-Cloud-Proxy "{env.PC_CLOUD_PROXY_SECRET}"
+		header_up X-PC-Cloud-Peer {remote_host}
+	}
 }

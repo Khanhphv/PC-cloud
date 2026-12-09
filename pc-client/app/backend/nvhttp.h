@@ -13,6 +13,9 @@
 #include <QVector>
 
 #include <exception>
+#include <atomic>
+#include <functional>
+#include <memory>
 
 class NvComputer;
 
@@ -145,6 +148,8 @@ public:
                            int timeoutMs,
                            NvLogLevel logLevel = NvLogLevel::NVLL_VERBOSE);
 
+    std::function<void()> onCertificateRequestSent;
+    std::shared_ptr<std::atomic_bool> pairingCancelled;
     void setServerCert(QSslCertificate serverCert);
     void setAddress(NvAddress address);
     void setHttpsPort(uint16_t port);

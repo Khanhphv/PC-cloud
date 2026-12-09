@@ -523,6 +523,31 @@ ApplicationWindow {
         }
     }
 
+    Connections {
+        target: ComputerManager
+        function onCloudResolveEnded(error) {
+            cloudResolveDialog.close()
+            if (error) {
+                cloudResolveError.text = error
+                cloudResolveError.open()
+            }
+        }
+    }
+
+    NavigableMessageDialog {
+        id: cloudResolveDialog
+        showSpinner: true
+        text: qsTr("Đang chuẩn bị kết nối…")
+        standardButtons: Dialog.Cancel
+        onRejected: ComputerManager.cancelPcCloudResolve()
+    }
+
+    NavigableMessageDialog {
+        id: cloudResolveError
+        standardButtons: Dialog.Retry | Dialog.Cancel
+        onAccepted: addPcDialog.open()
+    }
+
     NavigableDialog {
         id: addPcDialog
         property string label: qsTr("Enter the IP address of your host PC:")
@@ -540,7 +565,12 @@ ApplicationWindow {
 
         onAccepted: {
             if (editText.text) {
-                ComputerManager.addNewHostManually(editText.text.trim())
+                if (manualHost.checked) {
+                    ComputerManager.addNewHostManually(editText.text.trim())
+                } else {
+                    cloudResolveDialog.open()
+                    ComputerManager.resolvePcCloudHost(editText.text.trim())
+                }
             }
         }
 
@@ -550,6 +580,10 @@ ApplicationWindow {
                 font.bold: true
             }
 
+            CheckBox {
+                id: manualHost
+                text: qsTr("Thêm host Moonlight thủ công")
+            }
             TextField {
                 id: editText
                 Layout.fillWidth: true

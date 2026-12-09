@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thiết bị · PC Cloud</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#192b40;font:16px/1.5 Inter,system-ui,sans-serif}header{background:#12344a;color:white;padding:1rem 5vw;font-weight:700}main{max-width:1280px;margin:3rem auto;padding:0 5vw}h1{font-size:2rem;margin:0}section{background:white;border:1px solid #dce4ea;border-radius:12px;overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:1rem;border-bottom:1px solid #edf0f3}th{white-space:nowrap;background:#eef4f6;font-size:.87rem}small{display:block;color:#586876}.online{color:#067753}.empty{padding:2rem}a{color:#09657d}
+</style>
+<header>PC Cloud · Quản trị</header>
+<main><h1>Thiết bị host</h1><p>{{len .}} host đã ghi nhận · <a href="/admin/devices">Làm mới</a> · <a href="/admin/clients">Quyền client</a></p>
+<section>{{if .}}<table><thead><tr><th>Host</th><th>Agent</th><th>Trạng thái host gần nhất</th><th>Đường kết nối</th><th>Địa chỉ</th><th>Lần cuối liên lạc</th></tr></thead>
+<tbody>{{range .}}<tr><td><strong>{{.Name}}</strong><small>{{.ID}}</small></td><td>{{if .Online}}<span class="online">Online</span>{{else}}Offline{{end}}</td><td>{{or .Stage "—"}}</td><td>{{or .Mode "—"}}</td><td>{{or .Address "—"}}</td><td>{{or .LastSeen "—"}}</td></tr>{{end}}</tbody></table>{{else}}<p class="empty">Chưa có host nào đăng ký.</p>{{end}}</section></main></html>

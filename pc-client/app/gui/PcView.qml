@@ -19,6 +19,87 @@ CenteredGridView {
     bottomMargin: 5
     cellWidth: 310; cellHeight: 330;
     objectName: qsTr("Computers")
+    property string selectedAgent: ""
+    property bool pairingStarted: false
+
+    function clearSelection() {
+        selectedAgent = ""
+        pairingStarted = false
+        cloudWait.close()
+        cloudDeadline.stop()
+    }
+
+    function cancelSelection() {
+        ComputerManager.cancelCloudPair(selectedAgent)
+        clearSelection()
+    }
+
+    function trySelection() {
+        if (!selectedAgent || pairingStarted) return
+        var row = computerModel.indexOfAgent(selectedAgent)
+        if (row >= 0) {
+            if (computerModel.isPaired(row)) {
+                var agent = selectedAgent
+                clearSelection()
+                var component = Qt.createComponent("AppView.qml")
+                stackView.push(component.createObject(stackView, {"computerIndex": row, "objectName": agent}))
+                return
+            }
+            pairingStarted = computerModel.pairComputerViaPcCloud(row, computerModel.generatePinString())
+        }
+    }
+
+    function selectAgent(agent) {
+        if (selectedAgent) return
+        selectedAgent = agent
+        cloudWait.open()
+        cloudDeadline.restart()
+        trySelection()
+    }
+
+    function cloudComplete(agent, error) {
+        if (agent !== selectedAgent || !pairingStarted) return
+        var row = computerModel.indexOfAgent(agent)
+        clearSelection()
+        if (error) {
+            cloudFailure.agent = agent
+            cloudFailure.text = error
+            cloudFailure.open()
+        } else if (row >= 0) {
+            var component = Qt.createComponent("AppView.qml")
+            stackView.push(component.createObject(stackView, {"computerIndex": row, "objectName": agent}))
+        }
+    }
+
+    Timer {
+        interval: 500
+        repeat: true
+        running: pcGrid.selectedAgent !== "" && !pcGrid.pairingStarted
+        onTriggered: pcGrid.trySelection()
+    }
+    Timer {
+        id: cloudDeadline
+        interval: 60000
+        onTriggered: {
+            cloudFailure.agent = pcGrid.selectedAgent
+            pcGrid.cancelSelection()
+            cloudFailure.text = qsTr("Hết thời gian chờ ghép nối.")
+            cloudFailure.open()
+        }
+    }
+    NavigableMessageDialog {
+        id: cloudWait
+        showSpinner: true
+        text: pcGrid.pairingStarted ? qsTr("Đang ghép nối…") : qsTr("Đang chuẩn bị kết nối…")
+        standardButtons: Dialog.Cancel
+        onRejected: pcGrid.cancelSelection()
+    }
+    NavigableMessageDialog {
+        id: cloudFailure
+        property string agent
+        standardButtons: Dialog.Retry | Dialog.Cancel
+        onAccepted: pcGrid.selectAgent(agent)
+    }
 
     Component.onCompleted: {
         // Don't show any highlighted item until interacting with them.
@@ -78,6 +159,7 @@ CenteredGridView {
         var model = Qt.createQmlObject('import ComputerModel 1.0; ComputerModel {}', parent, '')
         model.initialize(ComputerManager)
         model.pairingCompleted.connect(pairingComplete)
+        model.cloudPairCompleted.connect(cloudComplete)
         model.connectionTestCompleted.connect(testConnectionDialog.connectionTestComplete)
         return model
     }
@@ -101,6 +183,27 @@ CenteredGridView {
             font.pointSize: 20
             verticalAlignment: Text.AlignVCenter
             wrapMode: Text.Wrap
+        }
+    }
+
+    Connections {
+        target: ComputerManager
+        function onCloudRelayFailed(agent, error) { pcGrid.cloudComplete(agent, error) }
+        function onCloudHostSelected(agent) { pcGrid.selectAgent(agent) }
+    }
+
+    header: Column {
+        visible: !ComputerManager.cloudCatalogLoaded || ComputerManager.cloudCatalog.length > 0
+        BusyIndicator {
+            visible: !ComputerManager.cloudCatalogLoaded
+            running: visible
+        }
+        ComboBox {
+            visible: ComputerManager.cloudCatalog.length > 0
+            model: ComputerManager.cloudCatalog
+            textRole: "hostname"
+            displayText: qsTr("Chọn host PC Cloud")
+            onActivated: pcGrid.selectAgent(ComputerManager.cloudCatalog[index].agent_id)
         }
     }
 
@@ -244,7 +347,7 @@ CenteredGridView {
                     if (model.agentId !== "") {
                         // Host pc-cloud: tự relay PIN xuống pc-server, không hiện
                         // dialog PIN cho người dùng (MVP giai đoạn 1).
-                        computerModel.pairComputerViaPcCloud(index, pin)
+                        pcGrid.selectAgent(model.agentId)
                     }
                     else {
                         // Host mDNS/thêm tay (hoặc pc-cloud chưa kịp gán agentId ở
@@ -254,6 +357,8 @@ CenteredGridView {
                         pairDialog.open()
                     }
                 }
+            } else if (model.agentId && !model.paired) {
+                pcGrid.selectAgent(model.agentId)
             } else if (!model.online) {
                 // Using open() here because it may be activated by keyboard
                 pcContextMenu.open()

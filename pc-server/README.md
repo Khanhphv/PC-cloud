@@ -112,3 +112,13 @@ relay gần VN/SG, chạy trên 1 VPS riêng. Xem `headscale/README.md`. Sau khi
 - Sau khi thử nâng cấp thật trên Windows, đặt **Phiên bản tối thiểu** theo từng thành phần. Để trống để tắt ngưỡng. Đổi ngưỡng sẽ tính lại yêu cầu cập nhật bắt buộc đang chờ. Các yêu cầu thủ công và bản đang cài vẫn được giữ. Nếu phát hành lỗi, hạ ngưỡng trước rồi phát hành bản sửa với số phiên bản cao hơn.
 
 Giới hạn hiện tại: chính sách phiên bản áp dụng với API PC Cloud và client có bước kiểm tra trước `launch`/`resume`. Sunshine vẫn phục vụ GameStream trực tiếp, nên client cũ đã ghép nối sẵn hoặc Moonlight thêm host bằng địa chỉ vẫn có thể truy cập ngoài luồng PC Cloud. Để chặn các kết nối đó cần bổ sung kiểm soát `launch`/`resume` ở host.
+
+## Dashboard thiết bị
+
+Mở `/admin/devices` qua HTTPS, đăng nhập với tên `admin` và mật khẩu là giá trị `-api-token` của server. Khi token trống, server từ chối truy cập dashboard. Trang hiển thị host đã ghi nhận, trạng thái kết nối agent tại thời điểm tải trang và thông tin kết nối gần nhất do server lưu. Nhấn **Làm mới** để cập nhật.
+
+### Đăng ký và cấp quyền cho client
+
+Đặt cùng một giá trị bí mật ngẫu nhiên cho `PC_CLOUD_PROXY_SECRET` trong môi trường của Caddy và pc-server. Caddy ghi đè header nội bộ khi chuyển tiếp từ virtual host HTTPS. Bảo vệ kết nối nội bộ từ Caddy tới server. Khi biến này trống, server chỉ nhận đăng ký, phân quyền và API client v1 trên kết nối TLS trực tiếp.
+
+Mở app để thiết bị đăng ký. Quản trị viên đăng nhập `/admin/clients` qua HTTPS bằng tài khoản `admin` và `API_TOKEN`, sau đó cấp quyền cho từng host. Bản agent có báo cáo `host.health` và kết nối WSS là điều kiện để dùng relay v1. Thu hồi quyền có hiệu lực với yêu cầu mới qua API v1. Route public cũ vẫn tồn tại trong thời gian chờ pilot.

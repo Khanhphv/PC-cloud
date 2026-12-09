@@ -194,19 +194,35 @@ func pairPublic(w http.ResponseWriter, r *http.Request) (any, error) {
 // doPair: gửi PIN cho agent qua WebSocket và chờ kết quả — dùng chung cho pairAgent (có token) và
 // pairPublic (không token).
 func doPair(ctx context.Context, agentID, pin, name string) (any, int, error) {
-	if len(pin) != 4 {
+	if !validPairPIN(pin) {
 		return map[string]string{"error": `body cần dạng {"pin":"1234","name":"ten-thiet-bi"}`}, http.StatusBadRequest, nil
 	}
 	c := onlineConn(agentID)
 	if c == nil {
 		return map[string]string{"error": "agent không online"}, http.StatusNotFound, nil
 	}
+	return sendPair(ctx, c, pin, name)
+}
+
+func validPairPIN(pin string) bool {
+	if len(pin) != 4 {
+		return false
+	}
+	for _, digit := range pin {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func sendPair(ctx context.Context, c *agentConn, pin, name string) (any, int, error) {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	req := proto.PairRequest{ReqID: hex.EncodeToString(b), PIN: pin, Name: name}
 	ch := make(chan proto.PairResult, 1)
 	pairMu.Lock()
-	pairWaiters[req.ReqID] = ch
+	pairWaiters[req.ReqID] = pairWaiter{c, ch}
 	pairMu.Unlock()
 	defer func() { pairMu.Lock(); delete(pairWaiters, req.ReqID); pairMu.Unlock() }()
 

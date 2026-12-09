@@ -215,6 +215,22 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     connect(m_PcCloudClient, &PcCloudClient::hostsReady,
             this, &ComputerManager::handlePcCloudHostsReady);
 
+    connect(m_PcCloudClient, &PcCloudClient::catalogReady, this, [this](const QVariantList& hosts) {
+        m_CloudCatalog = hosts;
+        m_CatalogLoaded = true;
+        emit cloudCatalogChanged();
+    });
+    connect(m_PcCloudClient, &PcCloudClient::resolveFailed, this, &ComputerManager::cloudResolveEnded);
+    connect(m_PcCloudClient, &PcCloudClient::hostResolved, this, [this](const PcCloudHost& h) {
+        emit cloudResolveEnded({});
+        handlePcCloudHostsReady({h});
+        emit cloudHostSelected(h.agentId);
+    });
+    connect(this, &ComputerManager::pairingCompleted, this, [this](NvComputer* computer, const QString& error) {
+        if (m_ActivePairs.remove(computer->agentId)) {
+            m_PcCloudClient->reportPairResult(computer->agentId, error.isEmpty());
+        }
+    });
     m_PcCloudPollTimer = new QTimer(this);
     connect(m_PcCloudPollTimer, &QTimer::timeout,
             m_PcCloudClient, &PcCloudClient::refreshHosts);
@@ -223,9 +239,11 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
 
     // Lỗi relay PIN bị nuốt mất nếu không log — chỉ để debug, không phải nguồn sự thật
     // về pairing (đó vẫn là pairingCompleted/NvPairingManager như cũ).
-    connect(m_PcCloudClient, &PcCloudClient::pairRelayed, this, [](QString agentId, bool ok, QString error) {
+    connect(m_PcCloudClient, &PcCloudClient::pairRelayed, this, [this](QString agentId, bool ok, QString error) {
         if (!ok) {
             qWarning() << "pc-cloud: relay PIN tới" << agentId << "lỗi:" << error;
+            cancelCloudPair(agentId);
+            emit cloudRelayFailed(agentId, error);
         }
     });
 }
@@ -613,10 +631,11 @@ class PendingPairingTask : public QObject, public QRunnable
     Q_OBJECT
 
 public:
-    PendingPairingTask(ComputerManager* computerManager, NvComputer* computer, QString pin)
+    PendingPairingTask(ComputerManager* computerManager, NvComputer* computer, QString pin, std::shared_ptr<std::atomic_bool> cancelled = {})
         : m_ComputerManager(computerManager),
           m_Computer(computer),
-          m_Pin(pin)
+          m_Pin(pin), m_Cancelled(std::move(cancelled)), m_ExpectedAddress(computer->activeAddress),
+          m_ExpectedUuid(computer->uuid), m_Agent(computer->agentId)
     {
         connect(this, &PendingPairingTask::pairingCompleted,
                 computerManager, &ComputerManager::pairingCompleted);
@@ -631,7 +650,18 @@ private:
         NvPairingManager pairingManager(m_Computer);
 
         try {
-           NvPairingManager::PairState result = pairingManager.pair(m_Computer->appVersion, m_Pin, m_Computer->serverCert);
+           if (m_Cancelled) {
+               auto notify = [manager=m_ComputerManager, agent=m_Agent, uuid=m_ExpectedUuid, pin=m_Pin, cancelled=m_Cancelled]() {
+                   QMetaObject::invokeMethod(manager, [manager, agent, uuid, pin, cancelled]() {
+                       if (!cancelled->load()) manager->relayPinToPcCloud(agent, uuid, pin);
+                   }, Qt::QueuedConnection);
+               };
+               if (!pairingManager.prepareCloud(m_ExpectedUuid, m_ExpectedAddress, m_Cancelled, notify)) {
+                   emit pairingCompleted(m_Computer, tr("Địa chỉ hoặc UUID của host đã thay đổi."));
+                   return;
+               }
+           }
+           NvPairingManager::PairState result = pairingManager.pair(m_Computer->appVersion, m_Pin, m_Computer->serverCert, m_Computer->agentId.isEmpty() ? 0 : 30000);
            switch (result)
            {
            case NvPairingManager::PairState::PIN_WRONG:
@@ -665,6 +695,9 @@ private:
     ComputerManager* m_ComputerManager;
     NvComputer* m_Computer;
     QString m_Pin;
+    std::shared_ptr<std::atomic_bool> m_Cancelled;
+    NvAddress m_ExpectedAddress;
+    QString m_ExpectedUuid, m_Agent;
 };
 
 void ComputerManager::pairHost(NvComputer* computer, QString pin)
@@ -675,13 +708,30 @@ void ComputerManager::pairHost(NvComputer* computer, QString pin)
     QThreadPool::globalInstance()->start(pairing);
 }
 
-void ComputerManager::relayPinToPcCloud(QString agentId, QString pin)
+bool ComputerManager::startCloudPair(NvComputer* computer, QString pin)
+{
+    QReadLocker lock(&computer->lock);
+    if (m_ActivePairs.contains(computer->agentId) ||
+        !m_PcCloudClient->ready(computer->agentId, computer->uuid,
+                                computer->activeAddress.address(), computer->activeAddress.port())) return false;
+    auto cancelled = std::make_shared<std::atomic_bool>(false);
+    m_ActivePairs.insert(computer->agentId, cancelled);
+    QThreadPool::globalInstance()->start(new PendingPairingTask(this, computer, pin, cancelled));
+    return true;
+}
+
+void ComputerManager::cancelCloudPair(const QString& agent)
+{
+    if (auto cancelled = m_ActivePairs.value(agent)) cancelled->store(true);
+}
+
+void ComputerManager::relayPinToPcCloud(QString agentId, QString uuid, QString pin)
 {
     if (agentId.isEmpty()) {
         return;
     }
 
-    m_PcCloudClient->pairHost(agentId, pin, QSysInfo::machineHostName());
+    m_PcCloudClient->pairHost(agentId, uuid, pin, QSysInfo::machineHostName());
 }
 
 class PendingQuitTask : public QObject, public QRunnable
@@ -769,6 +819,16 @@ void ComputerManager::stopPollingAsync()
     }
 }
 
+void ComputerManager::resolvePcCloudHost(QString address)
+{
+    if (!QHostAddress(address).isNull()) {
+        m_PcCloudClient->resolveHost(address, -1);
+        return;
+    }
+    const QUrl url("moonlight://" + address);
+    m_PcCloudClient->resolveHost(url.isValid() ? url.host() : QString(), url.port());
+}
+
 void ComputerManager::addNewHostManually(QString address)
 {
     QUrl url = QUrl::fromUserInput("moonlight://" + address);
@@ -790,7 +850,7 @@ class PendingAddTask : public QObject, public QRunnable
     Q_OBJECT
 
 public:
-    PendingAddTask(ComputerManager* computerManager, QString name, NvAddress address, NvAddress mdnsIpv6Address, bool mdns, bool silent, const QString& agentId)
+    PendingAddTask(ComputerManager* computerManager, QString name, NvAddress address, NvAddress mdnsIpv6Address, bool mdns, bool silent, const QString& agentId, const QString& expectedUuid)
         : m_ComputerManager(computerManager),
           m_Name(name),
           m_Address(address),
@@ -798,6 +858,7 @@ public:
           m_Mdns(mdns),
           m_Silent(silent),
           m_AgentId(agentId),
+          m_ExpectedUuid(expectedUuid),
           m_AboutToQuit(false)
     {
         connect(this, &PendingAddTask::computerAddCompleted,
@@ -899,6 +960,11 @@ private:
 
         // Create initial newComputer using HTTP serverinfo with no pinned cert
         NvComputer* newComputer = new NvComputer(http, serverInfo);
+        if (!m_AgentId.isEmpty() && (m_ExpectedUuid.isEmpty() || newComputer->uuid != m_ExpectedUuid)) {
+            delete newComputer;
+            if (!m_Silent) emit computerAddCompleted(false, false);
+            return;
+        }
         newComputer->agentId = m_AgentId;
         http.setTrueUid(!newComputer->isNvidiaServerSoftware);
 
@@ -1040,14 +1106,15 @@ private:
     bool m_Mdns;
     bool m_Silent; // không emit computerAddCompleted/mở dialog lỗi khi thêm host PC Cloud
     const QString m_AgentId;
+    const QString m_ExpectedUuid;
     bool m_AboutToQuit;
 };
 
-void ComputerManager::addNewHost(NvAddress address, bool mdns, QString name, NvAddress mdnsIpv6Address, bool silent, const QString& agentId)
+void ComputerManager::addNewHost(NvAddress address, bool mdns, QString name, NvAddress mdnsIpv6Address, bool silent, const QString& agentId, const QString& expectedUuid)
 {
     // Punt to a worker thread to avoid stalling the
     // UI while waiting for serverinfo query to complete
-    PendingAddTask* addTask = new PendingAddTask(this, name, address, mdnsIpv6Address, mdns, silent, agentId);
+    PendingAddTask* addTask = new PendingAddTask(this, name, address, mdnsIpv6Address, mdns, silent, agentId, expectedUuid);
     QThreadPool::globalInstance()->start(addTask);
 }
 
@@ -1069,7 +1136,7 @@ void ComputerManager::handlePcCloudHostsReady(QVector<PcCloudHost> hosts)
             QReadLocker lock(&m_Lock);
             for (NvComputer* computer : std::as_const(m_KnownHosts)) {
                 QReadLocker computerLock(&computer->lock);
-                if (computer->manualAddress == targetAddress) {
+                if (computer->uuid == h.uuid && computer->manualAddress == targetAddress) {
                     matchedComputer = computer;
                     break;
                 }
@@ -1105,7 +1172,7 @@ void ComputerManager::handlePcCloudHostsReady(QVector<PcCloudHost> hosts)
 
         // silent=true: không mở dialog "Unable to connect" nếu host pc-cloud tạm
         // chưa tới được — khác với host người dùng tự thêm tay (addNewHostManually).
-        addNewHost(targetAddress, false, h.hostname, NvAddress(), /*silent=*/true, h.agentId);
+        addNewHost(targetAddress, false, h.hostname, NvAddress(), /*silent=*/true, h.agentId, h.uuid);
     }
 }
 

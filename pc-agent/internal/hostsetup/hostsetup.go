@@ -457,7 +457,7 @@ func (m *Manager) Pair(ctx context.Context, pin, name string) error {
 		return err
 	}
 	if code != 200 {
-		return fmt.Errorf("HTTP %d: %s", code, strings.TrimSpace(string(resp)))
+		return fmt.Errorf("Sunshine PIN API: HTTP %d", code)
 	}
 	var r map[string]any
 	if json.Unmarshal(resp, &r) == nil {

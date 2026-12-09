@@ -215,6 +215,8 @@ class ComputerManager : public QObject
 {
     Q_OBJECT
 
+    Q_PROPERTY(QVariantList cloudCatalog READ cloudCatalog NOTIFY cloudCatalogChanged)
+    Q_PROPERTY(bool cloudCatalogLoaded READ cloudCatalogLoaded NOTIFY cloudCatalogChanged)
     friend class DeferredHostDeletionTask;
     friend class PendingAddTask;
     friend class PendingPairingTask;
@@ -229,17 +231,23 @@ public:
 
     Q_INVOKABLE void stopPollingAsync();
 
+    Q_INVOKABLE void resolvePcCloudHost(QString address);
+    Q_INVOKABLE void cancelPcCloudResolve() { m_PcCloudClient->cancelResolve(); }
     Q_INVOKABLE void addNewHostManually(QString address);
 
-    void addNewHost(NvAddress address, bool mdns, QString name = QString(), NvAddress mdnsIpv6Address = NvAddress(), bool silent = false, const QString& agentId = {});
+    void addNewHost(NvAddress address, bool mdns, QString name = QString(), NvAddress mdnsIpv6Address = NvAddress(), bool silent = false, const QString& agentId = {}, const QString& expectedUuid = {});
 
+    QVariantList cloudCatalog() const { return m_CloudCatalog; }
+    bool cloudCatalogLoaded() const { return m_CatalogLoaded; }
+    Q_INVOKABLE void cancelCloudPair(const QString& agent);
+    bool startCloudPair(NvComputer* computer, QString pin);
     QString generatePinString();
 
     void pairHost(NvComputer* computer, QString pin);
 
     // Relay PIN đã dùng để pair xuống pc-server (host pc-cloud, xác định qua agentId).
     // Chỉ để log/debug phía server — không ảnh hưởng kết quả pairHost() ở trên.
-    void relayPinToPcCloud(QString agentId, QString pin);
+    void relayPinToPcCloud(QString agentId, QString uuid, QString pin);
 
     void quitRunningApp(NvComputer* computer);
 
@@ -258,6 +266,11 @@ signals:
     void pairingCompleted(NvComputer* computer, QString error);
 
     void computerAddCompleted(QVariant success, QVariant detectedPortBlocking);
+
+    void cloudRelayFailed(QString agent, QString error);
+    void cloudHostSelected(QString agent);
+    void cloudCatalogChanged();
+    void cloudResolveEnded(QString error);
 
     void quitAppCompleted(QVariant error);
 
@@ -293,7 +306,10 @@ private:
     QMutex m_DelayedFlushMutex; // Lock ordering: Must never be acquired while holding NvComputer lock
     QWaitCondition m_DelayedFlushCondition;
     bool m_NeedsDelayedFlush;
+    QVariantList m_CloudCatalog;
+    bool m_CatalogLoaded = false;
     PcCloudClient* m_PcCloudClient;
     QTimer* m_PcCloudPollTimer;
+    QHash<QString, std::shared_ptr<std::atomic_bool>> m_ActivePairs;
     QHash<QString, qint64> m_PcCloudAddCooldown; // "address:port" -> lần addNewHost() gần nhất (epoch ms)
 };
