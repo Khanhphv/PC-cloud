@@ -7,7 +7,9 @@ name: pc-client Windows build
 # đã build+test trên Mac dev trực tiếp, không cần CI cho việc đó.
 
 on:
+  workflow_call:
   push:
+    branches-ignore: [main]
     paths:
       - 'pc-client/**'
       - '.github/workflows/pc-client-windows-build.yml'

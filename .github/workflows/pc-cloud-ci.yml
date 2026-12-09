@@ -74,3 +74,49 @@ jobs:
           cd /d "%RUNNER_TEMP%\pc-client-tests" || exit /b 1
           qmake "%GITHUB_WORKSPACE%\pc-client\tests\pc-client-tests.pro" || exit /b 1
           nmake /NOLOGO check
+
+  client-build:
+    name: Build Windows client
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/pc-client-windows-build.yml
+
+  main-release:
+    name: Package and publish Windows build
+    needs: [go-tests, client-tests, client-build]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pc-client-windows-x64
+          path: bundle/pc-client
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pc-agent-windows-x64
+          path: bundle/pc-agent
+
+      - name: Package client and agent
+        run: |
+          test -s bundle/pc-client/Moonlight.exe
+          test -s bundle/pc-agent/pc-agent.exe
+          cd bundle
+          zip -qr ../pc-cloud-windows-x64.zip pc-client pc-agent
+
+      - name: Publish GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="main-build-$GITHUB_RUN_ID"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease \
+              --title "PC Cloud · main build #$GITHUB_RUN_NUMBER" \
+              --notes "Windows x64 client and agent built from commit $GITHUB_SHA."
+          fi
+          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release upload "$tag" pc-cloud-windows-x64.zip --clobber
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+          fi
