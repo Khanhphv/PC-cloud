@@ -90,6 +90,27 @@ private slots:
         }
     }
 
+    void catalogAvailability()
+    {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("PcCloudTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        MockNetwork network;
+        network.responses.insert("/api/v1/clients/enroll", {204, {}});
+        network.responses.insert("/api/v1/hosts", {200,
+            R"([{"online":false,"ready":false},{"online":true,"ready":false},{"online":true,"ready":true}])"});
+        PcCloudClient client(nullptr, &network);
+        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
+        client.refreshHosts();
+        QTRY_COMPARE(catalog.size(), 1);
+        const auto hosts = catalog.first().first().toList();
+        QCOMPARE(hosts.size(), 3);
+        QCOMPARE(hosts[0].toMap().value("availability").toString(), QString("offline"));
+        QCOMPARE(hosts[1].toMap().value("availability").toString(), QString("pending"));
+        QCOMPARE(hosts[2].toMap().value("availability").toString(), QString("ready"));
+    }
+
     void catalogAndCancellation()
     {
         QTemporaryDir dir;

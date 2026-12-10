@@ -145,8 +145,16 @@ void PcCloudClient::publishHosts(const QByteArray& data)
     QVariantList catalog;
     for (const auto& entry : doc.array()) {
         const auto obj = entry.toObject();
-        catalog.append(obj.toVariantMap());
-        if (obj.value("ready").toBool()) {
+        auto entryMap = obj.toVariantMap();
+        const bool ready = obj.value("ready").toBool();
+        const bool online = obj.value("online").toBool(ready);
+        QString availability = QStringLiteral("offline");
+        if (online) {
+            availability = ready ? QStringLiteral("ready") : QStringLiteral("pending");
+        }
+        entryMap.insert(QStringLiteral("availability"), availability);
+        catalog.append(entryMap);
+        if (online && ready) {
             hosts.append(PcCloudHost{obj.value("agent_id").toString(), obj.value("hostname").toString(),
                                      obj.value("address").toString(), parsePcCloudPort(obj.value("port")), obj.value("uuid").toString()});
         }

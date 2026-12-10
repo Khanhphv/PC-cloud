@@ -22,6 +22,21 @@ CenteredGridView {
     property string selectedAgent: ""
     property bool pairingStarted: false
 
+    function catalogEntry(agent) {
+        if (!agent) return null
+        var hosts = ComputerManager.cloudCatalog
+        for (var i = 0; i < hosts.length; ++i) {
+            if (hosts[i].agent_id === agent) return hosts[i]
+        }
+        return null
+    }
+
+    function statusText(availability) {
+        if (availability === "ready") return qsTr("Online")
+        if (availability === "pending") return qsTr("Online · Chưa sẵn sàng")
+        return qsTr("Offline")
+    }
+
     function clearSelection() {
         selectedAgent = ""
         pairingStarted = false
@@ -50,7 +65,8 @@ CenteredGridView {
     }
 
     function selectAgent(agent) {
-        if (selectedAgent) return
+        var host = catalogEntry(agent)
+        if (selectedAgent || (host && host.availability !== "ready")) return
         selectedAgent = agent
         cloudWait.open()
         cloudDeadline.restart()
@@ -199,11 +215,22 @@ CenteredGridView {
             running: visible
         }
         ComboBox {
+            id: cloudPicker
+            width: Math.min(pcGrid.width, 400)
             visible: ComputerManager.cloudCatalog.length > 0
             model: ComputerManager.cloudCatalog
             textRole: "hostname"
             displayText: qsTr("Chọn host PC Cloud")
-            onActivated: pcGrid.selectAgent(ComputerManager.cloudCatalog[index].agent_id)
+            delegate: ItemDelegate {
+                width: cloudPicker.width
+                text: (modelData.hostname || modelData.agent_id) + " · " + pcGrid.statusText(modelData.availability)
+                enabled: modelData.availability === "ready"
+                highlighted: cloudPicker.highlightedIndex === index
+            }
+            onActivated: {
+                var host = ComputerManager.cloudCatalog[index]
+                if (host && host.availability === "ready") pcGrid.selectAgent(host.agent_id)
+            }
         }
     }
 
@@ -213,10 +240,16 @@ CenteredGridView {
         width: 300; height: 320;
         grid: pcGrid
 
+        readonly property var cloudHost: pcGrid.catalogEntry(model.agentId)
+        readonly property bool cloudUnavailable: cloudHost !== null && cloudHost.availability !== "ready"
+        readonly property string hostStatus: cloudHost ? pcGrid.statusText(cloudHost.availability)
+            : model.statusUnknown ? qsTr("Đang kiểm tra…") : model.online ? qsTr("Online") : qsTr("Offline")
+
         property alias pcContextMenu : pcContextMenuLoader.item
 
         Image {
             id: pcIcon
+            opacity: cloudUnavailable || (!model.statusUnknown && !model.online) ? 0.5 : 1
             anchors.horizontalCenter: parent.horizontalCenter
             source: "qrc:/res/desktop_windows-48px.svg"
             sourceSize {
@@ -256,11 +289,20 @@ CenteredGridView {
 
             width: parent.width
             anchors.top: pcIcon.bottom
-            anchors.bottom: parent.bottom
+            anchors.bottom: statusLabel.top
             font.pointSize: 30
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             elide: Text.ElideRight
+        }
+
+        Label {
+            id: statusLabel
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 8
+            text: hostStatus
+            font.bold: true
         }
 
         // Display a tooltip with the full name if it's truncated
@@ -276,7 +318,7 @@ CenteredGridView {
                 id: pcContextMenu
                 initiator: pcContextMenuLoader.parent
                 MenuItem {
-                    text: qsTr("PC Status: %1").arg(model.online ? qsTr("Online") : qsTr("Offline"))
+                    text: qsTr("PC Status: %1").arg(hostStatus)
                     font.bold: true
                     enabled: false
                 }
@@ -287,7 +329,7 @@ CenteredGridView {
                         var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name, "showHiddenGames": true})
                         stackView.push(appView)
                     }
-                    visible: model.online && model.paired
+                    visible: !cloudUnavailable && model.online && model.paired
                 }
                 NavigableMenuItem {
                     text: qsTr("Wake PC")
@@ -329,6 +371,10 @@ CenteredGridView {
         }
 
         onClicked: {
+            if (cloudUnavailable) {
+                if (pcContextMenu) pcContextMenu.open()
+                return
+            }
             if (model.online) {
                 if (!model.serverSupported) {
                     errorDialog.text = qsTr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").arg(model.name)
