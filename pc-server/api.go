@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -195,13 +196,15 @@ func pairPublic(w http.ResponseWriter, r *http.Request) (any, error) {
 // pairPublic (không token).
 func doPair(ctx context.Context, agentID, pin, name string) (any, int, error) {
 	if !validPairPIN(pin) {
+		log.Printf("[%s] pair: PIN không hợp lệ", agentID)
 		return map[string]string{"error": `body cần dạng {"pin":"1234","name":"ten-thiet-bi"}`}, http.StatusBadRequest, nil
 	}
 	c := onlineConn(agentID)
 	if c == nil {
+		log.Printf("[%s] pair: agent không online", agentID)
 		return map[string]string{"error": "agent không online"}, http.StatusNotFound, nil
 	}
-	return sendPair(ctx, c, pin, name)
+	return sendPair(ctx, agentID, c, pin, name)
 }
 
 func validPairPIN(pin string) bool {
@@ -216,7 +219,7 @@ func validPairPIN(pin string) bool {
 	return true
 }
 
-func sendPair(ctx context.Context, c *agentConn, pin, name string) (any, int, error) {
+func sendPair(ctx context.Context, agentID string, c *agentConn, pin, name string) (any, int, error) {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	req := proto.PairRequest{ReqID: hex.EncodeToString(b), PIN: pin, Name: name}
@@ -235,10 +238,13 @@ func sendPair(ctx context.Context, c *agentConn, pin, name string) (any, int, er
 	select {
 	case res := <-ch:
 		if !res.OK {
+			log.Printf("[%s] pair: agent báo thất bại: %s", agentID, res.Error)
 			return res, http.StatusBadGateway, nil
 		}
+		log.Printf("[%s] pair: thành công", agentID)
 		return res, http.StatusOK, nil
 	case <-cctx.Done():
+		log.Printf("[%s] pair: hết 20s chờ agent phản hồi (req_id=%s) — agent có thể đã mất kết nối WebSocket hoặc Sunshine không trả lời", agentID, req.ReqID)
 		return map[string]string{"error": "agent không phản hồi"}, http.StatusGatewayTimeout, nil
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -76,6 +77,7 @@ func enrollDevice(w http.ResponseWriter, r *http.Request) {
 		ip = r.Header.Get("X-PC-Cloud-Peer")
 	}
 	if !enrollLimits.allow(ip, time.Now()) {
+		log.Printf("enroll: %s bị giới hạn tốc độ (>30 lần/phút)", ip)
 		w.Header().Set("Retry-After", "60")
 		http.Error(w, "retry later", 429)
 		return
@@ -86,6 +88,7 @@ func enrollDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, ok := deviceHash(r)
 	if !ok || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&body) != nil || !deviceIDPattern.MatchString(body.ID) || len(body.Name) > 255 {
+		log.Printf("enroll: %s gửi request không hợp lệ (token/client_id/name sai định dạng)", ip)
 		http.Error(w, "invalid enrollment", 400)
 		return
 	}
@@ -95,14 +98,17 @@ func enrollDevice(w http.ResponseWriter, r *http.Request) {
  WHERE clients.token_hash=excluded.token_hash AND clients.revoked_at IS NULL
  ON CONFLICT(token_hash) DO NOTHING`, body.ID, body.Name, hash)
 	if err != nil {
+		log.Printf("enroll: client_id=%s lỗi database: %v", body.ID, err)
 		http.Error(w, "database unavailable", 503)
 		return
 	}
 	n, err := result.RowsAffected()
 	if err != nil || n != 1 {
+		log.Printf("enroll: client_id=%s bị từ chối (đã tồn tại với token khác, hoặc bị revoke)", body.ID)
 		http.Error(w, "enrollment denied", 403)
 		return
 	}
+	log.Printf("enroll: client_id=%s name=%q đăng ký thành công", body.ID, body.Name)
 	w.WriteHeader(http.StatusNoContent)
 }
 

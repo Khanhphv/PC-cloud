@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log"
 	"net/http"
 )
 
@@ -39,9 +40,11 @@ func reserveAttempt(ctx context.Context, client, host, attempt string) (bool, in
 		return false, 503, err
 	}
 	if busy {
+		log.Printf("[%s] pair attempt: client=%s bị chặn — host đang có attempt khác chưa có kết quả trong 60s qua", host, client)
 		return false, 409, nil
 	}
 	if limited {
+		log.Printf("[%s] pair attempt: client=%s bị giới hạn tốc độ (>=5 attempt/60s)", host, client)
 		return false, 429, nil
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO pair_attempts(attempt_id,client_id,agent_id,created_at,updated_at,status)
@@ -77,8 +80,10 @@ func moonlightResult(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := row.RowsAffected()
 	if err != nil || n == 0 {
+		log.Printf("pair attempt: client=%s báo kết quả '%s' cho attempt=%s không khớp attempt nào", client, result.Result, r.PathValue("attempt"))
 		http.Error(w, "attempt unavailable", 404)
 		return
 	}
+	log.Printf("pair attempt: client=%s báo kết quả Moonlight pairing = '%s' (attempt=%s)", client, result.Result, r.PathValue("attempt"))
 	w.WriteHeader(204)
 }
