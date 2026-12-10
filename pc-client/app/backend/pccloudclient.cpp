@@ -1,4 +1,5 @@
 #include "pccloudclient.h"
+#include <QDebug>
 #include <QTime>
 #include "pccloudidentity.h"
 #include <QSysInfo>
@@ -56,6 +57,7 @@ QString PcCloudClient::streamBlockReason(const QString& agentId)
         eventLoop.exec();
     }
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    qInfo() << "PcCloud: streamBlockReason" << agentId << "-> HTTP" << status << "networkError=" << reply->error();
     if (status == 426) {
         return tr("Cần cập nhật PC Cloud. Mở Cài đặt để tải bản mới.");
     }
@@ -69,6 +71,8 @@ QString PcCloudClient::streamBlockReason(const QString& agentId)
         }
     }
     if (status != 200 || reply->error() != QNetworkReply::NoError) {
+        qWarning() << "PcCloud: streamBlockReason" << agentId << "chặn stream vì không kiểm tra được trạng thái (status="
+                   << status << ", error=" << reply->errorString() << ")";
         return tr("Không kiểm tra được trạng thái kết nối PC Cloud. Hãy thử lại.");
     }
     return {};
@@ -85,6 +89,10 @@ void PcCloudClient::logActivity(const QString& message)
     if (m_ActivityLog.size() >= 100) m_ActivityLog.removeLast();
     m_ActivityLog.prepend(QTime::currentTime().toString("HH:mm:ss") + "  " + message);
     emit activityLogChanged();
+    // Danh sách trên chỉ sống trong RAM để hiển thị UI, mất khi app tắt/crash.
+    // Ghi thêm qInfo để lưu vào Moonlight-*.log (qInstallMessageHandler ở main.cpp) — cần để
+    // debug sau khi tái hiện lỗi connect/pair/timeout với host pc-cloud.
+    qInfo() << "PcCloud:" << message;
 }
 
 bool PcCloudClient::tailscaleSetupAvailable() const
@@ -429,6 +437,7 @@ void PcCloudClient::subscribe()
 void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name)
 {
     if (!m_Enrolled || QUrl(serverUrl()).scheme() != QStringLiteral("https")) {
+        logActivity(tr("Pair %1 thất bại: thiết bị chưa đăng ký qua HTTPS (enrolled=%2).").arg(agentId).arg(m_Enrolled));
         emit pairRelayed(agentId, false, tr("Thiết bị chưa đăng ký qua HTTPS."));
         return;
     }
@@ -446,6 +455,7 @@ void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const 
         }
     }
     if (!body.contains("uuid")) {
+        logActivity(tr("Pair %1 thất bại: không còn khớp host trong danh sách sẵn sàng (uuid %2).").arg(agentId, uuid));
         emit pairRelayed(agentId, false, tr("Thông tin host đã thay đổi."));
         return;
     }
@@ -455,12 +465,14 @@ void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const 
     body["pin"] = pin;
     body["name"] = name;
 
+    logActivity(tr("POST pair relay %1 (attempt %2) · Đang gửi PIN tới host").arg(agentId, attempt));
     QNetworkReply* reply = m_Nam->post(request, QJsonDocument(body).toJson());
 
     connect(reply, &QNetworkReply::finished, this, [this, reply, agentId, attempt]() {
         reply->deleteLater();
 
         if (m_Attempts.value(agentId) != attempt) return;
+        logActivity(tr("Pair relay %1 (attempt %2) · %3").arg(agentId, attempt, replyStatus(reply)));
         if (reply->error() != QNetworkReply::NoError) {
             emit pairRelayed(agentId, false, reply->errorString());
             return;
@@ -488,8 +500,10 @@ void PcCloudClient::resolveHost(QString ip, int port)
     m_PendingIP = address.toString();
     m_PendingPort = port;
     const auto generation = m_ResolveGeneration;
+    logActivity(tr("Đang chờ host sẵn sàng tại %1:%2").arg(m_PendingIP).arg(port));
     QTimer::singleShot(30000, this, [this, generation]() {
         if (m_ResolveGeneration == generation) {
+            logActivity(tr("Hết 30s chờ host %1 sẵn sàng (chưa thấy online+ready qua pc-server).").arg(m_PendingIP));
             cancelResolve();
             emit resolveFailed(tr("Hết thời gian chờ host sẵn sàng. Hãy thử lại."));
         }
@@ -510,7 +524,10 @@ void PcCloudClient::checkPendingHost()
         reply->deleteLater();
         if (generation != m_ResolveGeneration) return;
         m_ResolveInFlight = false;
-        if (reply->error() != QNetworkReply::NoError) return;
+        if (reply->error() != QNetworkReply::NoError) {
+            logActivity(tr("GET /api/v1/hosts/resolve · %1").arg(replyStatus(reply)));
+            return;
+        }
         const auto doc = QJsonDocument::fromJson(reply->readAll());
         if (!doc.isArray()) return;
         const auto hosts = doc.array();
