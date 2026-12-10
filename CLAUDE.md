@@ -15,9 +15,10 @@ Thư mục `memory-bank/` lưu trạng thái làm việc mà `CLAUDE.md` không 
 | `memory-bank/decisions-log.md` | Nhật ký quyết định/thay đổi theo thời gian, mới nhất lên đầu |
 
 **Quy tắc:**
-1. **Đầu phiên làm việc:** đọc cả 3 file trong `memory-bank/` trước khi bắt đầu, để biết trọng tâm hiện tại và tránh làm lại việc đã quyết.
-2. **Sau khi có thay đổi đáng kể** (xong một phần việc, đổi trọng tâm, phát hiện/sửa một điểm trong danh sách "chưa kiểm chứng", chốt một quyết định mới): cập nhật `activeContext.md` và/hoặc `progress.md` ngay, không để cuối phiên mới làm. Quyết định đáng ghi nhớ thì thêm một dòng vào `decisions-log.md` (ngày + nội dung ngắn).
+1. **Đầu phiên làm việc:** đọc `activeContext.md` trước (file đổi thường xuyên nhất, cho biết trọng tâm hiện tại). Chỉ đọc thêm `progress.md`/`decisions-log.md` khi việc đang làm cần tra lại trạng thái lộ trình hoặc quyết định cũ — không đọc "phòng hờ" cả 3 file cho câu hỏi đơn thuần hoặc việc không liên quan tới lịch sử dự án.
+2. **Sau khi có thay đổi đáng kể** (xong một phần việc, đổi trọng tâm, phát hiện/sửa một điểm trong danh sách "chưa kiểm chứng", chốt một quyết định mới): cập nhật `activeContext.md` và/hoặc `progress.md` ngay, không để cuối phiên mới làm. Quyết định đáng ghi nhớ thì thêm một dòng vào `decisions-log.md` (ngày + nội dung ngắn). Không ghi các bước trung gian không ai cần tra lại sau này (log debug, thử rồi bỏ...).
 3. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì viết vào `CLAUDE.md` § Quyết định thiết kế, không chỉ để trong memory bank.
+4. **`decisions-log.md` giữ gọn:** khi file vượt khoảng 60-80 dòng, chuyển các mục cũ (không còn ai cần tra nhanh) sang `memory-bank/decisions-log-archive.md`, chỉ giữ lại các mục gần đây/còn liên quan ở file chính. File chính luôn được đọc đầu phiên (khi cần), file archive chỉ đọc khi phải tra lịch sử cũ.
 
 ## Quy trình unit test (bắt buộc)
 
@@ -29,13 +30,17 @@ Thư mục `memory-bank/` lưu trạng thái làm việc mà `CLAUDE.md` không 
 
 Áp dụng cho yêu cầu có thay đổi code (tính năng mới, sửa lỗi không phải 1 dòng, refactor...). Không áp dụng cho câu hỏi đơn thuần, đọc/giải thích code, hay sửa lỗi nhỏ hiển nhiên.
 
+**Việc nhỏ/vừa** (ước lượng xong trong ~1 task, đổi ≤ 2 file, không cần quyết định kiến trúc) thì làm gọn: kiểm tra code liên quan → giải thích ngắn gọn cách làm → sửa code → tự rà lại diff trước khi báo hoàn tất. Không cần Plan nhiều bước, không cần hỏi "từng task hay toàn bộ" (chỉ có 1 task), không cần subagent Opus review riêng.
+
+Việc **lớn** (nhiều phần độc lập, đổi nhiều file/module, hoặc có đánh đổi kiến trúc cần cân nhắc) thì theo đủ các bước sau:
+
 1. **Kiểm tra code hiện tại** liên quan đến yêu cầu trước khi đề xuất cách làm.
 2. **Lên kế hoạch** cho toàn bộ yêu cầu (dùng chế độ Plan nếu có).
 3. **Chia kế hoạch thành các task nhỏ**, mỗi task là một đơn vị việc làm và kiểm tra được độc lập.
 4. **Hỏi người dùng** trước khi bắt đầu: làm **từng task một** (chờ xác nhận giữa các task) hay làm **toàn bộ** luôn.
 5. Nếu người dùng chọn làm **từng task**: sau khi xong 1 task, **dừng lại và chờ người dùng bảo "làm tiếp"** mới sang task kế tiếp — không tự ý làm tiếp khi chưa được xác nhận.
 6. Khi triển khai mỗi task: **giải thích ngắn gọn cách làm** (hướng tiếp cận, đánh đổi nếu có) trước, sau đó nêu rõ **các thay đổi code** đã thực hiện.
-7. **Sau khi xong toàn bộ** các task (hoặc toàn bộ yêu cầu nếu người dùng chọn làm 1 lần): tạo 1 subagent dùng **model cao hơn** (Opus) để review lại toàn bộ thay đổi và báo cáo kết quả cho người dùng.
+7. **Sau khi xong toàn bộ** các task (hoặc toàn bộ yêu cầu nếu người dùng chọn làm 1 lần): tạo 1 subagent dùng **model cao hơn** (Opus) để review lại toàn bộ thay đổi và báo cáo kết quả cho người dùng. Nếu không chắc việc là nhỏ/vừa hay lớn, hỏi người dùng trước khi chọn quy trình.
 
 ## Cấu trúc
 

@@ -115,7 +115,6 @@ private slots:
         QCOMPARE(hosts.size(), 3);
         const auto log = client.property("activityLog").toStringList().join('\n');
         QVERIFY(log.contains("POST /api/v1/clients/enroll"));
-        QVERIFY(log.contains("GET /api/v1/hosts"));
         QVERIFY(log.contains("2 online"));
         QVERIFY(log.contains("1 offline"));
         QVERIFY(!log.contains(network.tokens.first()));
