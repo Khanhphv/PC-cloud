@@ -15,6 +15,7 @@ import (
 )
 
 func TestDeviceAccess(t *testing.T) {
+	t.Setenv("PC_CLOUD_AUTO_GRANT_HOSTS", "0")
 	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +143,75 @@ func TestDeviceAccess(t *testing.T) {
 	if w := request("/api/v1/hosts", listClientHosts); strings.Contains(w.Body.String(), `"agent_id":"a"`) {
 		t.Fatal(w.Body.String())
 	}
+	t.Setenv("PC_CLOUD_AUTO_GRANT_HOSTS", "1")
+	if _, err := db.Exec("INSERT INTO agents(agent_id,hostname,connect_addr,connect_mode) VALUES ('new-host','New host','10.0.0.2','public')"); err != nil {
+		t.Fatal(err)
+	}
+	if w := request("/api/v1/hosts", listClientHosts); w.Code != 200 || strings.Count(w.Body.String(), `"agent_id"`) != 3 {
+		t.Fatalf("automatic host list: %d %s", w.Code, w.Body.String())
+	}
+	if w := request("/api/v1/hosts/resolve?ip=10.0.0.2", listClientHosts); w.Code != 200 || !strings.Contains(w.Body.String(), `"agent_id":"new-host"`) {
+		t.Fatalf("resolve newly added host: %d %s", w.Code, w.Body.String())
+	}
+	if w := request("/pair", guard); w.Code != 204 {
+		t.Fatalf("automatic authorization: %d", w.Code)
+	}
+
+	const newID = "12345678-1234-4123-8123-123456789013"
+	newToken := strings.Repeat("cd", 32)
+	r = httptest.NewRequest("POST", "https://server/api/v1/clients/enroll", strings.NewReader(`{"client_id":"`+newID+`","name":"New PC"}`))
+	r.Header.Set("Authorization", "Bearer "+newToken)
+	recorder = httptest.NewRecorder()
+	requireTLS(enrollDevice)(recorder, r)
+	if recorder.Code != 204 {
+		t.Fatalf("enroll new client: %d", recorder.Code)
+	}
+	for _, check := range []struct {
+		name, key, host string
+		want            int
+	}{
+		{"new client and host", newToken, "new-host", 204},
+		{"unknown host", newToken, "missing", 403},
+		{"unregistered client", strings.Repeat("ef", 32), "new-host", 401},
+	} {
+		r = httptest.NewRequest("POST", "https://server/pair", nil)
+		r.Header.Set("Authorization", "Bearer "+check.key)
+		r.SetPathValue("id", check.host)
+		recorder = httptest.NewRecorder()
+		guard(recorder, r)
+		if recorder.Code != check.want {
+			t.Errorf("%s: got %d, want %d", check.name, recorder.Code, check.want)
+		}
+	}
+	if send, status, err := reserveAttempt(t.Context(), newID, "new-host", "auto"); !send || status != 200 || err != nil {
+		t.Fatalf("reserve without a manual grant: %v %d %v", send, status, err)
+	}
+	if _, err := db.Exec("UPDATE clients SET revoked_at=1 WHERE client_id=?", newID); err != nil {
+		t.Fatal(err)
+	}
+	if send, status, err := reserveAttempt(t.Context(), newID, "b", "revoked"); send || status != 403 || err != nil {
+		t.Fatalf("reserve with revoked client: %v %d %v", send, status, err)
+	}
+	r = httptest.NewRequest("GET", "https://server/admin/clients", nil)
+	r.SetBasicAuth("admin", apiToken)
+	recorder = httptest.NewRecorder()
+	clientDashboard(recorder, r)
+	if recorder.Code != 200 || !strings.Contains(recorder.Body.String(), "Cấp quyền tự động") || strings.Contains(recorder.Body.String(), `name="action"`) {
+		t.Fatalf("automatic mode dashboard: %d %s", recorder.Code, recorder.Body.String())
+	}
+	r = httptest.NewRequest("POST", "https://server/admin/clients", strings.NewReader(url.Values{"client": {id}, "host": {"b"}, "action": {"revoke"}}.Encode()))
+	r.SetBasicAuth("admin", apiToken)
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recorder = httptest.NewRecorder()
+	clientDashboard(recorder, r)
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("manual edits in automatic mode: %d", recorder.Code)
+	}
+	t.Setenv("PC_CLOUD_AUTO_GRANT_HOSTS", "0")
+	if w := request("/api/v1/hosts", listClientHosts); w.Code != 200 || strings.Count(w.Body.String(), `"agent_id"`) != 1 || !strings.Contains(w.Body.String(), `"agent_id":"b"`) {
+		t.Fatalf("back to manual grants: %d %s", w.Code, w.Body.String())
+	}
+	t.Setenv("PC_CLOUD_AUTO_GRANT_HOSTS", "1")
 	if _, err := db.Exec("UPDATE clients SET revoked_at=1"); err != nil {
 		t.Fatal(err)
 	}

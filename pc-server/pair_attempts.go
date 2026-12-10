@@ -44,7 +44,9 @@ func reserveAttempt(ctx context.Context, client, host, attempt string) (bool, in
 	if limited {
 		return false, 429, nil
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO pair_attempts(attempt_id,client_id,agent_id,created_at,updated_at,status) SELECT ?,client_id,agent_id,unixepoch(),unixepoch(),'relaying' FROM client_host_access JOIN clients USING(client_id) WHERE client_id=? AND agent_id=? AND clients.revoked_at IS NULL AND client_host_access.revoked_at IS NULL`, attempt, client, host)
+	result, err := tx.ExecContext(ctx, `INSERT INTO pair_attempts(attempt_id,client_id,agent_id,created_at,updated_at,status)
+ SELECT ?,c.client_id,a.agent_id,unixepoch(),unixepoch(),'relaying'`+grantedHostRows+` AND a.agent_id=?`,
+		attempt, client, autoGrantHosts(), host)
 	if err != nil {
 		return false, 503, err
 	}

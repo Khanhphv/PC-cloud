@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quyền client · PC Cloud</title>
+<style>
+:root { color-scheme: light; --ink: #172c3b; --muted: #526975; --line: #d7e2e6; --accent: #16564d; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f1f5f5; color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+header { background: #102e38; color: white; }
+.bar, main { width: min(1080px, 92%); margin: auto; }
+.bar, nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.bar { justify-content: space-between; padding: 16px 0; }
+.brand { font-size: 20px; font-weight: 750; }
+nav a { color: #dcf6ef; text-underline-offset: 4px; }
+nav [aria-current] { font-weight: 700; }
+main { padding: clamp(24px, 5vw, 54px) 0; }
+h1 { margin: 0 0 18px; font-size: clamp(29px, 4vw, 44px); line-height: 1.15; letter-spacing: -.035em; }
+h2 { margin: 0; font-size: 20px; }
+h3 { margin: 0; font-size: 16px; }
+.policy, .panel { border: 1px solid var(--line); border-radius: 14px; background: white; }
+.policy { padding: 18px 22px; }
+.policy.automatic { border-color: #b7dacd; background: #e9f7f0; }
+.policy p { margin: 6px 0 0; color: var(--muted); }
+.panel { margin-top: 24px; }
+.panel h2 { padding: 17px 22px; }
+.client { padding: 16px 22px; border-top: 1px solid var(--line); }
+.client-header, .host-row, .host-row form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.client-header, .host-row { justify-content: space-between; }
+.identity { min-width: 0; overflow-wrap: anywhere; }
+small { display: block; color: var(--muted); }
+.status { display: inline-block; padding: 3px 9px; border-radius: 7px; background: #edf1f4; color: #415867; font-size: 13px; font-weight: 650; }
+.good { background: #def5e9; color: #176044; }
+.bad { background: #fae9e8; color: #97352b; }
+.pending { background: #fff2d9; color: #755314; }
+details { margin-top: 10px; }
+summary { width: fit-content; cursor: pointer; color: var(--accent); font-weight: 650; }
+.hosts { list-style: none; padding: 0; margin: 10px 0 0; }
+.host-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.host-row:last-child { padding-bottom: 0; }
+button { font: inherit; font-size: 14px; font-weight: 650; padding: 6px 12px; background: #eff8f4; border: 1px solid #bcd9ce; color: var(--accent); border-radius: 7px; cursor: pointer; }
+button[value="revoke"] { background: white; color: #8d3129; border-color: #e3c4c0; }
+button:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.scroll { overflow-x: auto; }
+table { width: 100%; min-width: 650px; border-collapse: collapse; text-align: left; font-size: 14px; }
+th, td { padding: 12px 16px; border-top: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); background: #f4f8f8; font-weight: 650; }
+.empty { margin: 0; padding: 16px 22px; border-top: 1px solid var(--line); color: var(--muted); }
+@media (max-width: 560px) {
+  .bar { gap: 8px 16px; }
+  nav { font-size: 14px; gap: 8px 16px; }
+  .policy, .panel h2, .client, .empty { padding-inline: 16px; }
+}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <span class="brand">PC Cloud</span>
+  <nav aria-label="Quản trị">
+    <a href="/admin/devices">Thiết bị host</a>
+    <a href="/admin/clients" aria-current="page">Quyền client</a>
+    <a href="/admin/logs">Nhật ký</a>
+  </nav>
+</div></header>
+<main>
+  <h1>Quyền ghép nối của client</h1>
+  {{if .AutoGrant}}
+  <section class="policy automatic" aria-labelledby="policy">
+    <h2 id="policy">Cấp quyền tự động</h2>
+    <p>Client đã đăng ký và chưa bị thu hồi có thể ghép nối với mọi host, kể cả host đăng ký sau này.</p>
+  </section>
+  {{else}}
+  <section class="policy" aria-labelledby="policy">
+    <h2 id="policy">Cấp quyền thủ công</h2>
+    <p>Chọn client bên dưới để xem và chỉnh quyền ghép nối theo từng host.</p>
+  </section>
+  {{end}}
+
+  <section class="panel" aria-labelledby="clients">
+    <h2 id="clients">Client đã đăng ký</h2>
+    {{range .Clients}}
+    <article class="client" id="client-{{.ID}}">
+      <div class="client-header">
+        <div class="identity"><h3>{{or .Name .ID}}</h3>{{if .Name}}<small>{{.ID}}</small>{{end}}</div>
+        {{if .Revoked}}<span class="status bad">Đã thu hồi client</span>
+        {{else if $.AutoGrant}}<span class="status good">Được ghép nối với mọi host</span>{{end}}
+      </div>
+      {{if and (not .Revoked) (not $.AutoGrant)}}
+        {{$client := .}}
+        {{if $.Hosts}}
+        <details{{if eq .ID $.OpenClient}} open{{end}}>
+          <summary>{{len .Access}} / {{len $.Hosts}} host được cấp quyền</summary>
+          <ul class="hosts">
+            {{range $.Hosts}}
+            <li class="host-row">
+              <div class="identity">{{or .Name .ID}}{{if .Name}}<small>{{.ID}}</small>{{end}}</div>
+              <form method="post">
+                <input type="hidden" name="client" value="{{$client.ID}}">
+                <input type="hidden" name="host" value="{{.ID}}">
+                {{if index $client.Access .ID}}
+                <span class="status good">Đã cấp quyền</span>
+                <button name="action" value="revoke" aria-label="Thu hồi quyền của {{or $client.Name $client.ID}} với {{or .Name .ID}}">Thu hồi quyền</button>
+                {{else}}
+                <span class="status">Chưa cấp quyền</span>
+                <button name="action" value="grant" aria-label="Cấp quyền cho {{or $client.Name $client.ID}} với {{or .Name .ID}}">Cấp quyền</button>
+                {{end}}
+              </form>
+            </li>
+            {{end}}
+          </ul>
+        </details>
+        {{else}}<small>Chưa có host đăng ký.</small>{{end}}
+      {{end}}
+    </article>
+    {{else}}<p class="empty">Chưa có client đăng ký.</p>{{end}}
+  </section>
+
+  <section class="panel" aria-labelledby="attempts">
+    <h2 id="attempts">Lượt ghép nối gần đây</h2>
+    {{if .Attempts}}
+    <div class="scroll" role="region" aria-labelledby="attempts" tabindex="0">
+      <table>
+        <thead><tr><th scope="col">Thời điểm</th><th scope="col">Client</th><th scope="col">Host</th><th scope="col">Chuyển PIN</th><th scope="col">Kết quả Moonlight</th></tr></thead>
+        <tbody>
+          {{range .Attempts}}
+          <tr>
+            <td>{{or .Time "—"}}</td>
+            <td class="identity"><strong>{{or .Client.Name .Client.ID}}</strong>{{if .Client.Name}}<small>{{.Client.ID}}</small>{{end}}</td>
+            <td class="identity"><strong>{{or .Host.Name .Host.ID}}</strong>{{if .Host.Name}}<small>{{.Host.ID}}</small>{{end}}</td>
+            <td>{{if eq .Relay "accepted"}}<span class="status good">Đã xác nhận PIN</span>
+                {{else if eq .Relay "relaying"}}<span class="status pending">Đang chuyển PIN</span>
+                {{else}}<span class="status pending">Chưa xác nhận được PIN</span>{{end}}</td>
+            <td>{{if eq .Result "paired"}}<span class="status good">Ghép nối thành công</span>
+                {{else if eq .Result "failed"}}<span class="status bad">Ghép nối thất bại</span>
+                {{else}}<span class="status">Chưa có kết quả</span>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}<p class="empty">Chưa có lượt ghép nối.</p>{{end}}
+  </section>
+</main>
+</body>
+</html>

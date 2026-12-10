@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"os"
 	"strconv"
 	"time"
 
@@ -29,10 +30,21 @@ type clientHost struct {
 	Ready   bool   `json:"ready"`
 }
 
+func autoGrantHosts() bool {
+	return os.Getenv("PC_CLOUD_AUTO_GRANT_HOSTS") == "1"
+}
+
+const grantedHostRows = `
+ FROM clients c CROSS JOIN agents a
+ WHERE c.client_id=? AND c.revoked_at IS NULL
+ AND (? OR EXISTS (
+   SELECT 1 FROM client_host_access g
+   WHERE g.client_id=c.client_id AND g.agent_id=a.agent_id AND g.revoked_at IS NULL
+ ))`
+
 func grantedHosts(ctx context.Context, id string) ([]clientHost, error) {
-	rows, err := db.QueryContext(ctx, `SELECT a.agent_id, coalesce(a.hostname,''),coalesce(a.connect_addr,''),coalesce(a.connect_mode,''),coalesce(a.host_json,'')
- FROM agents a JOIN client_host_access g USING(agent_id) JOIN clients c USING(client_id)
- WHERE c.client_id=? AND g.revoked_at IS NULL AND c.revoked_at IS NULL ORDER BY a.agent_id`, id)
+	rows, err := db.QueryContext(ctx, `SELECT a.agent_id, coalesce(a.hostname,''),coalesce(a.connect_addr,''),coalesce(a.connect_mode,''),coalesce(a.host_json,'')`+
+		grantedHostRows+` ORDER BY a.agent_id`, id, autoGrantHosts())
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +159,8 @@ func authorizedHost(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		var allowed bool
-		err := db.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM client_host_access JOIN clients USING(client_id) WHERE client_id=? AND agent_id=? AND clients.revoked_at IS NULL AND client_host_access.revoked_at IS NULL)`, id, r.PathValue("id")).Scan(&allowed)
+		err := db.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1`+grantedHostRows+` AND a.agent_id=?)`,
+			id, autoGrantHosts(), r.PathValue("id")).Scan(&allowed)
 		if err != nil {
 			http.Error(w, "database unavailable", 503)
 			return
