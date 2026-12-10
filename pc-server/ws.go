@@ -130,11 +130,7 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if env.Type == "host.health" {
-			var h hostHealth
-			if json.Unmarshal(env.Data, &h) == nil {
-				h.received = time.Now()
-				c.health.Store(&h)
-			}
+			recordHealth(agentID, env.Data, c)
 			continue
 		}
 		if err := store(env, remote); err != nil {
@@ -227,6 +223,20 @@ func store(env proto.Envelope, remote string) error {
 
 func touch(agentID string, now int64) {
 	_, _ = db.Exec(`UPDATE agents SET last_seen=? WHERE agent_id=?`, now, agentID)
+}
+
+// recordHealth: host.health không qua store() (chỉ giữ trong bộ nhớ để phục vụ /connect, /pair),
+// nhưng vẫn là bằng chứng agent còn sống (gửi mỗi 8s) nên vẫn phải cập nhật last_seen — nếu không,
+// dashboard có thể hiện "Online" (do conn còn mở) trong khi "Lần cuối liên lạc" đứng im vì
+// metrics/hello/host-status đã ngừng từ lâu, gây hiểu lầm là host vẫn đang hoạt động bình thường.
+func recordHealth(agentID string, data json.RawMessage, c *agentConn) {
+	var h hostHealth
+	if json.Unmarshal(data, &h) != nil {
+		return
+	}
+	h.received = time.Now()
+	c.health.Store(&h)
+	touch(agentID, h.received.Unix())
 }
 
 func onlineConn(id string) *agentConn {
