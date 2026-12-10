@@ -182,32 +182,41 @@ func pairGrantedHost(w http.ResponseWriter, r *http.Request) {
 		PIN, Name, UUID, Address string
 		Port                     int
 	}
+	// %q (không %s) cho mọi giá trị do client gửi (agentID, body.Address) để tránh bị chèn dòng log
+	// giả qua ký tự xuống dòng — route này chỉ cần device token hợp lệ sau 1 vài bước kiểm tra dưới,
+	// các bước trước đó (parse body, tìm agent) chưa cần token.
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&body) != nil || !deviceIDPattern.MatchString(body.Attempt) || !validPairPIN(body.PIN) || body.UUID == "" || body.Address == "" || len(body.Name) > 255 {
-		log.Printf("[%s] pair relay: body không hợp lệ", agentID)
+		log.Printf("[%q] pair relay: body không hợp lệ", agentID)
 		http.Error(w, "invalid pair request", 400)
 		return
 	}
 	c := onlineConn(agentID)
 	if c == nil || !c.secure {
-		log.Printf("[%s] pair relay: agent không online hoặc kết nối chưa secure", agentID)
+		log.Printf("[%q] pair relay: agent không online hoặc kết nối chưa secure", agentID)
 		http.Error(w, "secure agent unavailable", 503)
 		return
 	}
 	h := c.health.Load()
 	if h == nil || !h.APIOK || h.UUID != body.UUID || h.Port != body.Port || time.Since(h.received) >= 25*time.Second {
-		log.Printf("[%s] pair relay: health không khớp hoặc quá cũ (có health=%v, khớp uuid=%v, khớp port=%v)",
-			agentID, h != nil, h != nil && h.UUID == body.UUID, h != nil && h.Port == body.Port)
+		var apiOK bool
+		var age time.Duration
+		if h != nil {
+			apiOK = h.APIOK
+			age = time.Since(h.received)
+		}
+		log.Printf("[%q] pair relay: health không khớp hoặc quá cũ (có health=%v, api_ok=%v, khớp uuid=%v, khớp port=%v, age=%s)",
+			agentID, h != nil, apiOK, h != nil && h.UUID == body.UUID, h != nil && h.Port == body.Port, age)
 		http.Error(w, "host identity or health changed", 409)
 		return
 	}
 	var current bool
 	if err := db.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM agents WHERE agent_id=? AND connect_addr=? AND connect_mode IN ('public','tailscale'))`, agentID, body.Address).Scan(&current); err != nil {
-		log.Printf("[%s] pair relay: lỗi đọc database: %v", agentID, err)
+		log.Printf("[%q] pair relay: lỗi đọc database: %v", agentID, err)
 		http.Error(w, "database unavailable", 503)
 		return
 	}
 	if !current {
-		log.Printf("[%s] pair relay: địa chỉ kết nối đã đổi, client gửi %s", agentID, body.Address)
+		log.Printf("[%q] pair relay: địa chỉ kết nối đã đổi, client gửi %q", agentID, body.Address)
 		http.Error(w, "address changed", 409)
 		return
 	}
@@ -222,7 +231,16 @@ func pairGrantedHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !send {
-		log.Printf("[%s] pair relay: client=%s không được relay (status=%d, attempt đã có kết quả hoặc đang bận)", agentID, client, status)
+		// 204/202: attempt này client đã gọi trước đó rồi (idempotent retry) — không phải thất bại,
+		// chỉ 409/429/403 mới là thực sự bị chặn.
+		switch status {
+		case 204:
+			log.Printf("[%s] pair relay: client=%s gọi lại attempt đã accepted trước đó (idempotent)", agentID, client)
+		case 202:
+			log.Printf("[%s] pair relay: client=%s gọi lại attempt đang relay (idempotent)", agentID, client)
+		default:
+			log.Printf("[%s] pair relay: client=%s bị chặn (status=%d)", agentID, client, status)
+		}
 		w.WriteHeader(status)
 		return
 	}

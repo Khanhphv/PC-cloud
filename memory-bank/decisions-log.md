@@ -2,6 +2,10 @@
 
 > Nhật ký các quyết định/thay đổi quan trọng theo thời gian, mới nhất lên đầu. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì chuyển vào `CLAUDE.md` § Quyết định thiết kế, chỉ ghi ở đây một dòng trỏ tới đó.
 
+## 2026-12-11
+
+- **Thêm log cho toàn bộ route client-facing của `pc-server` + ghi `PcCloudClient` log vào file thật ở `pc-client`.** Chi tiết đầy đủ: xem `activeContext.md` § Vừa làm. Tóm tắt: phát hiện 4 file `client_hosts.go`/`clients.go`/`client_headscale.go`/`pair_attempts.go` không log gì, đặc biệt `sendPair()` timeout 20s im lặng — đúng nguyên nhân "client timeout, không rõ lý do" người dùng báo. `authenticatedDevice()` chủ động không log vì là hot path gọi liên tục qua SSE.
+
 ## 2026-12-10
 
 - **Deploy `pc-server` lên EC2 bằng `git reset --hard origin/main` thay vì `git pull`** vì VPS đang ở trạng thái lệch: trước đó bị rsync code thẳng lên không qua git (file "M"/"??" chưa commit, HEAD kẹt ở commit cũ `12a13f7`). Đã đối chiếu từng file uncommitted đó với `origin/main` trước khi reset — xác nhận không có nội dung riêng nào sẽ mất. Từ nay nên luôn `git status` trên VPS trước khi `git pull`/deploy để phát hiện sớm nếu lại có ai sửa tay trực tiếp trên server.

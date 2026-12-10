@@ -60,6 +60,7 @@ private:
     bool m_TailscaleSetupRunning = false;
     void logActivity(const QString& message);
     QStringList m_ActivityLog;
+    QString m_LastHostSummary; // tránh log lặp dòng tóm tắt host giống nhau mỗi lần poll fallback
     QNetworkRequest deviceRequest(const QString& path);
     void publishHosts(const QByteArray& data);
     void subscribe();

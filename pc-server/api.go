@@ -195,13 +195,14 @@ func pairPublic(w http.ResponseWriter, r *http.Request) (any, error) {
 // doPair: gửi PIN cho agent qua WebSocket và chờ kết quả — dùng chung cho pairAgent (có token) và
 // pairPublic (không token).
 func doPair(ctx context.Context, agentID, pin, name string) (any, int, error) {
+	// agentID tới từ URL path, pairPublic không yêu cầu token -> dùng %q để không bị chèn dòng log giả
+	// qua ký tự xuống dòng, và cố tình không log 2 lỗi dưới đây (PIN sai/agent không online): route
+	// public này ai cũng gọi được, log mỗi lần sẽ dễ bị xả trôi ring buffer /admin/logs.
 	if !validPairPIN(pin) {
-		log.Printf("[%s] pair: PIN không hợp lệ", agentID)
 		return map[string]string{"error": `body cần dạng {"pin":"1234","name":"ten-thiet-bi"}`}, http.StatusBadRequest, nil
 	}
 	c := onlineConn(agentID)
 	if c == nil {
-		log.Printf("[%s] pair: agent không online", agentID)
 		return map[string]string{"error": "agent không online"}, http.StatusNotFound, nil
 	}
 	return sendPair(ctx, agentID, c, pin, name)

@@ -355,7 +355,11 @@ void PcCloudClient::refreshHosts()
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         m_RefreshInFlight = false;
-        logActivity("GET /api/v1/hosts · " + replyStatus(reply));
+        // Chỉ log khi lỗi — vòng fallback poll này chạy mỗi 10s khi SSE không hoạt động, log mỗi
+        // lần thành công sẽ phình to Moonlight-*.log vô ích (publishHosts() đã tự log khi đổi dữ liệu).
+        if (reply->error() != QNetworkReply::NoError) {
+            logActivity("GET /api/v1/hosts · " + replyStatus(reply));
+        }
         if (reply->error() == QNetworkReply::NoError) {
             if (!m_EventsHealthy) {
                 publishHosts(reply->readAll());
@@ -403,7 +407,13 @@ void PcCloudClient::publishHosts(const QByteArray& data)
                                      obj.value("address").toString(), parsePcCloudPort(obj.value("port")), obj.value("uuid").toString()});
         }
     }
-    logActivity(tr("%1 online · %2 offline · %3 sẵn sàng").arg(onlineCount).arg(catalog.size() - onlineCount).arg(hosts.size()));
+    const QString summary = tr("%1 online · %2 offline · %3 sẵn sàng").arg(onlineCount).arg(catalog.size() - onlineCount).arg(hosts.size());
+    // Khi fallback poll 10s (SSE không hoạt động) gọi liên tục với kết quả không đổi, tránh log lặp
+    // lại dòng giống nhau mỗi lần — chỉ log khi nội dung thực sự thay đổi.
+    if (summary != m_LastHostSummary) {
+        m_LastHostSummary = summary;
+        logActivity(summary);
+    }
     m_ReadyHosts = hosts;
     emit catalogReady(catalog);
     emit hostsReady(hosts);
@@ -437,7 +447,7 @@ void PcCloudClient::subscribe()
 void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name)
 {
     if (!m_Enrolled || QUrl(serverUrl()).scheme() != QStringLiteral("https")) {
-        logActivity(tr("Pair %1 thất bại: thiết bị chưa đăng ký qua HTTPS (enrolled=%2).").arg(agentId).arg(m_Enrolled));
+        logActivity(tr("Pair %1 thất bại: thiết bị chưa đăng ký qua HTTPS (enrolled=%2).").arg(agentId, m_Enrolled ? "true" : "false"));
         emit pairRelayed(agentId, false, tr("Thiết bị chưa đăng ký qua HTTPS."));
         return;
     }
