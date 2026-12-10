@@ -27,7 +27,7 @@ pc-agent.exe -once        # in toàn bộ số liệu + trạng thái Sunshine r
 | `-server` | `ws://127.0.0.1:8080/ws` | URL WebSocket của server (`wss://` nếu server đứng sau TLS/reverse proxy) |
 | `-token` | | Token agent |
 | `-sunshine` | `auto` | `auto` = tự cài + cấu hình, `check` = chỉ báo cáo, `off` = tắt |
-| `-sunshine-msi` | bản ghim `v2026.1202.222431` trên GitHub | URL file MSI Sunshine (cũng dùng để tự nâng cấp khi Sunshine đang có cũ hơn `2026.1202.204451`) |
+| `-sunshine-msi` | bản ghim `v2026.1210.14002` trên GitHub | URL file MSI Sunshine (cũng dùng để tự nâng cấp khi Sunshine đang có cũ hơn `2026.1202.204451`) |
 | `-sunshine-sha256` | SHA đã ghim (khi dùng URL mặc định) | Kiểm tra SHA256 của file MSI |
 | `-tailscale-msi` | bản ghim `v1.106.3` trên `pkgs.tailscale.com` | URL file MSI Tailscale |
 | `-tailscale-sha256` | SHA đã ghim (khi dùng URL mặc định) | Kiểm tra SHA256 của file MSI Tailscale |
@@ -35,6 +35,8 @@ pc-agent.exe -once        # in toàn bộ số liệu + trạng thái Sunshine r
 | `-metrics-interval` | `15s` | Chu kỳ gửi chỉ số |
 | `-nettest-interval` | `2h` | Chu kỳ test mạng |
 | `-speedtest` | `true` | `false` để không chạy speedtest |
+
+Để cài Sunshine offline, đặt `Sunshine-Windows-AMD64-installer.msi` cạnh `pc-agent.exe`. Khi dùng URL mặc định, agent ưu tiên file này và xác minh SHA-256 trước khi cài. Nếu thiếu file, agent tải từ URL đã ghim. Nếu file sai SHA-256, agent báo lỗi.
 
 ## Agent làm gì với Sunshine
 | Bước | Chi tiết |

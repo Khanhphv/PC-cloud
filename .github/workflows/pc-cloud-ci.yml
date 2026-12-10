@@ -53,14 +53,18 @@ jobs:
         working-directory: pc-agent
         env:
           GOARCH: amd64
-        run: go build -trimpath -ldflags "-s -w" -o "$env:RUNNER_TEMP/pc-agent.exe" .
+        run: |
+          $out = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/agent-bundle"
+          go build -trimpath -ldflags "-s -w" -o "$out/pc-agent.exe" .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item installers/Sunshine-Windows-AMD64-installer.msi $out.FullName
 
       - name: Upload PC Agent
         if: matrix.module == 'pc-agent'
         uses: actions/upload-artifact@v4
         with:
           name: pc-agent-windows-x64
-          path: ${{ runner.temp }}/pc-agent.exe
+          path: ${{ runner.temp }}/agent-bundle/
           if-no-files-found: error
 
   client-tests:
@@ -118,6 +122,7 @@ jobs:
         run: |
           test -s bundle/pc-client/Moonlight.exe
           test -s bundle/pc-agent/pc-agent.exe
+          test -s bundle/pc-agent/Sunshine-Windows-AMD64-installer.msi
           cd bundle
           zip -qr ../pc-cloud-windows-x64.zip pc-client pc-agent
 

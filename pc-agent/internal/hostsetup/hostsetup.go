@@ -38,9 +38,9 @@ const (
 	// kéo về bản lỗi. Đổi phiên bản thì cập nhật cả 3 hằng số dưới đây.
 	// Repo đã chuyển từ LizardByte/Sunshine sang SunshineStream/Sunshine (LizardByte/Sunshine
 	// giờ chỉ redirect 301) — dùng thẳng tên repo mới, không dựa vào redirect.
-	PinnedSunshineVersion = "2026.1202.222431"
+	PinnedSunshineVersion = "2026.1210.14002"
 	DefaultSunshineMSI    = "https://github.com/SunshineStream/Sunshine/releases/download/v" + PinnedSunshineVersion + "/Sunshine-Windows-AMD64-installer.msi"
-	DefaultSunshineSHA256 = "cf159032124f2f168a23add0b49f730efe53cc48d4414afe4ba31089aed88147"
+	DefaultSunshineSHA256 = "1181d3dd96c885dbeb29e93fde6a33686767c159ae8bcebdaf8073bb36a9caca"
 	// MinSunshineVersion: bản thấp hơn sẽ bị agent tự nâng cấp. v2026.906/v2026.914 có lỗi: mỗi lần pair
 	// lại Sunshine thêm 1 bản ghi trùng cert, rồi từ chối client ("Client certificate identity is not
 	// enabled", Moonlight báo 401) -> pair mãi không xong. Sửa ở #5737, có từ v2026.1202.204451.
@@ -179,9 +179,32 @@ func (m *Manager) Ensure(ctx context.Context) proto.HostStatus {
 
 // ---------- cài đặt ----------
 
-func (m *Manager) installSunshine(ctx context.Context) error {
+func (m *Manager) sunshineInstaller(ctx context.Context) (string, error) {
+	if m.cfg.SunshineMSI == DefaultSunshineMSI {
+		path := filepath.Join(m.cfg.Dir, "Sunshine-Windows-AMD64-installer.msi")
+		file, err := os.Open(path)
+		if err == nil {
+			defer file.Close()
+			hash := sha256.New()
+			if _, err := io.Copy(hash, file); err != nil {
+				return "", err
+			}
+			if !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), m.cfg.SunshineSHA256) {
+				return "", fmt.Errorf("SHA256 không khớp: %s", path)
+			}
+			log.Printf("sunshine: dùng MSI cục bộ %s", path)
+			return path, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
 	log.Printf("sunshine: tải %s", m.cfg.SunshineMSI)
-	msi, err := download(ctx, m.cfg.SunshineMSI, filepath.Join(m.cfg.Dir, "downloads", "sunshine.msi"), m.cfg.SunshineSHA256)
+	return download(ctx, m.cfg.SunshineMSI, filepath.Join(m.cfg.Dir, "downloads", "sunshine.msi"), m.cfg.SunshineSHA256)
+}
+
+func (m *Manager) installSunshine(ctx context.Context) error {
+	msi, err := m.sunshineInstaller(ctx)
 	if err != nil {
 		return err
 	}

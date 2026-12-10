@@ -12,6 +12,7 @@ set DIR=C:\pc-agent
 
 if not exist "%DIR%" mkdir "%DIR%"
 copy /Y "%~dp0pc-agent.exe" "%DIR%\pc-agent.exe" >nul
+if exist "%~dp0Sunshine-Windows-AMD64-installer.msi" copy /Y "%~dp0Sunshine-Windows-AMD64-installer.msi" "%DIR%\Sunshine-Windows-AMD64-installer.msi" >nul
 
 schtasks /Create /F /TN "pc-agent" /SC ONLOGON /RL HIGHEST ^
   /TR "\"%DIR%\pc-agent.exe\""
