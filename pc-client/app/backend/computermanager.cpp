@@ -213,8 +213,13 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     // không phụ thuộc startPolling()/stopPollingAsync() hay enableMdns.
     m_PcCloudClient = new PcCloudClient(this);
     connect(m_PcCloudClient, &PcCloudClient::activityLogChanged, this, &ComputerManager::cloudLogChanged);
-    connect(m_PcCloudClient, &PcCloudClient::tailscaleAuthorizationRequired,
-            this, &ComputerManager::cloudTailscaleAuthorizationRequired);
+    connect(m_PcCloudClient, &PcCloudClient::tailscaleSetupFinished, this,
+            [this](const QString& agentId, const QString& error) {
+        if (error.isEmpty()) {
+            m_PcCloudAddCooldown.clear();
+        }
+        emit cloudTailscaleSetupFinished(agentId, error);
+    });
     connect(m_PcCloudClient, &PcCloudClient::hostsReady,
             this, &ComputerManager::handlePcCloudHostsReady);
 

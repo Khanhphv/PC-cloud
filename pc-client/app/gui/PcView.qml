@@ -21,6 +21,7 @@ CenteredGridView {
     objectName: qsTr("Computers")
     property string selectedAgent: ""
     property bool pairingStarted: false
+    property bool joiningCloudNetwork: false
 
     function catalogEntry(agent) {
         if (!agent) return null
@@ -40,6 +41,7 @@ CenteredGridView {
     function clearSelection() {
         selectedAgent = ""
         pairingStarted = false
+        joiningCloudNetwork = false
         cloudWait.close()
         cloudDeadline.stop()
     }
@@ -50,7 +52,7 @@ CenteredGridView {
     }
 
     function trySelection() {
-        if (!selectedAgent || pairingStarted) return
+        if (!selectedAgent || pairingStarted || joiningCloudNetwork) return
         var row = computerModel.indexOfAgent(selectedAgent)
         if (row >= 0) {
             if (computerModel.isPaired(row)) {
@@ -68,9 +70,28 @@ CenteredGridView {
         var host = catalogEntry(agent)
         if (selectedAgent || (host && host.availability !== "ready")) return
         selectedAgent = agent
+        joiningCloudNetwork = host !== null && host.connect_mode === "tailscale" && ComputerManager.cloudTailscaleSetupAvailable
         cloudWait.open()
-        cloudDeadline.restart()
-        trySelection()
+        if (joiningCloudNetwork) {
+            ComputerManager.setupCloudTailscale(agent)
+        } else {
+            cloudDeadline.restart()
+            trySelection()
+        }
+    }
+
+    function cloudNetworkReady(agent, error) {
+        if (agent !== selectedAgent || !joiningCloudNetwork) return
+        joiningCloudNetwork = false
+        if (error) {
+            clearSelection()
+            cloudFailure.agent = agent
+            cloudFailure.text = error
+            cloudFailure.open()
+        } else {
+            cloudDeadline.restart()
+            trySelection()
+        }
     }
 
     function cloudComplete(agent, error) {
@@ -90,7 +111,7 @@ CenteredGridView {
     Timer {
         interval: 500
         repeat: true
-        running: pcGrid.selectedAgent !== "" && !pcGrid.pairingStarted
+        running: pcGrid.selectedAgent !== "" && !pcGrid.pairingStarted && !pcGrid.joiningCloudNetwork
         onTriggered: pcGrid.trySelection()
     }
     Timer {
@@ -106,7 +127,9 @@ CenteredGridView {
     NavigableMessageDialog {
         id: cloudWait
         showSpinner: true
-        text: pcGrid.pairingStarted ? qsTr("Đang ghép nối…") : qsTr("Đang chuẩn bị kết nối…")
+        text: pcGrid.joiningCloudNetwork
+              ? qsTr("Đang kết nối mạng PC Cloud… Nếu Windows yêu cầu cài Tailscale, hãy xác nhận.")
+              : pcGrid.pairingStarted ? qsTr("Đang ghép nối…") : qsTr("Đang chuẩn bị kết nối…")
         standardButtons: Dialog.Cancel
         onRejected: pcGrid.cancelSelection()
     }
@@ -206,17 +229,7 @@ CenteredGridView {
         target: ComputerManager
         function onCloudRelayFailed(agent, error) { pcGrid.cloudComplete(agent, error) }
         function onCloudHostSelected(agent) { pcGrid.selectAgent(agent) }
-        function onCloudTailscaleAuthorizationRequired(url) { Qt.openUrlExternally(url) }
-    }
-
-    NavigableMessageDialog {
-        id: tailscaleSetupDialog
-        text: qsTr("Kết nối vào Headscale của PC Cloud? Windows sẽ yêu cầu cài Tailscale nếu máy chưa có. Tailscale chỉ dùng một mạng tại một thời điểm. Sau khi đăng nhập, bạn có thể chuyển lại mạng cá nhân từ biểu tượng Tailscale ở khay hệ thống.")
-        standardButtons: Dialog.Yes | Dialog.Cancel
-        onAccepted: {
-            ComputerManager.setupCloudTailscale()
-            activityDialog.open()
-        }
+        function onCloudTailscaleSetupFinished(agent, error) { pcGrid.cloudNetworkReady(agent, error) }
     }
 
     NavigableDialog {
@@ -243,11 +256,6 @@ CenteredGridView {
         Button {
             text: qsTr("Nhật ký PC Cloud")
             onClicked: activityDialog.open()
-        }
-        Button {
-            visible: ComputerManager.cloudTailscaleSetupAvailable
-            text: qsTr("Thiết lập mạng PC Cloud")
-            onClicked: tailscaleSetupDialog.open()
         }
         BusyIndicator {
             visible: !ComputerManager.cloudCatalogLoaded
@@ -412,6 +420,11 @@ CenteredGridView {
         onClicked: {
             if (cloudUnavailable) {
                 if (pcContextMenu) pcContextMenu.open()
+                return
+            }
+            if (cloudHost && cloudHost.connect_mode === "tailscale" &&
+                    ComputerManager.cloudTailscaleSetupAvailable && (!model.online || model.serverSupported)) {
+                pcGrid.selectAgent(model.agentId)
                 return
             }
             if (model.online) {

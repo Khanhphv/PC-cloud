@@ -84,6 +84,23 @@ Trên máy host Windows sau khi agent tự join:
 ```
 Agent sẽ hiện trong `docker exec headscale headscale nodes list` trên VPS.
 
+## Tự đăng ký pc-client Windows khi chọn host
+
+1. Tạo user riêng cho client bằng `docker exec headscale headscale users create pccloud-client`.
+   Lấy ID bằng `docker exec headscale headscale users list` và điền vào `HEADSCALE_CLIENT_USER_ID`
+   trong `pc-server/.env`.
+2. Cấu hình chính sách Headscale để user này chỉ truy cập các host và cổng cần thiết.
+   Quyền ghép nối trong PC Cloud kiểm soát việc cấp key. Chính sách Headscale kiểm soát
+   truy cập mạng sau khi node đã join. Khi cần gỡ một thiết bị khỏi mạng, thu hồi node đó trong Headscale.
+3. Chạy `docker exec headscale headscale apikeys create` và lưu API key vào
+   `HEADSCALE_CLIENT_API_KEY` trong cùng file trên server. Đặt `TS_LOGIN_SERVER` là URL HTTPS của
+   Headscale và khởi động lại `pc-server` bằng `docker compose up -d --build` trong thư mục `pc-server`.
+   Xoay API key trước khi hết hạn. Key quản trị chỉ nằm trên server.
+4. Trên bản Windows đã build với `PC_CLOUD_HEADSCALE_URL` trỏ đến cùng Headscale, chọn host đã được cấp quyền.
+   Khi host dùng Tailscale, app lấy pre-auth key dùng một lần, hạn 5 phút, rồi đăng ký và tiếp tục
+   kết nối. Nếu đang dùng mạng Tailscale cá nhân, app chuyển sang mạng PC Cloud. Có thể chọn lại
+   mạng cá nhân từ biểu tượng Tailscale ở khay hệ thống.
+
 ## Khi cần đổi/mint key theo từng agent (chưa làm ở giai đoạn này)
 
 Hiện dùng 1 key tĩnh cho tất cả agent — đủ cho quy mô hiện tại (1 operator, vài máy). Khi mở rộng ra

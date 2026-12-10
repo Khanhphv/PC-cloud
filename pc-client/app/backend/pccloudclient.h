@@ -35,13 +35,13 @@ public:
     void resolveHost(QString ip, int port);
     void cancelResolve();
     bool tailscaleSetupAvailable() const;
-    void setupTailscale();
+    void setupTailscale(const QString& agentId);
 
     void pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name);
 
 signals:
     void activityLogChanged();
-    void tailscaleAuthorizationRequired(QUrl url);
+    void tailscaleSetupFinished(QString agentId, QString error);
     void resolveFailed(QString message);
     void hostResolved(PcCloudHost host);
     void catalogReady(QVariantList hosts);
@@ -52,7 +52,11 @@ signals:
     void pairRelayed(QString agentId, bool ok, QString error);
 
 private:
-    void loginToHeadscale(const QString& executable);
+    friend class TestPcCloudEndpoint;
+    void resumeOrJoinHeadscale(const QString& agentId, const QString& executable);
+    void requestHeadscaleKey(const QString& agentId, const QString& executable);
+    void runHeadscaleLogin(const QString& agentId, const QString& executable, const QByteArray& key);
+    void finishTailscaleSetup(const QString& agentId, const QString& error);
     bool m_TailscaleSetupRunning = false;
     void logActivity(const QString& message);
     QStringList m_ActivityLog;

@@ -46,10 +46,12 @@ class MockNetwork : public QNetworkAccessManager
 public:
     QList<QByteArray> bodies, tokens;
     QList<QUrl> urls;
+    QList<Operation> operations;
     QHash<QString, QPair<int, QByteArray>> responses;
 protected:
-    QNetworkReply* createRequest(Operation, const QNetworkRequest& request, QIODevice* body) override
+    QNetworkReply* createRequest(Operation operation, const QNetworkRequest& request, QIODevice* body) override
     {
+        operations.append(operation);
         bodies.append(body ? body->readAll() : QByteArray());
         tokens.append(request.rawHeader("Authorization"));
         urls.append(request.url());
@@ -63,26 +65,9 @@ class TestPcCloudEndpoint : public QObject
     Q_OBJECT
 
 private slots:
-    void headscaleLoginUsesConfiguredHttpsOrigin()
-    {
-        QCOMPARE(pcCloudTailscaleLoginArguments(QUrl("https://headscale.example:8443")),
-                 QStringList({"login", "--login-server=https://headscale.example:8443"}));
-        QVERIFY(pcCloudTailscaleLoginArguments(QUrl("http://headscale.example")).isEmpty());
-        QVERIFY(pcCloudTailscaleLoginArguments(QUrl("https://headscale.example/other")).isEmpty());
-        QVERIFY(pcCloudTailscaleLoginArguments(QUrl("https://headscale.example/?key=x")).isEmpty());
-    }
-
-    void headscaleLoginOpensOnlyItsRegistrationPage()
-    {
-        const QUrl server("https://headscale.example:8443");
-        const QUrl expected("https://headscale.example:8443/register/test-id");
-        const QString output = QStringLiteral("Visit https://other.example:8443/register/test-id\n "
-                                              "https://headscale.example/register/test-id\n ")
-            + expected.toString();
-        QCOMPARE(pcCloudTailscaleAuthUrl(output, server), expected);
-        QVERIFY(pcCloudTailscaleAuthUrl("https://headscale.example:8443/admin", server).isEmpty());
-        QVERIFY(pcCloudTailscaleAuthUrl("https://user@headscale.example:8443/register/id", server).isEmpty());
-    }
+    void headscaleLoginRequiresKeyForConfiguredOrigin();
+    void headscaleReusesOnlySignedInProfileForConfiguredOrigin();
+    void headscaleKeyRequest();
 
     void lostEnrollmentResponse()
     {
@@ -121,7 +106,7 @@ private slots:
         MockNetwork network;
         network.responses.insert("/api/v1/clients/enroll", {204, {}});
         network.responses.insert("/api/v1/hosts", {200,
-            R"([{"online":false,"ready":false},{"online":true,"ready":false},{"online":true,"ready":true}])"});
+            R"([{"online":false,"ready":false},{"online":true,"ready":false},{"online":true,"ready":true,"connect_mode":"tailscale"}])"});
         PcCloudClient client(nullptr, &network);
         QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
         client.refreshHosts();
@@ -137,6 +122,7 @@ private slots:
         QCOMPARE(hosts[0].toMap().value("availability").toString(), QString("offline"));
         QCOMPARE(hosts[1].toMap().value("availability").toString(), QString("pending"));
         QCOMPARE(hosts[2].toMap().value("availability").toString(), QString("ready"));
+        QCOMPARE(hosts[2].toMap().value("connect_mode").toString(), QString("tailscale"));
     }
 
     void catalogAndCancellation()
@@ -211,6 +197,70 @@ private slots:
         QCOMPARE(parsePcCloudPort(value), expected);
     }
 };
+
+void TestPcCloudEndpoint::headscaleLoginRequiresKeyForConfiguredOrigin()
+{
+    const QUrl server("https://headscale.example:8443");
+    const QStringList expected{"login", "--login-server=https://headscale.example:8443",
+                               "--auth-key=file:C:/path with spaces/key.txt", "--timeout=45s"};
+    QCOMPARE(pcCloudTailscaleLoginArguments(server, server, "C:/path with spaces/key.txt"), expected);
+    QVERIFY(pcCloudTailscaleLoginArguments(server, QUrl("http://headscale.example:8443"), "key").isEmpty());
+    QVERIFY(pcCloudTailscaleLoginArguments(server, QUrl("https://headscale.example"), "key").isEmpty());
+    QVERIFY(pcCloudTailscaleLoginArguments(server, QUrl("https://headscale.example:8443/other"), "key").isEmpty());
+    QVERIFY(pcCloudTailscaleLoginArguments(server, QUrl("https://headscale.example:8443/?key=x"), "key").isEmpty());
+    QVERIFY(pcCloudTailscaleLoginArguments(server, server, QString()).isEmpty());
+}
+
+void TestPcCloudEndpoint::headscaleReusesOnlySignedInProfileForConfiguredOrigin()
+{
+    const QUrl server("https://headscale.example:8443");
+    const QByteArray signedIn = R"({"ControlURL":"https://headscale.example:8443/","LoggedOut":false})";
+    const QByteArray signedOut = R"({"ControlURL":"https://headscale.example:8443","LoggedOut":true})";
+    const QByteArray personal = R"({"ControlURL":"https://controlplane.tailscale.com","LoggedOut":false})";
+    QVERIFY(pcCloudTailscaleProfileMatches(signedIn, server));
+    QVERIFY(!pcCloudTailscaleProfileMatches(signedOut, server));
+    QVERIFY(!pcCloudTailscaleProfileMatches(personal, server));
+    QVERIFY(!pcCloudTailscaleProfileMatches("invalid JSON", server));
+}
+
+void TestPcCloudEndpoint::headscaleKeyRequest()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QCoreApplication::setOrganizationName("PcCloudTests");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+
+    MockNetwork network;
+    PcCloudClient client(nullptr, &network);
+    QSignalSpy finished(&client, &PcCloudClient::tailscaleSetupFinished);
+    const QString url = "/api/v1/hosts/host%2Fid/headscale-key";
+    const QString mockPath = "/api/v1/hosts/host/id/headscale-key";
+    const auto invalidExecutable = dir.filePath("missing-tailscale");
+
+    network.responses.insert(mockPath, {401, {}});
+    client.requestHeadscaleKey("host/id", invalidExecutable);
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY(!finished.takeFirst().at(1).toString().isEmpty());
+    QCOMPARE(network.operations.first(), QNetworkAccessManager::PostOperation);
+    QCOMPARE(network.urls.first().path(QUrl::FullyEncoded), url);
+    QCOMPARE(network.urls.first().scheme(), QString("https"));
+    QCOMPARE(network.tokens.first().size(), 71);
+    QVERIFY(network.tokens.first().startsWith("Bearer "));
+
+    network.responses.insert(mockPath, {200, R"({"login_server":"https://other.example","auth_key":"wrong-origin-key"})"});
+    client.requestHeadscaleKey("host/id", invalidExecutable);
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY(finished.takeFirst().at(1).toString().contains("Headscale"));
+
+    network.responses.insert(mockPath, {200, R"({"login_server":"https://headscale.example.test:8443","auth_key":"test-single-use-key"})"});
+    client.requestHeadscaleKey("host/id", invalidExecutable);
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY(finished.takeFirst().at(1).toString().contains("Tailscale"));
+    const auto log = client.activityLog().join('\n');
+    QVERIFY(!log.contains("test-single-use-key"));
+    QVERIFY(!log.contains("wrong-origin-key"));
+}
 
 QTEST_GUILESS_MAIN(TestPcCloudEndpoint)
 #include "tst_pccloudendpoint.moc"

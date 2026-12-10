@@ -25,6 +25,7 @@ type clientHost struct {
 	ID      string `json:"agent_id"`
 	Name    string `json:"hostname"`
 	Address string `json:"address"`
+	Mode    string `json:"connect_mode"`
 	Port    int    `json:"port"`
 	Online  bool   `json:"online"`
 	Ready   bool   `json:"ready"`
@@ -52,8 +53,8 @@ func grantedHosts(ctx context.Context, id string) ([]clientHost, error) {
 	hosts := []clientHost{}
 	for rows.Next() {
 		var h clientHost
-		var mode, raw string
-		if err := rows.Scan(&h.ID, &h.Name, &h.Address, &mode, &raw); err != nil {
+		var raw string
+		if err := rows.Scan(&h.ID, &h.Name, &h.Address, &h.Mode, &raw); err != nil {
 			return nil, err
 		}
 		var st proto.HostStatus
@@ -66,7 +67,7 @@ func grantedHosts(ctx context.Context, id string) ([]clientHost, error) {
 			h.Online = true
 			if live := c.health.Load(); live != nil {
 				h.UUID = live.UUID
-				h.Ready = c.secure && live.APIOK && live.UUID != "" && live.Port == h.Port && time.Since(live.received) < 25*time.Second && h.Address != "" && mode != "" && mode != "none"
+				h.Ready = c.secure && live.APIOK && live.UUID != "" && live.Port == h.Port && time.Since(live.received) < 25*time.Second && h.Address != "" && h.Mode != "" && h.Mode != "none"
 			}
 		}
 		hosts = append(hosts, h)

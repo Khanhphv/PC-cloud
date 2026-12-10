@@ -90,33 +90,40 @@ void PcCloudClient::logActivity(const QString& message)
 bool PcCloudClient::tailscaleSetupAvailable() const
 {
 #if defined(Q_OS_WIN) && defined(PC_CLOUD_HEADSCALE_URL)
-    return !pcCloudTailscaleLoginArguments(QUrl(QStringLiteral(PC_CLOUD_HEADSCALE_URL))).isEmpty();
+    return pcCloudTailscaleOriginValid(QUrl(QStringLiteral(PC_CLOUD_HEADSCALE_URL))) &&
+           QUrl(serverUrl()).scheme() == QStringLiteral("https");
 #else
     return false;
 #endif
 }
 
-void PcCloudClient::setupTailscale()
+void PcCloudClient::setupTailscale(const QString& agentId)
 {
 #ifdef PC_CLOUD_HEADSCALE_URL
-    if (!tailscaleSetupAvailable() || m_TailscaleSetupRunning) return;
+    if (m_TailscaleSetupRunning) {
+        emit tailscaleSetupFinished(agentId, tr("Đang thiết lập mạng PC Cloud. Hãy thử lại sau."));
+        return;
+    }
+    if (!tailscaleSetupAvailable()) {
+        finishTailscaleSetup(agentId, tr("Bản PC Cloud này chưa hỗ trợ tự kết nối Headscale."));
+        return;
+    }
 
     const QString programFiles = qEnvironmentVariable("ProgramFiles");
     const QString windows = qEnvironmentVariable("SystemRoot");
     if (programFiles.isEmpty() || windows.isEmpty()) {
-        logActivity(tr("Không tìm được thư mục cài đặt Windows."));
+        finishTailscaleSetup(agentId, tr("Không tìm được thư mục cài đặt Windows."));
         return;
     }
     const QString executable = QDir(programFiles).filePath("Tailscale/tailscale.exe");
     m_TailscaleSetupRunning = true;
     if (QFileInfo(executable).isFile()) {
-        loginToHeadscale(executable);
+        resumeOrJoinHeadscale(agentId, executable);
         return;
     }
 
     if (QSysInfo::currentCpuArchitecture() != "x86_64") {
-        m_TailscaleSetupRunning = false;
-        logActivity(tr("Vui lòng cài Tailscale cho kiến trúc Windows này rồi thử lại."));
+        finishTailscaleSetup(agentId, tr("Vui lòng cài Tailscale cho kiến trúc Windows này rồi thử lại."));
         return;
     }
     logActivity(tr("Đang tải bộ cài Tailscale."));
@@ -127,97 +134,165 @@ void PcCloudClient::setupTailscale()
         constexpr qint64 limit = 150 * 1024 * 1024;
         if (bytes > limit || total > limit) reply->abort();
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, windows, executable]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, windows, executable, agentId]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError ||
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
-            m_TailscaleSetupRunning = false;
-            logActivity(tr("Không tải được bộ cài Tailscale."));
+            finishTailscaleSetup(agentId, tr("Không tải được bộ cài Tailscale."));
             return;
         }
         const QByteArray data = reply->readAll();
         const auto digest = QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
         if (digest != "e395695f0dda1d6cbf50331f497c64de67afa2033d5f23bcb80c17e5d84e8f2f") {
-            m_TailscaleSetupRunning = false;
-            logActivity(tr("SHA-256 của bộ cài Tailscale không khớp."));
+            finishTailscaleSetup(agentId, tr("SHA-256 của bộ cài Tailscale không khớp."));
             return;
         }
         auto installer = new QProcess(this);
         auto file = new QTemporaryFile(QDir::temp().filePath("pc-cloud-tailscale-XXXXXX.msi"), installer);
         if (!file->open() || file->write(data) != data.size() || !file->flush()) {
             installer->deleteLater();
-            m_TailscaleSetupRunning = false;
-            logActivity(tr("Không lưu được bộ cài Tailscale."));
+            finishTailscaleSetup(agentId, tr("Không lưu được bộ cài Tailscale."));
             return;
         }
         file->close();
-        connect(installer, &QProcess::errorOccurred, this, [this, installer](QProcess::ProcessError error) {
+        connect(installer, &QProcess::errorOccurred, this, [this, installer, agentId](QProcess::ProcessError error) {
             if (error != QProcess::FailedToStart) return;
             installer->deleteLater();
-            m_TailscaleSetupRunning = false;
-            logActivity(tr("Không khởi động được Windows Installer."));
+            finishTailscaleSetup(agentId, tr("Không khởi động được Windows Installer."));
         });
-        connect(installer, &QProcess::finished, this, [this, installer, executable](int code, QProcess::ExitStatus status) {
+        connect(installer, &QProcess::finished, this, [this, installer, executable, agentId](int code, QProcess::ExitStatus status) {
             installer->deleteLater();
             if (status == QProcess::NormalExit && code == 0 && QFileInfo(executable).isFile()) {
-                loginToHeadscale(executable);
+                resumeOrJoinHeadscale(agentId, executable);
                 return;
             }
-            m_TailscaleSetupRunning = false;
-            logActivity(code == 3010 ? tr("Hãy khởi động lại Windows rồi thiết lập Tailscale.")
+            finishTailscaleSetup(agentId, code == 3010 ? tr("Hãy khởi động lại Windows rồi thiết lập Tailscale.")
                                      : tr("Cài Tailscale chưa hoàn tất (mã %1).").arg(code));
         });
         logActivity(tr("Đang cài Tailscale. Hãy xác nhận trong Windows Installer."));
         installer->start(QDir(windows).filePath("System32/msiexec.exe"),
                          {"/i", QDir::toNativeSeparators(file->fileName()), "/norestart"});
     });
+#else
+    finishTailscaleSetup(agentId, tr("Bản PC Cloud này chưa hỗ trợ tự kết nối Headscale."));
 #endif
 }
 
-void PcCloudClient::loginToHeadscale(const QString& executable)
+void PcCloudClient::resumeOrJoinHeadscale(const QString& agentId, const QString& executable)
 {
 #ifdef PC_CLOUD_HEADSCALE_URL
     const QUrl server(QStringLiteral(PC_CLOUD_HEADSCALE_URL));
-    auto login = new QProcess(this);
-    login->setProcessChannelMode(QProcess::MergedChannels);
-    connect(login, &QProcess::readyRead, this,
-            [this, login, server, pending = QByteArray(), opened = false]() mutable {
-        pending += login->readAll();
-        while (pending.contains('\n')) {
-            const auto end = pending.indexOf('\n');
-            const auto url = pcCloudTailscaleAuthUrl(QString::fromUtf8(pending.left(end)), server);
-            pending.remove(0, end + 1);
-            if (!opened && url.isValid()) {
-                opened = true;
-                emit tailscaleAuthorizationRequired(url);
-            }
-        }
-        if (pending.size() > 8192) pending.clear();
-    });
-    connect(login, &QProcess::errorOccurred, this, [this, login](QProcess::ProcessError error) {
+    auto prefs = new QProcess(this);
+    prefs->setStandardErrorFile(QProcess::nullDevice());
+    connect(prefs, &QProcess::errorOccurred, this, [this, prefs, agentId](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart) return;
-        login->deleteLater();
-        m_TailscaleSetupRunning = false;
-        logActivity(tr("Không khởi động được Tailscale."));
+        prefs->deleteLater();
+        finishTailscaleSetup(agentId, tr("Không khởi động được Tailscale."));
     });
-    connect(login, &QProcess::finished, this, [this, login](int code, QProcess::ExitStatus status) {
-        login->deleteLater();
-        m_TailscaleSetupRunning = false;
-        if (status == QProcess::NormalExit && code == 0) {
-            logActivity(tr("Đã đăng nhập mạng PC Cloud. Hãy thử kết nối lại host."));
-            refreshHosts();
+    connect(prefs, &QProcess::finished, this, [this, prefs, agentId, executable, server](int code, QProcess::ExitStatus status) {
+        prefs->deleteLater();
+        if (status == QProcess::NormalExit && code == 0 &&
+            pcCloudTailscaleProfileMatches(prefs->readAllStandardOutput(), server)) {
+            runHeadscaleLogin(agentId, executable, {});
         } else {
-            logActivity(tr("Đăng nhập mạng PC Cloud chưa hoàn tất (mã %1).").arg(code));
+            requestHeadscaleKey(agentId, executable);
         }
     });
-    QTimer::singleShot(300000, login, [login]() {
-        if (login->state() != QProcess::NotRunning) login->kill();
-    });
-    logActivity(tr("Đang chờ đăng ký thiết bị trên Headscale."));
-    login->start(executable, pcCloudTailscaleLoginArguments(server));
+    QTimer::singleShot(5000, prefs, [prefs]() { prefs->kill(); });
+    prefs->start(executable, {"debug", "prefs"});
 #else
+    Q_UNUSED(agentId);
     Q_UNUSED(executable);
 #endif
+}
+
+void PcCloudClient::requestHeadscaleKey(const QString& agentId, const QString& executable)
+{
+#ifdef PC_CLOUD_HEADSCALE_URL
+    const QString path = "/api/v1/hosts/" + QString::fromLatin1(QUrl::toPercentEncoding(agentId)) + "/headscale-key";
+    logActivity(tr("Đang yêu cầu khóa kết nối Headscale."));
+    auto reply = m_Nam->post(deviceRequest(path), QByteArray());
+    connect(reply, &QNetworkReply::finished, this, [this, reply, agentId, executable]() {
+        reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() != QNetworkReply::NoError || status != 200) {
+            const auto error = status == 401 || status == 403
+                ? tr("Thiết bị chưa được cấp quyền kết nối host này.")
+                : status == 426 ? tr("Cần cập nhật PC Cloud trước khi kết nối.")
+                                : tr("Không lấy được khóa kết nối Headscale. Hãy thử lại.");
+            finishTailscaleSetup(agentId, error);
+            return;
+        }
+        const auto payload = QJsonDocument::fromJson(reply->readAll()).object();
+        const QUrl server(QStringLiteral(PC_CLOUD_HEADSCALE_URL));
+        const QUrl loginServer(payload.value("login_server").toString(), QUrl::StrictMode);
+        const auto key = payload.value("auth_key").toString().toUtf8();
+        if (!pcCloudTailscaleSameOrigin(server, loginServer) || key.isEmpty() || key.size() > 1024) {
+            finishTailscaleSetup(agentId, tr("PC Cloud trả về khóa kết nối Headscale không hợp lệ."));
+            return;
+        }
+        runHeadscaleLogin(agentId, executable, key);
+    });
+#else
+    Q_UNUSED(agentId);
+    Q_UNUSED(executable);
+#endif
+}
+
+void PcCloudClient::runHeadscaleLogin(const QString& agentId, const QString& executable, const QByteArray& key)
+{
+#ifdef PC_CLOUD_HEADSCALE_URL
+    auto process = new QProcess(this);
+    const bool resuming = key.isEmpty();
+    QStringList command{"up", "--timeout=15s"};
+    if (!resuming) {
+        auto file = new QTemporaryFile(QDir::temp().filePath("pc-cloud-headscale-XXXXXX"), process);
+        if (!file->open() || file->write(key) != key.size() || !file->flush()) {
+            process->deleteLater();
+            finishTailscaleSetup(agentId, tr("Không lưu được khóa kết nối Headscale tạm thời."));
+            return;
+        }
+        file->close();
+        const QUrl server(QStringLiteral(PC_CLOUD_HEADSCALE_URL));
+        command = pcCloudTailscaleLoginArguments(server, server, QDir::toNativeSeparators(file->fileName()));
+    }
+
+    process->setStandardOutputFile(QProcess::nullDevice());
+    process->setStandardErrorFile(QProcess::nullDevice());
+    connect(process, &QProcess::errorOccurred, this, [this, process, agentId](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return;
+        process->deleteLater();
+        finishTailscaleSetup(agentId, tr("Không khởi động được Tailscale."));
+    });
+    connect(process, &QProcess::finished, this, [this, process, agentId, executable, resuming](int code, QProcess::ExitStatus status) {
+        process->deleteLater();
+        if (status == QProcess::NormalExit && code == 0) {
+            finishTailscaleSetup(agentId, {});
+        } else if (resuming) {
+            requestHeadscaleKey(agentId, executable);
+        } else {
+            finishTailscaleSetup(agentId, tr("Tailscale chưa kết nối được Headscale (mã %1).").arg(code));
+        }
+    });
+    QTimer::singleShot(resuming ? 20000 : 50000, process, [process]() { process->kill(); });
+    logActivity(tr("Đang kết nối mạng PC Cloud."));
+    process->start(executable, command);
+#else
+    Q_UNUSED(agentId);
+    Q_UNUSED(executable);
+    Q_UNUSED(key);
+#endif
+}
+
+void PcCloudClient::finishTailscaleSetup(const QString& agentId, const QString& error)
+{
+    m_TailscaleSetupRunning = false;
+    logActivity(error.isEmpty() ? tr("Đã kết nối mạng PC Cloud.") : error);
+    emit tailscaleSetupFinished(agentId, error);
+    if (error.isEmpty()) {
+        emit hostsReady(m_ReadyHosts);
+        refreshHosts();
+    }
 }
 
 static QString replyStatus(QNetworkReply* reply)

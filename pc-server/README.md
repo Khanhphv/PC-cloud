@@ -83,6 +83,11 @@ Thư mục `headscale/` có sẵn docker-compose + hướng dẫn để tự hos
 relay gần VN/SG, chạy trên 1 VPS riêng. Xem `headscale/README.md`. Sau khi có domain Headscale, điền
 `TS_AUTHKEY`/`TS_LOGIN_SERVER` ở `.env` của `pc-server` (file này) như trên.
 
+Để PC Cloud Windows tự vào mạng khi chọn host chạy qua Tailscale, cấu hình thêm
+`HEADSCALE_CLIENT_API_KEY` và `HEADSCALE_CLIENT_USER_ID` theo [hướng dẫn Headscale](headscale/README.md).
+Server chỉ cấp key cho thiết bị đã xác thực và có quyền với host đó. Nếu cần cài
+Tailscale lần đầu, Windows vẫn có thể yêu cầu xác nhận cài đặt.
+
 ## Lưu ý khi chạy server trên VPS (Singapore)
 - Nếu đặt server sau reverse proxy/load balancer, server lấy IP thật của agent từ header `X-Forwarded-For` do proxy gắn vào.
 - Phép thử "khách có vào thẳng được Sunshine không" chạy từ chính VPS tới IP public của PC host — vì server ở mạng khác (không cùng mạng nhà với PC host) nên không bị ảnh hưởng bởi NAT loopback như khi chạy server ở nhà.

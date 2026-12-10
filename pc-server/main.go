@@ -17,6 +17,8 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -47,6 +49,23 @@ func main() {
 			log.Fatal("cần PC_CLOUD_UPDATE_KEY (khóa Ed25519 công khai base64)")
 		}
 		releasePublicKey = ed25519.PublicKey(key)
+	}
+	headscaleEnrollment := headscaleClientEnrollment{
+		server: strings.TrimSuffix(tsLogin, "/"),
+		apiKey: os.Getenv("HEADSCALE_CLIENT_API_KEY"),
+		httpClient: &http.Client{
+			Timeout: 4 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+	}
+	if user := os.Getenv("HEADSCALE_CLIENT_USER_ID"); user != "" || headscaleEnrollment.apiKey != "" {
+		id, err := strconv.ParseUint(user, 10, 64)
+		if err != nil || id == 0 || headscaleEnrollment.apiKey == "" || !validHeadscaleOrigin(headscaleEnrollment.server) {
+			log.Fatal("cần HEADSCALE_CLIENT_API_KEY, HEADSCALE_CLIENT_USER_ID và -ts-login-server HTTPS hợp lệ")
+		}
+		headscaleEnrollment.userID = id
 	}
 	if agentToken == "" {
 		log.Fatal("cần -token")
@@ -79,6 +98,7 @@ func main() {
 	mux.HandleFunc("GET /api/v1/hosts", requireTLS(versionGate(listClientHosts, false)))
 	mux.HandleFunc("GET /api/v1/hosts/resolve", requireTLS(versionGate(listClientHosts, false)))
 	mux.HandleFunc("GET /api/v1/hosts/events", requireTLS(versionGate(hostEvents, false)))
+	mux.HandleFunc("POST /api/v1/hosts/{id}/headscale-key", headscaleEnrollment.handler())
 	mux.HandleFunc("POST /api/v1/hosts/{id}/pair", authorizedHost(versionGate(pairGrantedHost, true)))
 	mux.HandleFunc("GET /admin/clients", requireTLS(http.NewCrossOriginProtection().Handler(http.HandlerFunc(clientDashboard)).ServeHTTP))
 	mux.HandleFunc("POST /admin/clients", requireTLS(http.NewCrossOriginProtection().Handler(http.HandlerFunc(clientDashboard)).ServeHTTP))
