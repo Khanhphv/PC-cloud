@@ -7,12 +7,7 @@ Agent chạy trên máy host (Windows + GPU NVIDIA). Agent tự kết nối ra s
 
 ## Cài lên PC Windows
 1. Chép thư mục `dist/` sang PC.
-2. Sửa 2 dòng trong `install-agent.bat`:
-   ```bat
-   set SERVER=ws://<dia-chi-server>/ws
-   set TOKEN=<AGENT_TOKEN trong .env của pc-server>
-   ```
-3. Chuột phải `install-agent.bat` → **Run as administrator**.
+2. Chuột phải `install-agent.bat` → **Run as administrator**.
    Agent được cài vào `C:\pc-agent`, tự chạy khi đăng nhập Windows với quyền cao nhất. Log ghi ở `C:\pc-agent\agent.log`.
 
 Chạy tay để test:
@@ -24,7 +19,7 @@ pc-agent.exe -once        # in toàn bộ số liệu + trạng thái Sunshine r
 ## Flag
 | Flag | Mặc định | |
 |---|---|---|
-| `-server` | `ws://127.0.0.1:8080/ws` | URL WebSocket của server (`wss://` nếu server đứng sau TLS/reverse proxy) |
+| `-server` | `wss://server.pc-cloud.vsharp.net:8443/ws` | URL WebSocket của server (`wss://` nếu server đứng sau TLS/reverse proxy) |
 | `-token` | | Token agent |
 | `-sunshine` | `auto` | `auto` = tự cài + cấu hình, `check` = chỉ báo cáo, `off` = tắt |
 | `-sunshine-msi` | bản ghim `v2026.1210.14002` trên GitHub | URL file MSI Sunshine (cũng dùng để tự nâng cấp khi Sunshine đang có cũ hơn `2026.1202.204451`) |

@@ -57,6 +57,7 @@ jobs:
           $out = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/agent-bundle"
           go build -trimpath -ldflags "-s -w" -o "$out/pc-agent.exe" .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item scripts/install-agent.bat $out.FullName
           Copy-Item installers/Sunshine-Windows-AMD64-installer.msi $out.FullName
 
       - name: Upload PC Agent

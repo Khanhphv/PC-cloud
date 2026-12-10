@@ -14,8 +14,7 @@ if (!(Test-Path -LiteralPath $AgentExe -PathType Leaf)) {
     throw 'Place pc-agent-windows-x64.exe alongside this script.'
 }
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
-if ($Server -or !(Test-Path -LiteralPath $config)) {
-    if (!$Server) { $Server = Read-Host 'Server URL (wss://.../ws)' }
+if ($Server) {
     $uri = [Uri]$Server
     if ($uri.Scheme -ne 'wss' -or !$uri.Host -or $uri.UserInfo) { throw 'A WSS server URL is required.' }
     $secret = Read-Host 'AGENT_TOKEN' -AsSecureString

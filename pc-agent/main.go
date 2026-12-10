@@ -30,8 +30,8 @@ var agentVersion = "0.3.0"
 // -ldflags "-X main.defaultServer=... -X main.defaultToken=..." để đóng gói
 // sẵn vào file .exe, khỏi cần truyền flag -server/-token khi chạy.
 var (
-	defaultServer = "ws://127.0.0.1:8080/ws"
-	defaultToken  = ""
+	defaultServer = "wss://server.pc-cloud.vsharp.net:8443/ws"
+	defaultToken  = "67a6cb2114ff85cf591798a160dee23f48d5914baa466536253304a5ba6a6058"
 )
 
 func main() {

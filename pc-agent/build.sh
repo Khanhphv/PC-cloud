@@ -10,9 +10,8 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p dist
 LDFLAGS="-s -w"
-if [ -n "$PC_SERVER" ] || [ -n "$PC_TOKEN" ]; then
-  LDFLAGS="$LDFLAGS -X main.defaultServer=$PC_SERVER -X main.defaultToken=$PC_TOKEN"
-fi
+if [ -n "$PC_SERVER" ]; then LDFLAGS="$LDFLAGS -X main.defaultServer=$PC_SERVER"; fi
+if [ -n "$PC_TOKEN" ]; then LDFLAGS="$LDFLAGS -X main.defaultToken=$PC_TOKEN"; fi
 build() {
   if command -v go >/dev/null 2>&1; then
     CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -ldflags "$LDFLAGS" -o "dist/$3" .
