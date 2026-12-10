@@ -78,6 +78,9 @@ void Session::clStageStarting(int stage)
     // We know this is called on the same thread as LiStartConnection()
     // which happens to be the main thread, so it's cool to interact
     // with the GUI in these callbacks.
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                "Starting stage: %s",
+                LiGetStageName(stage));
     emit s_ActiveSession->stageStarting(QString::fromLocal8Bit(LiGetStageName(stage)));
 }
 
@@ -89,6 +92,9 @@ void Session::clStageFailed(int stage, int errorCode)
 
     char failingPorts[128];
     LiStringifyPortFlags(portFlags, ", ", failingPorts, sizeof(failingPorts));
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                 "Stage failed: %s (error code: %d, suspect ports: %s)",
+                 LiGetStageName(stage), errorCode, failingPorts);
     emit s_ActiveSession->stageFailed(QString::fromLocal8Bit(LiGetStageName(stage)), errorCode, QString(failingPorts));
 }
 
