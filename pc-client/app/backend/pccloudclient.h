@@ -2,7 +2,7 @@
 
 #include <QObject>
 #include <QNetworkAccessManager>
-#include <QString>
+#include <QStringList>
 #include <QVector>
 
 struct PcCloudHost
@@ -20,10 +20,12 @@ struct PcCloudHost
 class PcCloudClient : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QStringList activityLog READ activityLog NOTIFY activityLogChanged)
 
 public:
     explicit PcCloudClient(QObject* parent = nullptr, QNetworkAccessManager* network = nullptr);
 
+    QStringList activityLog() const { return m_ActivityLog; }
     static QString serverUrl();
     static QString streamBlockReason(const QString& agentId);
 
@@ -36,6 +38,7 @@ public:
     void pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name);
 
 signals:
+    void activityLogChanged();
     void resolveFailed(QString message);
     void hostResolved(PcCloudHost host);
     void catalogReady(QVariantList hosts);
@@ -46,6 +49,8 @@ signals:
     void pairRelayed(QString agentId, bool ok, QString error);
 
 private:
+    void logActivity(const QString& message);
+    QStringList m_ActivityLog;
     QNetworkRequest deviceRequest(const QString& path);
     void publishHosts(const QByteArray& data);
     void subscribe();

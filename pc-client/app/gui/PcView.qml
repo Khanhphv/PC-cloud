@@ -208,8 +208,31 @@ CenteredGridView {
         function onCloudHostSelected(agent) { pcGrid.selectAgent(agent) }
     }
 
+    NavigableDialog {
+        id: activityDialog
+        width: Math.min(pcGrid.width * 0.92, 680)
+        height: Math.min(pcGrid.height * 0.8, 480)
+        title: qsTr("Nhật ký PC Cloud")
+        standardButtons: Dialog.Close
+        contentItem: ListView {
+            clip: true
+            model: ComputerManager.cloudLog
+            ScrollBar.vertical: ScrollBar {}
+            delegate: Label {
+                width: ListView.view.width - 16
+                padding: 4
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: modelData
+            }
+        }
+    }
+
     header: Column {
-        visible: !ComputerManager.cloudCatalogLoaded || ComputerManager.cloudCatalog.length > 0
+        Button {
+            text: qsTr("Nhật ký PC Cloud")
+            onClicked: activityDialog.open()
+        }
         BusyIndicator {
             visible: !ComputerManager.cloudCatalogLoaded
             running: visible

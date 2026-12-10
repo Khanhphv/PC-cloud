@@ -212,6 +212,7 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     // Nguồn host pc-cloud (MVP giai đoạn 1): poll độc lập, luôn chạy trong vòng đời app,
     // không phụ thuộc startPolling()/stopPollingAsync() hay enableMdns.
     m_PcCloudClient = new PcCloudClient(this);
+    connect(m_PcCloudClient, &PcCloudClient::activityLogChanged, this, &ComputerManager::cloudLogChanged);
     connect(m_PcCloudClient, &PcCloudClient::hostsReady,
             this, &ComputerManager::handlePcCloudHostsReady);
 
@@ -246,6 +247,11 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
             emit cloudRelayFailed(agentId, error);
         }
     });
+}
+
+QStringList ComputerManager::cloudLog() const
+{
+    return m_PcCloudClient->activityLog();
 }
 
 ComputerManager::~ComputerManager()

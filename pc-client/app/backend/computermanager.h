@@ -215,6 +215,7 @@ class ComputerManager : public QObject
 {
     Q_OBJECT
 
+    Q_PROPERTY(QStringList cloudLog READ cloudLog NOTIFY cloudLogChanged)
     Q_PROPERTY(QVariantList cloudCatalog READ cloudCatalog NOTIFY cloudCatalogChanged)
     Q_PROPERTY(bool cloudCatalogLoaded READ cloudCatalogLoaded NOTIFY cloudCatalogChanged)
     friend class DeferredHostDeletionTask;
@@ -237,6 +238,7 @@ public:
 
     void addNewHost(NvAddress address, bool mdns, QString name = QString(), NvAddress mdnsIpv6Address = NvAddress(), bool silent = false, const QString& agentId = {}, const QString& expectedUuid = {});
 
+    QStringList cloudLog() const;
     QVariantList cloudCatalog() const { return m_CloudCatalog; }
     bool cloudCatalogLoaded() const { return m_CatalogLoaded; }
     Q_INVOKABLE void cancelCloudPair(const QString& agent);
@@ -270,6 +272,7 @@ signals:
     void cloudRelayFailed(QString agent, QString error);
     void cloudHostSelected(QString agent);
     void cloudCatalogChanged();
+    void cloudLogChanged();
     void cloudResolveEnded(QString error);
 
     void quitAppCompleted(QVariant error);

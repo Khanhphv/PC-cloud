@@ -1,4 +1,5 @@
 #include "pccloudclient.h"
+#include <QTime>
 #include "pccloudidentity.h"
 #include <QSysInfo>
 #include <QTimer>
@@ -73,6 +74,20 @@ PcCloudClient::PcCloudClient(QObject* parent, QNetworkAccessManager* network)
     m_Nam = network ? network : new QNetworkAccessManager(this);
 }
 
+void PcCloudClient::logActivity(const QString& message)
+{
+    if (m_ActivityLog.size() >= 100) m_ActivityLog.removeLast();
+    m_ActivityLog.prepend(QTime::currentTime().toString("HH:mm:ss") + "  " + message);
+    emit activityLogChanged();
+}
+
+static QString replyStatus(QNetworkReply* reply)
+{
+    const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+    return status.isValid() ? QStringLiteral("HTTP %1").arg(status.toInt())
+                            : QObject::tr("Lỗi mạng (%1)").arg(int(reply->error()));
+}
+
 void PcCloudClient::refreshHosts()
 {
     // Tránh poll chồng nhau nếu pc-server trả lời chậm hơn chu kỳ timer.
@@ -86,6 +101,7 @@ void PcCloudClient::refreshHosts()
         const auto identity = pcCloudIdentity(settings);
         if (QUrl(serverUrl()).scheme() != QStringLiteral("https") ||
             identity.value("token").toString().size() != 64) {
+            logActivity(tr("Không thể đăng ký. Kiểm tra cấu hình HTTPS và danh tính thiết bị."));
             m_RefreshInFlight = false;
             return;
         }
@@ -93,8 +109,10 @@ void PcCloudClient::refreshHosts()
         request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
         request.setRawHeader("Authorization", "Bearer " + identity.value("token").toString().toLatin1());
         QJsonObject body{{"client_id", identity.value("client_id")}, {"name", QSysInfo::machineHostName()}};
+        logActivity(tr("POST /api/v1/clients/enroll · Đang đăng ký"));
         auto reply = m_Nam->post(request, QJsonDocument(body).toJson());
         connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+            logActivity("POST /api/v1/clients/enroll · " + replyStatus(reply));
             m_Enrolled = reply->error() == QNetworkReply::NoError &&
                          reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 204;
             m_RefreshInFlight = false;
@@ -115,6 +133,7 @@ void PcCloudClient::refreshHosts()
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         m_RefreshInFlight = false;
+        logActivity("GET /api/v1/hosts · " + replyStatus(reply));
         if (reply->error() == QNetworkReply::NoError) {
             if (!m_EventsHealthy) {
                 publishHosts(reply->readAll());
@@ -139,10 +158,12 @@ void PcCloudClient::publishHosts(const QByteArray& data)
 {
     const auto doc = QJsonDocument::fromJson(data);
     if (!doc.isArray()) {
+        logActivity(tr("Danh sách host không hợp lệ."));
         return;
     }
     QVector<PcCloudHost> hosts;
     QVariantList catalog;
+    int onlineCount = 0;
     for (const auto& entry : doc.array()) {
         const auto obj = entry.toObject();
         auto entryMap = obj.toVariantMap();
@@ -150,6 +171,7 @@ void PcCloudClient::publishHosts(const QByteArray& data)
         const bool online = obj.value("online").toBool(ready);
         QString availability = QStringLiteral("offline");
         if (online) {
+            ++onlineCount;
             availability = ready ? QStringLiteral("ready") : QStringLiteral("pending");
         }
         entryMap.insert(QStringLiteral("availability"), availability);
@@ -159,6 +181,7 @@ void PcCloudClient::publishHosts(const QByteArray& data)
                                      obj.value("address").toString(), parsePcCloudPort(obj.value("port")), obj.value("uuid").toString()});
         }
     }
+    logActivity(tr("%1 online · %2 offline · %3 sẵn sàng").arg(onlineCount).arg(catalog.size() - onlineCount).arg(hosts.size()));
     m_ReadyHosts = hosts;
     emit catalogReady(catalog);
     emit hostsReady(hosts);
@@ -175,12 +198,14 @@ void PcCloudClient::subscribe()
         while (reply->canReadLine()) {
             const auto line = reply->readLine();
             if (line.startsWith("data: ")) {
+                if (!m_EventsHealthy) logActivity(tr("Đang nhận cập nhật trực tiếp."));
                 m_EventsHealthy = true;
                 publishHosts(line.mid(6));
             }
         }
     });
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        logActivity(tr("Luồng cập nhật đã đóng · %1").arg(replyStatus(reply)));
         m_EventReply = nullptr;
         m_EventsHealthy = false;
         reply->deleteLater();
