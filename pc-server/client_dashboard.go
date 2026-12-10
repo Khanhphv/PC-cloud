@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-var clientsView = template.Must(template.New("clients").Parse(`<!doctype html><html lang="vi"><meta charset="utf-8"><title>Quyền client · PC Cloud</title><main><a href="/admin/devices">Thiết bị host</a><h1>Quyền ghép nối</h1>
+var clientsView = template.Must(template.New("clients").Parse(`<!doctype html><html lang="vi"><meta charset="utf-8"><title>Quyền client · PC Cloud</title><main><a href="/admin/logs">Log</a> <a href="/admin/devices">Thiết bị host</a><h1>Quyền ghép nối</h1>
 {{range .Clients}}<section><h2>{{.Name}}</h2><p>{{.ID}}</p>{{if .Revoked}}Thiết bị đã thu hồi{{else}}{{$client:=.}}<ul>{{range $.Hosts}}<li><form method="post"><input type="hidden" name="client" value="{{$client.ID}}"><input type="hidden" name="host" value="{{.ID}}">{{.Name}} ({{.ID}}) {{if index $client.Access .ID}}<button name="action" value="revoke">Thu hồi quyền</button>{{else}}<button name="action" value="grant">Cấp quyền</button>{{end}}</form></li>{{else}}<li>Chưa có host</li>{{end}}</ul>{{end}}</section>{{else}}<p>Chưa có client đăng ký.</p>{{end}}<h2>Lượt ghép nối gần nhất</h2><table><thead><tr><th>Client</th><th>Host</th><th>Chuyển PIN</th><th>Moonlight</th></tr></thead><tbody>{{range .Attempts}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table></main></html>`))
 
 func clientDashboard(w http.ResponseWriter, r *http.Request) {

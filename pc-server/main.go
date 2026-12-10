@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"flag"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -30,6 +31,7 @@ var (
 )
 
 func main() {
+	log.SetOutput(io.MultiWriter(os.Stderr, &serverLogs))
 	addr := flag.String("addr", ":8080", "địa chỉ lắng nghe")
 	dbPath := flag.String("db", "pcdata.db", "file SQLite")
 	flag.StringVar(&agentToken, "token", "", "token agent dùng để kết nối (bắt buộc)")
@@ -102,6 +104,7 @@ func main() {
 	mux.HandleFunc("PUT /api/admin/updates/{component}/policy", updateAdmin(setUpdatePolicy))
 	mux.HandleFunc("POST /api/admin/agents/{id}/update", updateAdmin(queueAgentUpdate))
 	mux.HandleFunc("GET /api/admin/agents/updates", updateAdmin(listAgentUpdates))
+	mux.HandleFunc("GET /admin/logs", requireTLS(logDashboard))
 	mux.HandleFunc("GET /admin/devices", deviceDashboard)
 	mux.HandleFunc("GET /admin/updates", updatePage)
 	mux.HandleFunc("GET /admin/updates.js", updatePageScript)
