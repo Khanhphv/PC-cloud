@@ -218,6 +218,7 @@ class ComputerManager : public QObject
     Q_PROPERTY(QStringList cloudLog READ cloudLog NOTIFY cloudLogChanged)
     Q_PROPERTY(QVariantList cloudCatalog READ cloudCatalog NOTIFY cloudCatalogChanged)
     Q_PROPERTY(bool cloudCatalogLoaded READ cloudCatalogLoaded NOTIFY cloudCatalogChanged)
+    Q_PROPERTY(bool cloudTailscaleSetupAvailable READ cloudTailscaleSetupAvailable CONSTANT)
     friend class DeferredHostDeletionTask;
     friend class PendingAddTask;
     friend class PendingPairingTask;
@@ -241,6 +242,8 @@ public:
     QStringList cloudLog() const;
     QVariantList cloudCatalog() const { return m_CloudCatalog; }
     bool cloudCatalogLoaded() const { return m_CatalogLoaded; }
+    bool cloudTailscaleSetupAvailable() const { return m_PcCloudClient->tailscaleSetupAvailable(); }
+    Q_INVOKABLE void setupCloudTailscale() { m_PcCloudClient->setupTailscale(); }
     Q_INVOKABLE void cancelCloudPair(const QString& agent);
     bool startCloudPair(NvComputer* computer, QString pin);
     QString generatePinString();
@@ -273,6 +276,7 @@ signals:
     void cloudHostSelected(QString agent);
     void cloudCatalogChanged();
     void cloudLogChanged();
+    void cloudTailscaleAuthorizationRequired(QUrl url);
     void cloudResolveEnded(QString error);
 
     void quitAppCompleted(QVariant error);

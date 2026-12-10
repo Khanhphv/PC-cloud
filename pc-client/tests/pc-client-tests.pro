@@ -5,8 +5,10 @@ CONFIG -= app_bundle debug_and_release
 TARGET = tst_pccloudendpoint
 INCLUDEPATH += ../app/backend
 HEADERS += ../app/backend/pccloudendpoint.h
+HEADERS += ../app/backend/pccloudtailscale.h
 SOURCES += tst_pccloudendpoint.cpp
 
 HEADERS += ../app/backend/pccloudclient.h ../app/backend/pccloudidentity.h
 SOURCES += ../app/backend/pccloudclient.cpp
 DEFINES += PC_CLOUD_SERVER_URL=\\\"https://example.test\\\"
+DEFINES += PC_CLOUD_HEADSCALE_URL=\\\"https://headscale.example.test:8443\\\"

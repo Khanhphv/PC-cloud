@@ -1,4 +1,5 @@
 #include "pccloudendpoint.h"
+#include "pccloudtailscale.h"
 
 #include <QtTest>
 #include <QTemporaryDir>
@@ -62,6 +63,27 @@ class TestPcCloudEndpoint : public QObject
     Q_OBJECT
 
 private slots:
+    void headscaleLoginUsesConfiguredHttpsOrigin()
+    {
+        QCOMPARE(pcCloudTailscaleLoginArguments(QUrl("https://headscale.example:8443")),
+                 QStringList({"login", "--login-server=https://headscale.example:8443"}));
+        QVERIFY(pcCloudTailscaleLoginArguments(QUrl("http://headscale.example")).isEmpty());
+        QVERIFY(pcCloudTailscaleLoginArguments(QUrl("https://headscale.example/other")).isEmpty());
+        QVERIFY(pcCloudTailscaleLoginArguments(QUrl("https://headscale.example/?key=x")).isEmpty());
+    }
+
+    void headscaleLoginOpensOnlyItsRegistrationPage()
+    {
+        const QUrl server("https://headscale.example:8443");
+        const QUrl expected("https://headscale.example:8443/register/test-id");
+        const QString output = QStringLiteral("Visit https://other.example:8443/register/test-id\n "
+                                              "https://headscale.example/register/test-id\n ")
+            + expected.toString();
+        QCOMPARE(pcCloudTailscaleAuthUrl(output, server), expected);
+        QVERIFY(pcCloudTailscaleAuthUrl("https://headscale.example:8443/admin", server).isEmpty());
+        QVERIFY(pcCloudTailscaleAuthUrl("https://user@headscale.example:8443/register/id", server).isEmpty());
+    }
+
     void lostEnrollmentResponse()
     {
         QTemporaryDir dir;

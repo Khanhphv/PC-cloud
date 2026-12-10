@@ -206,6 +206,17 @@ CenteredGridView {
         target: ComputerManager
         function onCloudRelayFailed(agent, error) { pcGrid.cloudComplete(agent, error) }
         function onCloudHostSelected(agent) { pcGrid.selectAgent(agent) }
+        function onCloudTailscaleAuthorizationRequired(url) { Qt.openUrlExternally(url) }
+    }
+
+    NavigableMessageDialog {
+        id: tailscaleSetupDialog
+        text: qsTr("Kết nối vào Headscale của PC Cloud? Windows sẽ yêu cầu cài Tailscale nếu máy chưa có. Tailscale chỉ dùng một mạng tại một thời điểm. Sau khi đăng nhập, bạn có thể chuyển lại mạng cá nhân từ biểu tượng Tailscale ở khay hệ thống.")
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        onAccepted: {
+            ComputerManager.setupCloudTailscale()
+            activityDialog.open()
+        }
     }
 
     NavigableDialog {
@@ -232,6 +243,11 @@ CenteredGridView {
         Button {
             text: qsTr("Nhật ký PC Cloud")
             onClicked: activityDialog.open()
+        }
+        Button {
+            visible: ComputerManager.cloudTailscaleSetupAvailable
+            text: qsTr("Thiết lập mạng PC Cloud")
+            onClicked: tailscaleSetupDialog.open()
         }
         BusyIndicator {
             visible: !ComputerManager.cloudCatalogLoaded

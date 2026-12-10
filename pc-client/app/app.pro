@@ -224,6 +224,7 @@ HEADERS += \
     backend/computermanager.h \
     backend/pccloudclient.h \
     backend/pccloudendpoint.h \
+    backend/pccloudtailscale.h \
     backend/boxartmanager.h \
     backend/richpresencemanager.h \
     cli/commandlineparser.h \
@@ -588,6 +589,11 @@ isEmpty(PC_CLOUD_VERSION): PC_CLOUD_VERSION = $$cat(pccloud-version.txt)
 PC_CLOUD_UPDATE_KEY = $$(PC_CLOUD_UPDATE_KEY)
 PC_CLOUD_SERVER_URL = $$(PC_CLOUD_SERVER_URL)
 isEmpty(PC_CLOUD_SERVER_URL): PC_CLOUD_SERVER_URL = https://server.pc-cloud.vsharp.net:8443
+PC_CLOUD_HEADSCALE_URL = $$(PC_CLOUD_HEADSCALE_URL)
+isEmpty(PC_CLOUD_HEADSCALE_URL):equals(PC_CLOUD_SERVER_URL, https://server.pc-cloud.vsharp.net:8443) {
+    PC_CLOUD_HEADSCALE_URL = https://headscale.pc-cloud.vsharp.net:8443
+}
+win32:!isEmpty(PC_CLOUD_HEADSCALE_URL): DEFINES += PC_CLOUD_HEADSCALE_URL=\\\"$$PC_CLOUD_HEADSCALE_URL\\\"
 DEFINES += PC_CLOUD_VERSION=\\\"$$PC_CLOUD_VERSION\\\" \
     PC_CLOUD_UPDATE_KEY=\\\"$$PC_CLOUD_UPDATE_KEY\\\" \
     PC_CLOUD_SERVER_URL=\\\"$$PC_CLOUD_SERVER_URL\\\"
