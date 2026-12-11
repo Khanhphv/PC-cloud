@@ -21,6 +21,10 @@ func hideWindow(*exec.Cmd)                                    {}
 func protect(b []byte) ([]byte, error)                        { return nil, errors.New("unsupported") }
 func unprotect(b []byte) ([]byte, error)                      { return nil, errors.New("unsupported") }
 
-func fwRead(context.Context, string) (fwState, error)     { return fwState{}, errors.New("unsupported") }
+func fwRead(context.Context, string, []int, []int) (fwState, error) {
+	return fwState{}, errors.New("unsupported")
+}
 func fwApply(context.Context, string, []int, []int) error { return errors.New("unsupported") }
 func fwDisable(context.Context, []string) error           { return errors.New("unsupported") }
+
+func runningProcessNames(context.Context) ([]string, error) { return nil, errors.New("unsupported") }

@@ -141,15 +141,16 @@ type NetworkTest struct {
 // ---------- host (Sunshine / Tailscale) ----------
 
 type HostStatus struct {
-	Supported bool            `json:"supported"` // false nếu không phải Windows
-	Elevated  bool            `json:"elevated"`  // agent có quyền admin không (cần để cài)
-	Hostname  string          `json:"hostname"`
-	LanIPs    []string        `json:"lan_ips"`
-	Stage     string          `json:"stage"` // ready / need_admin / error / unsupported / disabled
-	Error     string          `json:"error,omitempty"`
-	Sunshine  SunshineStatus  `json:"sunshine"`
-	Tailscale TailscaleStatus `json:"tailscale"`
-	Firewall  FirewallStatus  `json:"firewall"`
+	Supported        bool            `json:"supported"` // false nếu không phải Windows
+	Elevated         bool            `json:"elevated"`  // agent có quyền admin không (cần để cài)
+	Hostname         string          `json:"hostname"`
+	LanIPs           []string        `json:"lan_ips"`
+	Stage            string          `json:"stage"` // ready / need_admin / error / unsupported / disabled
+	Error            string          `json:"error,omitempty"`
+	Sunshine         SunshineStatus  `json:"sunshine"`
+	Tailscale        TailscaleStatus `json:"tailscale"`
+	Firewall         FirewallStatus  `json:"firewall"`
+	SecuritySoftware []string        `json:"security_software,omitempty"` // tên phần mềm antivirus/bảo mật bên thứ 3 phổ biến phát hiện đang chạy (chỉ cảnh báo, agent không chặn/sửa được)
 }
 
 type SunshineStatus struct {
@@ -173,15 +174,16 @@ type TailscaleStatus struct {
 
 // FirewallStatus: Windows Firewall có cho Moonlight đi vào các port stream của Sunshine không.
 type FirewallStatus struct {
-	Checked  bool     `json:"checked"`            // đọc được trạng thái firewall
-	Profiles []string `json:"profiles,omitempty"` // các profile đang bật firewall (Domain/Private/Public)
-	RulesOK  bool     `json:"rules_ok"`           // rule allow của agent (group "pc-agent") đúng port + đúng sunshine.exe
-	AppAllow bool     `json:"app_allow"`          // có rule allow sunshine.exe mọi port (thường do bộ cài Sunshine tạo)
-	TCP      []int    `json:"tcp,omitempty"`      // port TCP cần mở (tính từ port gốc của Sunshine)
-	UDP      []int    `json:"udp,omitempty"`      // port UDP cần mở
-	Blocking []string `json:"blocking,omitempty"` // rule Block inbound đang bật nhắm vào sunshine.exe
-	Open     bool     `json:"open"`               // firewall không cản Moonlight: tắt hẳn, hoặc (RulesOK/AppAllow) và không còn rule chặn
-	Error    string   `json:"error,omitempty"`
+	Checked   bool     `json:"checked"`              // đọc được trạng thái firewall
+	Profiles  []string `json:"profiles,omitempty"`   // các profile đang bật firewall (Domain/Private/Public)
+	RulesOK   bool     `json:"rules_ok"`             // rule allow của agent (group "pc-agent") đúng port + đúng sunshine.exe
+	AppAllow  bool     `json:"app_allow"`            // có rule allow sunshine.exe mọi port (thường do bộ cài Sunshine tạo)
+	TCP       []int    `json:"tcp,omitempty"`        // port TCP cần mở (tính từ port gốc của Sunshine)
+	UDP       []int    `json:"udp,omitempty"`        // port UDP cần mở
+	Blocking  []string `json:"blocking,omitempty"`   // rule Block inbound đang bật nhắm trực tiếp vào sunshine.exe
+	PortBlock []string `json:"port_block,omitempty"` // rule Block inbound đang bật theo port, không gắn sunshine.exe (vd. GPO/rule hệ thống) — agent chỉ phát hiện, không tự tắt
+	Open      bool     `json:"open"`                 // firewall không cản Moonlight: tắt hẳn, hoặc (RulesOK/AppAllow) và không còn rule chặn (Blocking/PortBlock đều rỗng)
+	Error     string   `json:"error,omitempty"`
 }
 
 type PairRequest struct {

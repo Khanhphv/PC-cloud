@@ -4,6 +4,8 @@ Nền tảng cho thuê máy tính chơi game từ xa ("tiệm net online"). Giai
 
 Trả lời và viết comment bằng **tiếng Việt**, giữ nguyên thuật ngữ kỹ thuật tiếng Anh.
 
+Debug ca Moonlight/Sunshine không kết nối được (timeout, refused...): tra `docs/moonlight-connectivity-checklist.md` trước — liệt kê các lớp có thể chặn (client, Tailscale/Headscale, Windows Firewall, antivirus, Sunshine, router) và agent đã tự kiểm tra được gì/chưa. Tìm ra nguyên nhân mới thì cập nhật luôn file đó (bảng đúng lớp + mục "Lịch sử cập nhật"), không chỉ sửa code.
+
 ## Memory bank (bắt buộc)
 
 Thư mục `memory-bank/` lưu trạng thái làm việc mà `CLAUDE.md` không theo kịp (vì phần này ổn định, ít đổi):
@@ -184,7 +186,8 @@ Khi có log thực tế thì ưu tiên sửa các điểm sau:
 - **Deploy stack `pc-server/` trên cùng EC2: chưa làm** — xem `memory-bank/activeContext.md` § Tiếp theo.
 - Agent có tự mở firewall port UDP của Tailscale (41641) hay MSI tự làm — chưa kiểm chứng, hiện `firewall.go` chỉ quản port Sunshine.
 - Docker image (`golang:1.26-alpine`, `alpine:3.22`) của `pc-server` (không phải `derper.Dockerfile`, đã build+chạy thật) chưa build thử.
-- Script PowerShell firewall (`firewall_windows.go`): `Get-NetFirewallApplicationFilter` quét toàn bộ rule có chậm không, JSON từ PowerShell 5.1 có parse được không, `New-NetFirewallRule -Group` có chạy đúng không.
+- Script PowerShell firewall (`firewall_windows.go`): `Get-NetFirewallApplicationFilter`/`Get-NetFirewallRule -Direction Inbound -Action Block` (thêm 2026-12-11, quét rule Block theo port không gắn `sunshine.exe`) quét toàn bộ rule có chậm không, JSON từ PowerShell 5.1 có parse được không, `New-NetFirewallRule -Group` có chạy đúng không.
+- Bảng `avSignatures` (`antivirus.go`, thêm 2026-12-11): tên tiến trình của ~15 hãng antivirus phổ biến lấy từ hiểu biết chung, chưa đối chiếu với bản cài thật của từng hãng trên Windows — có thể sai tên tiến trình hoặc thiếu hãng mới.
 
 File log để debug: `C:\pc-agent\agent.log`, `sunshine-install.log`, `tailscale-install.log`.
 

@@ -41,10 +41,12 @@ type fwRule struct {
 
 // fwState: ảnh chụp những gì liên quan tới Sunshine trong Windows Firewall.
 type fwState struct {
-	Profiles string       `json:"profiles"`  // các profile đang bật, ngăn cách bằng dấu phẩy
-	Rules    flex[fwRule] `json:"rules"`     // rule trong group pc-agent
-	AppAllow flex[fwRule] `json:"app_allow"` // rule Allow inbound đang bật cho sunshine.exe, không giới hạn port
-	Blocking flex[fwRule] `json:"blocking"`  // rule Block inbound đang bật cho sunshine.exe
+	ServiceRunning bool         `json:"service_running"` // dịch vụ Windows Firewall (MpsSvc) có đang chạy không — false thì mọi trường dưới đây KHÔNG tin được (rỗng do không đọc được, không phải do không chặn gì)
+	Profiles       string       `json:"profiles"`        // các profile đang bật, ngăn cách bằng dấu phẩy
+	Rules          flex[fwRule] `json:"rules"`           // rule trong group pc-agent
+	AppAllow       flex[fwRule] `json:"app_allow"`       // rule Allow inbound đang bật cho sunshine.exe, không giới hạn port
+	Blocking       flex[fwRule] `json:"blocking"`        // rule Block inbound đang bật cho sunshine.exe
+	PortBlock      flex[fwRule] `json:"port_block"`      // rule Block inbound đang bật theo port trùng cổng Sunshine, KHÔNG gắn sunshine.exe (vd. GPO/rule hệ thống)
 }
 
 // flex đọc được cả mảng JSON lẫn dạng {"value":[...],"Count":n} mà Windows PowerShell 5.1
@@ -81,9 +83,16 @@ func firewall(ctx context.Context, basePort int, fix bool) proto.FirewallStatus 
 	exe, _ := sunshinePaths()
 	fs := proto.FirewallStatus{TCP: tcp, UDP: udp}
 
-	st, err := fwRead(ctx, exe)
+	st, err := fwRead(ctx, exe, tcp, udp)
 	if err != nil {
 		fs.Error = "đọc firewall: " + err.Error()
+		return fs
+	}
+	if ok, msg := firewallReadOK(st); !ok {
+		// Dịch vụ MpsSvc tắt: các lệnh Get-NetFirewall* trả rỗng thay vì lỗi, trước đây
+		// bị hiểu nhầm thành "không có rule nào chặn" -> Open=true sai. Coi như không đọc
+		// được (giống nhánh lỗi ở trên), không tự tạo/tắt rule gì (cũng sẽ thất bại).
+		fs.Error = msg
 		return fs
 	}
 	if fix {
@@ -107,14 +116,27 @@ func firewall(ctx context.Context, basePort int, fix bool) proto.FirewallStatus 
 			changed = true
 		}
 		if changed {
-			if st2, err := fwRead(ctx, exe); err == nil {
+			if st2, err := fwRead(ctx, exe, tcp, udp); err == nil {
 				st = st2
 			} else if fs.Error == "" {
 				fs.Error = "đọc lại firewall: " + err.Error()
 			}
 		}
 	}
+	// Rule Block theo port không gắn sunshine.exe (vd. GPO/rule hệ thống): chỉ phát hiện + log,
+	// không tự tắt — khác rule gắn trực tiếp sunshine.exe (thường chỉ do người dùng bấm "Cancel"
+	// ở hộp thoại lúc Sunshine chạy lần đầu, tắt an toàn hơn).
+	for _, r := range st.PortBlock {
+		log.Printf("firewall: rule Block theo port trùng cổng Sunshine, không gắn sunshine.exe (cần admin tự kiểm tra, agent không tự tắt): %q (%s, port %s, program %s)",
+			r.Name, r.Proto, r.Ports, r.Program)
+	}
 
+	summarizeFirewall(&fs, st, exe, tcp, udp)
+	return fs
+}
+
+// summarizeFirewall điền fs từ st (đã đọc) — tách riêng khỏi I/O (PowerShell) để test được thuần Go.
+func summarizeFirewall(fs *proto.FirewallStatus, st fwState, exe string, tcp, udp []int) {
 	fs.Checked = true
 	for _, p := range strings.Split(st.Profiles, ",") {
 		if p = strings.TrimSpace(p); p != "" {
@@ -126,8 +148,23 @@ func firewall(ctx context.Context, basePort int, fix bool) proto.FirewallStatus 
 	for _, r := range st.Blocking {
 		fs.Blocking = append(fs.Blocking, r.Name+" ("+r.Proto+")")
 	}
-	fs.Open = len(fs.Profiles) == 0 || ((fs.RulesOK || fs.AppAllow) && len(fs.Blocking) == 0)
-	return fs
+	for _, r := range st.PortBlock {
+		prog := r.Program
+		if prog == "" || prog == "*" {
+			prog = "không gắn chương trình"
+		}
+		fs.PortBlock = append(fs.PortBlock, r.Name+" ("+r.Proto+", "+prog+")")
+	}
+	fs.Open = len(fs.Profiles) == 0 || ((fs.RulesOK || fs.AppAllow) && len(fs.Blocking) == 0 && len(fs.PortBlock) == 0)
+}
+
+// firewallReadOK: dịch vụ Windows Firewall (MpsSvc) không chạy thì không tin được bất cứ
+// trường nào khác trong st — tách riêng để test được không cần PowerShell.
+func firewallReadOK(st fwState) (ok bool, errMsg string) {
+	if !st.ServiceRunning {
+		return false, "dịch vụ Windows Firewall (MpsSvc) không chạy — không xác định được có chặn Moonlight hay không"
+	}
+	return true, ""
 }
 
 // rulesMatch: group pc-agent có đúng 2 rule (TCP + UDP), đang bật, Allow inbound,

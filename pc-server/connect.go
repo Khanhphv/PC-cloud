@@ -29,7 +29,7 @@ func checkConnect(agentID, remote string, h proto.HostStatus) {
 	fwBlocked := h.Firewall.Checked && !h.Firewall.Open
 	if fwBlocked {
 		// Firewall chặn thì cả đường public lẫn Tailscale đều không vào được.
-		detail["firewall"] = map[string]any{"open": false, "blocking": h.Firewall.Blocking, "error": h.Firewall.Error}
+		detail["firewall"] = map[string]any{"open": false, "blocking": h.Firewall.Blocking, "port_block": h.Firewall.PortBlock, "error": h.Firewall.Error}
 	}
 
 	if h.Sunshine.Running {

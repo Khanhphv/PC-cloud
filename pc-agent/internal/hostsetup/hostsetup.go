@@ -147,6 +147,11 @@ func (m *Manager) Ensure(ctx context.Context) proto.HostStatus {
 
 	st.Sunshine = m.sunshineStatus(ctx)
 	st.Tailscale = tailscaleStatus(ctx)
+	// Chỉ cảnh báo, agent không chặn/sửa được antivirus bên thứ 3 — lỗi đọc tiến trình thì bỏ qua,
+	// không tính vào st.Error (không phải nguyên nhân cấu hình Sunshine thất bại).
+	if procs, err := runningProcessNames(ctx); err == nil {
+		st.SecuritySoftware = detectSecuritySoftware(procs)
+	}
 	m.logCreds(st.Sunshine.Port)
 	if st.Sunshine.Installed {
 		// Chỉ sửa firewall ở mode auto và khi có quyền admin; còn lại chỉ đọc để báo cáo.

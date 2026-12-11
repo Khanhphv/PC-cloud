@@ -20,6 +20,12 @@ const psFwRead = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $exe = $env:PCAGENT_EXE
+$tcpPorts = @($env:PCAGENT_TCP -split ',' | Where-Object { $_ } | ForEach-Object { [int]$_ })
+$udpPorts = @($env:PCAGENT_UDP -split ',' | Where-Object { $_ } | ForEach-Object { [int]$_ })
+# Dịch vụ Windows Firewall (MpsSvc) tắt -> Get-NetFirewallRule/-Profile trả rỗng thay vì lỗi,
+# dễ hiểu nhầm "không có gì chặn". Kiểm tra riêng, báo rõ ra ngoài thay vì suy luận từ mảng rỗng.
+$svc = Get-Service -Name MpsSvc -ErrorAction SilentlyContinue
+$svcRunning = [bool]($svc -and $svc.Status -eq 'Running')
 function Info($r) {
   $pf = $r | Get-NetFirewallPortFilter
   $af = $r | Get-NetFirewallApplicationFilter
@@ -27,18 +33,40 @@ function Info($r) {
     action=[string]$r.Action; dir=[string]$r.Direction; proto=[string]$pf.Protocol;
     ports=(@($pf.LocalPort) -join ','); program=[string]$af.Program }
 }
-$rules = @(); $allow = @(); $block = @()
-foreach ($r in @(Get-NetFirewallRule -Group 'pc-agent' -ErrorAction SilentlyContinue)) { $rules += Info $r }
-foreach ($af in @(Get-NetFirewallApplicationFilter | Where-Object { $_.Program -like '*sunshine.exe' })) {
-  if ([Environment]::ExpandEnvironmentVariables($af.Program) -ine $exe) { continue }
-  $r = $af | Get-NetFirewallRule
-  if ([string]$r.Enabled -ne 'True' -or [string]$r.Direction -ne 'Inbound' -or $r.Group -eq 'pc-agent') { continue }
-  $i = Info $r
-  if ($i.action -eq 'Block') { $block += $i }
-  elseif ($i.action -eq 'Allow' -and $i.ports -eq 'Any') { $allow += $i }
+# $ports: chuỗi "47984,47989" hoặc "47984-48010" hoặc "Any". $want: port cần soát, theo đúng protocol của rule
+# (rule không khai protocol cụ thể, vd "Any", thì áp dụng cho cả TCP lẫn UDP).
+function PortsOverlap($proto, $ports, $want) {
+  if (-not $ports -or $ports -eq 'Any') { return $want.Count -gt 0 }
+  foreach ($seg in ($ports -split ',')) {
+    $seg = $seg.Trim()
+    if ($seg -match '^(\d+)-(\d+)$') {
+      $lo = [int]$Matches[1]; $hi = [int]$Matches[2]
+      foreach ($p in $want) { if ($p -ge $lo -and $p -le $hi) { return $true } }
+    } elseif ($seg -match '^\d+$' -and ($want -contains [int]$seg)) { return $true }
+  }
+  return $false
 }
-$prof = @(Get-NetFirewallProfile | Where-Object { [string]$_.Enabled -eq 'True' } | ForEach-Object { [string]$_.Name }) -join ','
-[pscustomobject]@{ profiles=$prof; rules=$rules; app_allow=$allow; blocking=$block } | ConvertTo-Json -Depth 4 -Compress
+$rules = @(); $allow = @(); $block = @(); $portblock = @(); $prof = ''
+if ($svcRunning) {
+  foreach ($r in @(Get-NetFirewallRule -Group 'pc-agent' -ErrorAction SilentlyContinue)) { $rules += Info $r }
+  foreach ($af in @(Get-NetFirewallApplicationFilter | Where-Object { $_.Program -like '*sunshine.exe' })) {
+    if ([Environment]::ExpandEnvironmentVariables($af.Program) -ine $exe) { continue }
+    $r = $af | Get-NetFirewallRule
+    if ([string]$r.Enabled -ne 'True' -or [string]$r.Direction -ne 'Inbound' -or $r.Group -eq 'pc-agent') { continue }
+    $i = Info $r
+    if ($i.action -eq 'Block') { $block += $i }
+    elseif ($i.action -eq 'Allow' -and $i.ports -eq 'Any') { $allow += $i }
+  }
+  $blockIds = New-Object System.Collections.Generic.HashSet[string]
+  foreach ($i in $block) { [void]$blockIds.Add($i.id) }
+  foreach ($r in @(Get-NetFirewallRule -Direction Inbound -Action Block -ErrorAction SilentlyContinue | Where-Object { [string]$_.Enabled -eq 'True' -and $_.Group -ne 'pc-agent' -and -not $blockIds.Contains([string]$_.Name) })) {
+    $i = Info $r
+    $want = switch ($i.proto) { 'TCP' { $tcpPorts }; 'UDP' { $udpPorts }; default { $tcpPorts + $udpPorts } }
+    if (PortsOverlap $i.proto $i.ports $want) { $portblock += $i }
+  }
+  $prof = @(Get-NetFirewallProfile | Where-Object { [string]$_.Enabled -eq 'True' } | ForEach-Object { [string]$_.Name }) -join ','
+}
+[pscustomobject]@{ service_running=$svcRunning; profiles=$prof; rules=$rules; app_allow=$allow; blocking=$block; port_block=$portblock } | ConvertTo-Json -Depth 4 -Compress
 `
 
 // Xóa group pc-agent rồi tạo lại 2 rule. Mô tả để tiếng Anh/ASCII cho khỏi lỗi encoding.
@@ -57,9 +85,10 @@ $ErrorActionPreference = 'Stop'
 foreach ($id in ($env:PCAGENT_IDS -split '\|')) { if ($id) { Disable-NetFirewallRule -Name $id } }
 `
 
-func fwRead(ctx context.Context, exe string) (fwState, error) {
+func fwRead(ctx context.Context, exe string, tcp, udp []int) (fwState, error) {
 	var st fwState
-	out, err := runPS(ctx, 90*time.Second, psFwRead, "PCAGENT_EXE="+exe)
+	out, err := runPS(ctx, 90*time.Second, psFwRead,
+		"PCAGENT_EXE="+exe, "PCAGENT_TCP="+joinInts(tcp), "PCAGENT_UDP="+joinInts(udp))
 	if err != nil {
 		return st, err
 	}

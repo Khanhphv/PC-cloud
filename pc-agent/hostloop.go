@@ -23,6 +23,9 @@ func hostLoop(ctx context.Context, agentID string, ob *outbox, mgr *hostsetup.Ma
 		if st.Firewall.Error != "" {
 			log.Printf("host: firewall: %s", st.Firewall.Error)
 		}
+		if len(st.SecuritySoftware) > 0 {
+			log.Printf("host: phát hiện phần mềm bảo mật bên thứ 3 đang chạy (có thể có firewall riêng, agent không kiểm tra được): %v", st.SecuritySoftware)
+		}
 		ob.Push(envelope(agentID, proto.TypeHostStatus, st))
 	}
 	select {
