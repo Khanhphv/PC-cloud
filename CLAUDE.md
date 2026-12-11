@@ -188,6 +188,7 @@ Khi có log thực tế thì ưu tiên sửa các điểm sau:
 - Docker image (`golang:1.26-alpine`, `alpine:3.22`) của `pc-server` (không phải `derper.Dockerfile`, đã build+chạy thật) chưa build thử.
 - Script PowerShell firewall (`firewall_windows.go`): `Get-NetFirewallApplicationFilter`/`Get-NetFirewallRule -Direction Inbound -Action Block` (thêm 2026-12-11, quét rule Block theo port không gắn `sunshine.exe`) quét toàn bộ rule có chậm không, JSON từ PowerShell 5.1 có parse được không, `New-NetFirewallRule -Group` có chạy đúng không.
 - Bảng `avSignatures` (`antivirus.go`, thêm 2026-12-11): tên tiến trình của ~15 hãng antivirus phổ biến lấy từ hiểu biết chung, chưa đối chiếu với bản cài thật của từng hãng trên Windows — có thể sai tên tiến trình hoặc thiếu hãng mới.
+- `tsShieldsUp()` (`tailscale.go`, thêm 2026-12-11): gọi `tailscale debug prefs` rồi đọc field JSON `ShieldsUp` — subcommand và tên field lấy từ hiểu biết chung về `ipn.Prefs`, **chưa đối chiếu với bản Tailscale ghim (`1.106.3`) trên Windows thật**. Lỗi/không parse được thì agent coi là "không đọc được" (không phải lỗi), nhưng nếu subcommand/field sai thì tính năng này luôn báo "không đọc được" một cách im lặng — cần verify khi có máy Windows thật.
 
 File log để debug: `C:\pc-agent\agent.log`, `sunshine-install.log`, `tailscale-install.log`.
 

@@ -167,9 +167,11 @@ type SunshineStatus struct {
 }
 
 type TailscaleStatus struct {
-	Installed bool   `json:"installed"`
-	IP        string `json:"ip"`
-	Error     string `json:"error,omitempty"`
+	Installed        bool     `json:"installed"`
+	IP               string   `json:"ip"`
+	ShieldsUp        bool     `json:"shields_up,omitempty"`        // "Block incoming connections" bật trên host — chặn cả Moonlight nối vào qua Tailscale. CHƯA KIỂM CHỨNG cách đọc, xem CLAUDE.md
+	SuspiciousRoutes []string `json:"suspicious_routes,omitempty"` // peer khác trong tailnet advertise route đè lên dải CGNAT 100.64.0.0/10 — nghi vấn subnet route lạ, không phải lỗi của host này
+	Error            string   `json:"error,omitempty"`
 }
 
 // FirewallStatus: Windows Firewall có cho Moonlight đi vào các port stream của Sunshine không.

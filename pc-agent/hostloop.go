@@ -26,6 +26,12 @@ func hostLoop(ctx context.Context, agentID string, ob *outbox, mgr *hostsetup.Ma
 		if len(st.SecuritySoftware) > 0 {
 			log.Printf("host: phát hiện phần mềm bảo mật bên thứ 3 đang chạy (có thể có firewall riêng, agent không kiểm tra được): %v", st.SecuritySoftware)
 		}
+		if st.Tailscale.ShieldsUp {
+			log.Printf("host: Tailscale \"Block incoming connections\" (shields-up) đang BẬT trên host — chặn Moonlight nối vào qua Tailscale")
+		}
+		if len(st.Tailscale.SuspiciousRoutes) > 0 {
+			log.Printf("host: nghi vấn subnet route lạ trong tailnet (đè lên dải CGNAT 100.64.0.0/10): %v", st.Tailscale.SuspiciousRoutes)
+		}
 		ob.Push(envelope(agentID, proto.TypeHostStatus, st))
 	}
 	select {

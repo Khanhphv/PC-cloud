@@ -27,8 +27,9 @@ Trạng thái mỗi dòng:
 | ACL policy chặn giữa 2 Headscale user (`pccloud` agent vs `pccloud-client`) | ✅ đã kiểm tra 2026-12-11: không có file policy → mặc định cho phép hết |
 | P2P hole-punch thất bại + `derper` relay cũng không dùng được | ✅ `tailscale ping` xác nhận thông |
 | Đồng hồ Headscale/derper lệch (ảnh hưởng TLS/DERP handshake) | ✅ đã kiểm tra 2026-12-11: đồng hồ VPS đúng (chronyd sync chính xác, chỉ là lệch múi giờ UTC/VN gây hiểu lầm lúc đọc log) |
-| **"Use subnet routers" ở client đang bật — nếu có node khác lỡ advertise subnet route đè lên `100.64.0.0/10`, traffic đi lạc** | ⚠️ **nghi vấn đang để ngỏ, chưa loại trừ hẳn** |
+| **"Use subnet routers" ở client đang bật — nếu có node khác lỡ advertise subnet route đè lên `100.64.0.0/10`, traffic đi lạc** | ✅ **đã làm 2026-12-11**: `tailscaleStatus()` gọi `tailscale status --json` trên host, so khớp `AllowedIPs` mọi peer với dải CGNAT (`suspiciousRoutes()` trong `tailscale.go`) → `TailscaleStatus.SuspiciousRoutes`, log cảnh báo. Chỉ thấy được góc nhìn từ host (đúng tailnet mà host tham gia), không thay cho kiểm tra toàn tailnet hay phía client cụ thể. Chưa chạy trên Windows thật. |
 | Route IPv6 ULA (`fd7a:115c:a1e0::/48`) có vấn đề nếu client ưu tiên IPv6 nhưng chỉ test IPv4 | ⚠️ |
+| "Block incoming connections" (shields-up) bật trên chính HOST (khác dòng ở mục 1, đó là phía client) — chặn thẳng Moonlight nối vào qua Tailscale | ✅ **đã làm 2026-12-11**: `tsShieldsUp()` đọc qua `tailscale debug prefs` → `TailscaleStatus.ShieldsUp`, log cảnh báo khi bật. **CHƯA KIỂM CHỨNG**: tên subcommand `debug prefs` + field JSON `ShieldsUp` có đúng với bản Tailscale ghim (`1.106.3`) không — lỗi đọc thì coi là "không đọc được", không phải lỗi agent. |
 
 ## 3. Windows Firewall trên host
 
@@ -68,12 +69,14 @@ Trạng thái mỗi dòng:
 
 1. ~~`firewall.go`: mở rộng kiểm tra sang rule Block theo port, không chỉ theo `sunshine.exe`~~ — **đã làm 2026-12-11**, xem bảng mục 3.
 2. ~~Cảnh báo khi phát hiện tiến trình antivirus bên thứ 3 phổ biến đang chạy~~ — **đã làm 2026-12-11**, xem bảng mục 4.
-3. Kiểm tra subnet routes đang active trong tailnet (qua `tailscale status --json` nếu máy agent có cài, hoặc hỏi API Headscale) để phát hiện xung đột route.
+3. ~~Kiểm tra subnet routes đang active trong tailnet~~ — **đã làm 2026-12-11**, xem bảng mục 2 (cả subnet route lạ và shields-up trên host).
 4. ~~Phát hiện rõ khi Windows Firewall service (`MpsSvc`) bị tắt~~ — **đã làm 2026-12-11**, xem bảng mục 3.
 
 - **2026-12-11**: Sửa lỗ hổng mục 3 "Windows Firewall service (`MpsSvc`) bị tắt → hiểu nhầm không chặn gì". `firewall_windows.go`: thêm `Get-Service MpsSvc`, chỉ chạy các lệnh `Get-NetFirewallRule`/`-ApplicationFilter`/`-Profile` (vốn trả rỗng/lỗi mơ hồ khi service tắt) khi `$svcRunning=$true`; luôn trả field `service_running` ra JSON. Go: `fwState.ServiceRunning` + hàm thuần Go `firewallReadOK()` (test được không cần PowerShell) — MpsSvc tắt thì `firewall()` trả `fs.Error` giống nhánh lỗi đọc firewall (không set `Open=true`, không thử tạo/tắt rule vì cũng sẽ thất bại). `firewall_test.go` thêm `TestFirewallReadOK`. `gofmt`/`go vet` (cả `GOOS=windows`)/`go test` pc-agent qua Docker: sạch. Chưa chạy trên Windows thật (chưa có máy nào tắt `MpsSvc` để test).
 
 - **2026-12-11**: Sửa lỗ hổng mục 4 "antivirus bên thứ 3 có firewall riêng — agent hoàn toàn không phát hiện được". File mới `antivirus.go` (logic chung, bảng `avSignatures` ~15 hãng phổ biến + `detectSecuritySoftware()` thuần Go, test được) và `antivirus_windows.go` (`runningProcessNames()` qua `Get-Process`, dùng lại `runPS` có sẵn trong `firewall_windows.go`), stub `unsupported` trong `platform_other.go`. Gắn vào `Ensure()` (`hostsetup.go`) → `proto.HostStatus.SecuritySoftware` (sửa cả 3 bản `proto.go`), log cảnh báo trong `hostloop.go` khi phát hiện. Agent **chỉ cảnh báo, không chặn/sửa/kiểm tra được** phần mềm này — đúng tinh thần "để người dùng tự kiểm tra" trong checklist. UT mới `antivirus_test.go` (`TestDetectSecuritySoftware`, 4 case: không khớp, khớp có `.exe`/không phân biệt hoa thường, nhiều tiến trình cùng hãng chỉ báo 1 lần, giữ thứ tự nhiều hãng). `gofmt`/`go vet` (cả `GOOS=windows`)/`go test` cả 3 project qua Docker: sạch. Chưa chạy trên Windows thật — danh sách tên tiến trình trong `avSignatures` lấy từ hiểu biết chung, chưa đối chiếu với bản cài thật của từng hãng.
+
+- **2026-12-11**: Sửa 2 mục còn lại trong "Việc nên làm" (mục 2+4 bảng "Tailscale/Headscale"). Tách `tailscaleStatus()`/`SetupTailscale()` từ `hostsetup.go` (812 dòng, quá ngưỡng CLAUDE.md) sang file mới `tailscale.go`, thêm: (1) `tsSubnetRouteWarnings()` gọi `tailscale status --json`, hàm thuần `suspiciousRoutes()` so khớp `AllowedIPs` mọi peer với dải CGNAT `100.64.0.0/10` (`net/netip.Prefix.Overlaps`) → `TailscaleStatus.SuspiciousRoutes`; (2) `tsShieldsUp()` gọi `tailscale debug prefs` đọc `ShieldsUp` → `TailscaleStatus.ShieldsUp`. Cả 2 chỉ cảnh báo/log, không chặn/sửa gì, lỗi đọc thì bỏ qua lặng lẽ (không tính vào `t.Error`). Sửa `proto.go` cả 3 project. UT mới `tailscale_test.go` (`TestSuspiciousRoutes`, 5 case thuần Go). `gofmt`/`go vet` (cả `GOOS=windows`)/`go test` cả 3 project qua Docker: sạch. **CHƯA KIỂM CHỨNG**: subcommand `tailscale debug prefs` + field `ShieldsUp` có đúng với bản ghim `1.106.3` không (đã ghi vào CLAUDE.md) — đây là phần kém chắc nhất trong đợt 4 task.
 
 ## Lịch sử cập nhật
 

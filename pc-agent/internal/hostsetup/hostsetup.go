@@ -442,25 +442,6 @@ func (m *Manager) sunshineStatus(ctx context.Context) proto.SunshineStatus {
 	return s
 }
 
-func tailscaleStatus(ctx context.Context) proto.TailscaleStatus {
-	exe := tailscaleExe()
-	t := proto.TailscaleStatus{Installed: exe != "" && fileExists(exe)}
-	if !t.Installed {
-		return t
-	}
-	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(cctx, exe, "ip", "-4")
-	hideWindow(cmd)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Error = strings.TrimSpace(string(out))
-		return t
-	}
-	t.IP = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
-	return t
-}
-
 // ---------- lệnh từ server ----------
 
 // Pair nhập PIN do Moonlight hiển thị để ghép nối thiết bị của khách.
@@ -497,56 +478,6 @@ func (m *Manager) Pair(ctx context.Context, pin, name string) error {
 		}
 	}
 	return nil
-}
-
-// SetupTailscale cài Tailscale (nếu chưa có) và đăng nhập bằng auth key do server cấp.
-func (m *Manager) SetupTailscale(ctx context.Context, ts proto.TailscaleSetup) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !platSupported() {
-		return errors.New("không hỗ trợ trên hệ điều hành này")
-	}
-	if ts.AuthKey == "" {
-		return errors.New("thiếu auth key")
-	}
-	exe := tailscaleExe()
-	if !fileExists(exe) {
-		if !isElevated() {
-			return errors.New("cần quyền Administrator để cài Tailscale")
-		}
-		log.Printf("tailscale: tải %s", m.cfg.TailscaleMSI)
-		msi, err := download(ctx, m.cfg.TailscaleMSI, filepath.Join(m.cfg.Dir, "downloads", "tailscale.msi"), m.cfg.TailscaleSHA256)
-		if err != nil {
-			return err
-		}
-		log.Println("tailscale: đang cài...")
-		if err := runMSI(ctx, msi, filepath.Join(m.cfg.Dir, "tailscale-install.log"), "TS_UNATTENDEDMODE=always"); err != nil {
-			return err
-		}
-		for i := 0; i < 30 && !fileExists(exe); i++ {
-			time.Sleep(time.Second)
-		}
-	}
-	host, _ := os.Hostname()
-	args := []string{"up", "--authkey=" + ts.AuthKey, "--unattended", "--hostname=" + sanitizeHost(host), "--reset"}
-	if ts.LoginServer != "" {
-		args = append(args, "--login-server="+ts.LoginServer)
-	}
-	var lastErr error
-	for i := 0; i < 5; i++ { // service Tailscale có thể chưa sẵn sàng ngay sau khi cài
-		cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		cmd := exec.CommandContext(cctx, exe, args...)
-		hideWindow(cmd)
-		out, err := cmd.CombinedOutput()
-		cancel()
-		if err == nil {
-			log.Println("tailscale: đã kết nối")
-			return nil
-		}
-		lastErr = fmt.Errorf("%v: %s", err, strings.ReplaceAll(strings.TrimSpace(string(out)), ts.AuthKey, "***"))
-		time.Sleep(3 * time.Second)
-	}
-	return lastErr
 }
 
 // ---------- API nội bộ Sunshine ----------
