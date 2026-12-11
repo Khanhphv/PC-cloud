@@ -60,7 +60,8 @@ func TestSummarizeFirewallPortBlock(t *testing.T) {
 				{Proto: "UDP", Enabled: "True", Action: "Allow", Dir: "Inbound", Program: "sunshine.exe", Ports: joinInts(udp)},
 			},
 			PortBlock: []fwRule{
-				{ID: "{GUID}", Name: "Company GPO Block", Proto: "UDP", Ports: "47998-48010", Program: "*"},
+				// "Any" là giá trị thật PowerShell trả khi rule không giới hạn chương trình nào.
+				{ID: "{GUID}", Name: "Company GPO Block", Proto: "UDP", Ports: "47998-48010", Program: "Any"},
 			},
 		}
 		summarizeFirewall(&fs, st, "sunshine.exe", tcp, udp)

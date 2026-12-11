@@ -150,7 +150,7 @@ func summarizeFirewall(fs *proto.FirewallStatus, st fwState, exe string, tcp, ud
 	}
 	for _, r := range st.PortBlock {
 		prog := r.Program
-		if prog == "" || prog == "*" {
+		if prog == "" || prog == "*" || prog == "Any" {
 			prog = "không gắn chương trình"
 		}
 		fs.PortBlock = append(fs.PortBlock, r.Name+" ("+r.Proto+", "+prog+")")

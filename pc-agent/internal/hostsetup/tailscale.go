@@ -122,6 +122,9 @@ func suspiciousRoutes(peers map[string]tsPeerInfo) []string {
 			if err != nil {
 				continue
 			}
+			if pfx.Bits() == 0 {
+				continue // exit node: 0.0.0.0/0 hoặc ::/0 (route toàn bộ traffic), không phải subnet route lạ
+			}
 			if pfx.Bits() == pfx.Addr().BitLen() && own[pfx.Addr().String()] {
 				continue // route đúng bằng chính IP của peer, không phải subnet route
 			}

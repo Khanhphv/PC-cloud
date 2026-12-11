@@ -40,6 +40,13 @@ func TestSuspiciousRoutes(t *testing.T) {
 			want: nil,
 		},
 		{
+			name: "peer là exit node advertise 0.0.0.0/0 -> không báo nhầm thành subnet route lạ",
+			peers: map[string]tsPeerInfo{
+				"a": {HostName: "exit-node", TailscaleIPs: []string{"100.64.0.20"}, AllowedIPs: []string{"100.64.0.20/32", "0.0.0.0/0", "::/0"}},
+			},
+			want: nil,
+		},
+		{
 			name: "nhiều peer, kết quả sort ổn định",
 			peers: map[string]tsPeerInfo{
 				"b": {HostName: "zzz", AllowedIPs: []string{"100.64.0.0/11"}},

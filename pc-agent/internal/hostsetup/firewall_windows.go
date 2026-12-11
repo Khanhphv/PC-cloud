@@ -59,12 +59,24 @@ if ($svcRunning) {
   }
   $blockIds = New-Object System.Collections.Generic.HashSet[string]
   foreach ($i in $block) { [void]$blockIds.Add($i.id) }
-  foreach ($r in @(Get-NetFirewallRule -Direction Inbound -Action Block -ErrorAction SilentlyContinue | Where-Object { [string]$_.Enabled -eq 'True' -and $_.Group -ne 'pc-agent' -and -not $blockIds.Contains([string]$_.Name) })) {
+  # -PolicyStore ActiveStore: thấy cả rule do GPO/domain đẩy xuống (mặc định Get-NetFirewallRule
+  # chỉ đọc PersistentStore cục bộ, bỏ sót đúng trường hợp "rule GPO" mà PortBlock nhắm tới).
+  $activeProfiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction SilentlyContinue | Where-Object { [string]$_.Enabled -eq 'True' } | ForEach-Object { [string]$_.Name })
+  foreach ($r in @(Get-NetFirewallRule -Direction Inbound -Action Block -PolicyStore ActiveStore -ErrorAction SilentlyContinue | Where-Object { [string]$_.Enabled -eq 'True' -and $_.Group -ne 'pc-agent' -and -not $blockIds.Contains([string]$_.Name) })) {
     $i = Info $r
+    # Chỉ tính rule áp dụng cho MỌI chương trình (Program=Any) — rule Block gắn riêng 1 chương
+    # trình KHÁC sunshine.exe (vd 1 app khác) không chặn được Moonlight/Sunshine, dù trùng port.
+    if ($i.program -and $i.program -ne 'Any') { continue }
+    # Bỏ rule không phải TCP/UDP (ICMP...) — "Any" ở protocol nghĩa là áp dụng mọi protocol.
+    if ($i.proto -and $i.proto -notin @('TCP', 'UDP', 'Any')) { continue }
+    # Rule chỉ áp dụng cho profile hiện KHÔNG bật (vd rule riêng cho Public khi máy đang Private)
+    # thì không ảnh hưởng thật.
+    $ruleProfiles = @([string]$r.Profile -split ',' | ForEach-Object { $_.Trim() })
+    if (($ruleProfiles -notcontains 'Any') -and -not ($ruleProfiles | Where-Object { $activeProfiles -contains $_ })) { continue }
     $want = switch ($i.proto) { 'TCP' { $tcpPorts }; 'UDP' { $udpPorts }; default { $tcpPorts + $udpPorts } }
     if (PortsOverlap $i.proto $i.ports $want) { $portblock += $i }
   }
-  $prof = @(Get-NetFirewallProfile | Where-Object { [string]$_.Enabled -eq 'True' } | ForEach-Object { [string]$_.Name }) -join ','
+  $prof = $activeProfiles -join ','
 }
 [pscustomobject]@{ service_running=$svcRunning; profiles=$prof; rules=$rules; app_allow=$allow; blocking=$block; port_block=$portblock } | ConvertTo-Json -Depth 4 -Compress
 `
