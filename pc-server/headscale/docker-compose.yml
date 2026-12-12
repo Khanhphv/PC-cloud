@@ -1,13 +1,15 @@
-# Headscale (control-plane tự host thay Tailscale cloud) + DERP relay tự host gần VN/SG.
-# Chạy TRÊN 1 VPS RIÊNG (không phải máy chạy pc-server ở nhà) — cần IP public cố định + domain.
-# Độc lập với ../docker-compose.yml (pc-server vẫn chạy ở nhà như cũ, chỉ trỏ TS_LOGIN_SERVER
-# sang domain Headscale ở đây).
+# Headscale (control-plane tự host thay Tailscale cloud) + DERP relay tự host gần VN/SG + Caddy
+# (TLS cho cả Headscale lẫn pc-server). Chạy CÙNG 1 EC2 với ../docker-compose.yml (pc-server) —
+# xem CLAUDE.md § "Hạ tầng Singapore dựng bằng Terraform": 1 instance chung, 3 stack không đụng
+# cổng nhau. Caddy ở đây reverse-proxy sang pc-server qua host.docker.internal:8080 (xem Caddyfile)
+# — pc-server KHÔNG tự có TLS, phải qua Caddy này để client/agent coi là kết nối "secure".
 #
 # Trước khi chạy:
-#   cp .env.example .env     # điền HEADSCALE_DOMAIN, DERP_DOMAIN (xem README.md)
+#   cp .env.example .env     # điền HEADSCALE_DOMAIN, DERP_DOMAIN, PC_SERVER_DOMAIN,
+#                            # PC_CLOUD_PROXY_SECRET (xem README.md)
 #   docker compose up -d --build
 #
-# Cổng cần mở trên VPS: 80, 8443 (Headscale qua Caddy), 443 TCP + 3478 UDP (DERP relay).
+# Cổng cần mở trên VPS: 80, 8443 (Headscale + pc-server qua Caddy), 443 TCP + 3478 UDP (DERP relay).
 services:
   headscale:
     image: headscale/headscale:0.29.7
