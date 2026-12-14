@@ -9,6 +9,6 @@ HEADERS += ../app/backend/pccloudtailscale.h
 SOURCES += tst_pccloudendpoint.cpp
 
 HEADERS += ../app/backend/pccloudclient.h ../app/backend/pccloudidentity.h
-SOURCES += ../app/backend/pccloudclient.cpp
+SOURCES += ../app/backend/pccloudclient.cpp ../app/backend/pccloudlogship.cpp
 DEFINES += PC_CLOUD_SERVER_URL=\\\"https://example.test\\\"
 DEFINES += PC_CLOUD_HEADSCALE_URL=\\\"https://headscale.example.test:8443\\\"

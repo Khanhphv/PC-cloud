@@ -5,6 +5,7 @@
 //   - ws.go:      WebSocket cho agent (kết nối, lưu message, danh sách agent online).
 //   - connect.go: xác định đường Moonlight của khách tới host (public IP / Tailscale).
 //   - api.go:     các handler /api (JSON).
+//   - device_logs.go: log chi tiết từng thiết bị (pc-agent/pc-client), lưu SQLite, xem trên admin.
 package main
 
 import (
@@ -94,6 +95,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/clients/enroll", requireTLS(enrollDevice))
+	mux.HandleFunc("POST /api/v1/clients/logs", requireTLS(versionGate(postClientLogs, false)))
 	mux.HandleFunc("POST /api/v1/attempts/{attempt}/result", requireTLS(moonlightResult))
 	mux.HandleFunc("GET /api/v1/hosts", requireTLS(versionGate(listClientHosts, false)))
 	mux.HandleFunc("GET /api/v1/hosts/resolve", requireTLS(versionGate(listClientHosts, false)))
@@ -125,6 +127,8 @@ func main() {
 	mux.HandleFunc("POST /api/admin/agents/{id}/update", updateAdmin(queueAgentUpdate))
 	mux.HandleFunc("GET /api/admin/agents/updates", updateAdmin(listAgentUpdates))
 	mux.HandleFunc("GET /admin/logs", requireTLS(logDashboard))
+	mux.HandleFunc("GET /admin/logs/devices", requireTLS(deviceLogListDashboard))
+	mux.HandleFunc("GET /admin/logs/devices/{source}/{id}", requireTLS(deviceLogDashboard))
 	mux.HandleFunc("GET /admin/devices", deviceDashboard)
 	mux.HandleFunc("GET /admin/updates", updatePage)
 	mux.HandleFunc("GET /admin/updates.js", updatePageScript)
@@ -168,4 +172,12 @@ CREATE TABLE IF NOT EXISTS network_tests (
   raw TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_net_agent_ts ON network_tests(agent_id, ts);
+CREATE TABLE IF NOT EXISTS device_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT,      -- 'agent' (pc-agent, qua WebSocket) | 'client' (pc-client, qua HTTP)
+  device_id TEXT,   -- agent_id hoặc client_id
+  ts INTEGER, recv_at INTEGER,
+  line TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_device_logs_lookup ON device_logs(source, device_id, id);
 `

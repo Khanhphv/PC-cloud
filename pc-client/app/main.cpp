@@ -64,6 +64,7 @@
 #include "gui/appmodel.h"
 #include "backend/autoupdatechecker.h"
 #include "backend/computermanager.h"
+#include "backend/pccloudclient.h"
 #include "backend/systemproperties.h"
 #include "streaming/session.h"
 #include "settings/streamingpreferences.h"
@@ -150,6 +151,11 @@ void logToLoggerStream(QString& message)
     message.replace(k_RikeyRegex, "&rikey=REDACTED");
     message.replace(k_RikeyIdRegex, "&rikeyid=REDACTED");
     message.replace(k_ClientCertRegex, "&clientcert=REDACTED");
+
+    // Log tập trung (giai đoạn dev, xem CLAUDE.md): sau khi đã redact rikey/clientcert, giữ lại
+    // dòng để PcCloudClient gửi lên pc-server theo lô — không phụ thuộc giới hạn 10MB của file
+    // Moonlight-*.log cục bộ ở dưới.
+    PcCloudClient::queueLogLine(message);
 
 #ifdef LOG_TO_FILE
     auto oldLogSize = s_LogBytesWritten.fetchAndAddRelaxed(message.size());

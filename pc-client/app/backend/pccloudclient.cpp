@@ -84,6 +84,10 @@ PcCloudClient::PcCloudClient(QObject* parent, QNetworkAccessManager* network)
     m_Nam = network ? network : new QNetworkAccessManager(this);
 }
 
+// queueLogLine()/shipLogs() (log tập trung, giai đoạn dev — xem CLAUDE.md) định nghĩa ở
+// pccloudlogship.cpp, cùng s_LogQueueMutex/s_LogQueue — tách riêng theo concern, vẫn là hàm
+// thành viên của PcCloudClient nên có quyền truy cập private như định nghĩa ngay đây.
+
 void PcCloudClient::logActivity(const QString& message)
 {
     if (m_ActivityLog.size() >= 100) m_ActivityLog.removeLast();

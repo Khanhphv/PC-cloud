@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"pc-server/internal/proto"
 )
 
 // TestRecordHealthUpdatesLastSeen: host.health không qua store() nên trước đợt sửa này
@@ -75,5 +77,83 @@ func TestRecordHealthInvalidJSON(t *testing.T) {
 	}
 	if lastSeen != 1000 {
 		t.Fatalf("last_seen bị đổi dù JSON hỏng: %d", lastSeen)
+	}
+}
+
+// TestHandleAgentLogStores: dispatch trong handleWS gọi đúng insertDeviceLogs với source="agent".
+func TestHandleAgentLogStores(t *testing.T) {
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	old := db
+	db = conn
+	defer func() { db = old }()
+	if _, err := db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+
+	data, _ := json.Marshal(proto.AgentLog{Lines: []string{"dòng 1", "dòng 2"}})
+	if err := handleAgentLog("agent-1", data); err != nil {
+		t.Fatal(err)
+	}
+	got, err := recentDeviceLogs("agent", "agent-1", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("lines = %v", got)
+	}
+}
+
+// TestHandleAgentLogTooManyLines: vượt maxLinesPerDeviceLogRequest bị từ chối, không lưu dòng
+// nào — nhất quán với postClientLogs (bỏ cả lô thay vì cắt rồi coi như đã lưu hết).
+func TestHandleAgentLogTooManyLines(t *testing.T) {
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	old := db
+	db = conn
+	defer func() { db = old }()
+	if _, err := db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+
+	lines := make([]string, maxLinesPerDeviceLogRequest+1)
+	for i := range lines {
+		lines[i] = "x"
+	}
+	data, _ := json.Marshal(proto.AgentLog{Lines: lines})
+	if err := handleAgentLog("agent-1", data); err == nil {
+		t.Fatal("muốn có lỗi khi vượt giới hạn số dòng")
+	}
+	got, err := recentDeviceLogs("agent", "agent-1", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("đã lưu %d dòng, muốn 0 (request bị từ chối hoàn toàn)", len(got))
+	}
+}
+
+// TestHandleAgentLogInvalidJSON: dữ liệu hỏng trả lỗi, không panic.
+func TestHandleAgentLogInvalidJSON(t *testing.T) {
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	old := db
+	db = conn
+	defer func() { db = old }()
+	if _, err := db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := handleAgentLog("agent-1", []byte(`not json`)); err == nil {
+		t.Fatal("muốn có lỗi khi JSON hỏng")
 	}
 }

@@ -9,6 +9,9 @@
 #include "autoupdatechecker.h"
 #include <QNetworkReply>
 #include <QTimer>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonObject>
 
 QString AutoUpdateChecker::version() { return QStringLiteral("1.0.0"); }
 
@@ -194,6 +197,168 @@ private slots:
         QFETCH(QJsonValue, value);
         QFETCH(quint16, expected);
         QCOMPARE(parsePcCloudPort(value), expected);
+    }
+
+    // Log tập trung (giai đoạn dev, xem CLAUDE.md): shipLogs() không được gửi gì trước khi
+    // thiết bị enroll xong — tránh request thất bại lặp lại vô ích mỗi lần timer chạy.
+    void shipLogsDoesNothingBeforeEnrollment()
+    {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("PcCloudTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        MockNetwork network;
+        PcCloudClient client(nullptr, &network);
+        const QString marker = "marker-" + QUuid::createUuid().toString();
+        PcCloudClient::queueLogLine(marker);
+        client.shipLogs();
+        QCoreApplication::processEvents();
+        QCOMPARE(network.urls.size(), 0);
+
+        // Dọn lại hàng đợi (static, dùng chung cả process test) để không ảnh hưởng test khác:
+        // enroll xong rồi gửi lại dòng vừa queue ở trên.
+        network.responses.insert("/api/v1/clients/enroll", {204, {}});
+        network.responses.insert("/api/v1/hosts", {200, "[]"});
+        network.responses.insert("/api/v1/clients/logs", {204, {}});
+        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
+        client.refreshHosts();
+        QTRY_COMPARE(catalog.size(), 1);
+        client.shipLogs();
+        QTRY_VERIFY(network.bodies.last().contains(marker.toUtf8()));
+    }
+
+    // shipLogs() gửi đúng những dòng đã queueLogLine() lên /api/v1/clients/logs sau khi enroll
+    // xong, kèm Bearer token thiết bị như các route /api/v1/* khác.
+    void shipLogsSendsQueuedLines()
+    {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("PcCloudTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        MockNetwork network;
+        network.responses.insert("/api/v1/clients/enroll", {204, {}});
+        network.responses.insert("/api/v1/hosts", {200, "[]"});
+        network.responses.insert("/api/v1/clients/logs", {204, {}});
+        PcCloudClient client(nullptr, &network);
+        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
+        client.refreshHosts();
+        QTRY_COMPARE(catalog.size(), 1); // chờ enroll + lấy host xong, không còn request nào đang chờ
+
+        const QString marker = "marker-" + QUuid::createUuid().toString();
+        PcCloudClient::queueLogLine(marker);
+        PcCloudClient::queueLogLine("  "); // dòng trắng không được gửi
+        const auto before = network.urls.size();
+        client.shipLogs();
+        QTRY_VERIFY(network.urls.size() > before);
+        QCOMPARE(network.urls.last().path(), QString("/api/v1/clients/logs"));
+        QCOMPARE(network.operations.last(), QNetworkAccessManager::PostOperation);
+        QVERIFY(network.tokens.last().startsWith("Bearer "));
+        QVERIFY(network.bodies.last().contains(marker.toUtf8()));
+    }
+
+    // Gửi thất bại (server lỗi/mất mạng) thì dòng log phải được giữ lại để gửi lại ở lượt sau,
+    // không được mất.
+    void shipLogsRequeuesOnFailure()
+    {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("PcCloudTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        MockNetwork network;
+        network.responses.insert("/api/v1/clients/enroll", {204, {}});
+        network.responses.insert("/api/v1/hosts", {200, "[]"});
+        network.responses.insert("/api/v1/clients/logs", {503, {}});
+        PcCloudClient client(nullptr, &network);
+        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
+        client.refreshHosts();
+        QTRY_COMPARE(catalog.size(), 1);
+
+        const QString marker = "marker-" + QUuid::createUuid().toString();
+        PcCloudClient::queueLogLine(marker);
+        auto before = network.urls.size();
+        client.shipLogs();
+        QTRY_VERIFY(network.urls.size() > before);
+        QCOMPARE(network.urls.last().path(), QString("/api/v1/clients/logs"));
+        QTRY_VERIFY(!client.m_LogShipInFlight); // chờ finished() của lượt lỗi chạy xong (re-queue)
+
+        // phải gửi lại ở lượt sau, không bị mất dù lượt trước lỗi
+        network.responses.insert("/api/v1/clients/logs", {204, {}});
+        before = network.urls.size();
+        client.shipLogs();
+        QTRY_VERIFY(network.urls.size() > before);
+        QCOMPARE(network.urls.last().path(), QString("/api/v1/clients/logs"));
+        QVERIFY(network.bodies.last().contains(marker.toUtf8()));
+    }
+
+    // shipLogs() không gửi cả hàng đợi lớn trong 1 request — chia theo lô có giới hạn dòng
+    // (khớp maxLinesPerDeviceLogRequest=500 ở pc-server), phần còn lại chờ lượt sau. Trước khi
+    // sửa: hàng đợi vượt giới hạn server bị từ chối rồi requeue y nguyên mãi mãi — kẹt vĩnh
+    // viễn, không bao giờ thu nhỏ lại được (lỗi nghiêm trọng phát hiện qua review).
+    void shipLogsSendsBoundedBatch()
+    {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("PcCloudTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        MockNetwork network;
+        network.responses.insert("/api/v1/clients/enroll", {204, {}});
+        network.responses.insert("/api/v1/hosts", {200, "[]"});
+        network.responses.insert("/api/v1/clients/logs", {204, {}});
+        PcCloudClient client(nullptr, &network);
+        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
+        client.refreshHosts();
+        QTRY_COMPARE(catalog.size(), 1);
+
+        for (int i = 0; i < 700; ++i) {
+            PcCloudClient::queueLogLine(QString("line-%1").arg(i));
+        }
+        const auto before = network.urls.size();
+        client.shipLogs();
+        QTRY_VERIFY(network.urls.size() > before);
+        const auto sent = QJsonDocument::fromJson(network.bodies.last()).object().value("lines").toArray();
+        QVERIFY2(sent.size() <= 500, "1 lô không được vượt giới hạn dòng của server");
+        QVERIFY2(sent.size() < 700, "chưa gửi hết 1 lần — phần còn lại phải đợi lượt sau");
+
+        // Lượt sau phải gửi tiếp phần còn lại (không mất, không kẹt lại ở lô đầu).
+        QTRY_VERIFY(!client.m_LogShipInFlight);
+        const auto beforeNext = network.urls.size();
+        client.shipLogs();
+        QTRY_VERIFY(network.urls.size() > beforeNext);
+        const auto sentNext = QJsonDocument::fromJson(network.bodies.last()).object().value("lines").toArray();
+        QVERIFY(sentNext.size() > 0);
+    }
+
+    // Server từ chối hẳn 1 lô (400/413, vd dữ liệu hỏng) — phải bỏ lô đó, không requeue y
+    // nguyên để lặp lại lỗi này mãi mãi.
+    void shipLogsDropsOnNonRetryableFailure()
+    {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("PcCloudTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        MockNetwork network;
+        network.responses.insert("/api/v1/clients/enroll", {204, {}});
+        network.responses.insert("/api/v1/hosts", {200, "[]"});
+        network.responses.insert("/api/v1/clients/logs", {413, {}});
+        PcCloudClient client(nullptr, &network);
+        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
+        client.refreshHosts();
+        QTRY_COMPARE(catalog.size(), 1);
+
+        const QString marker = "marker-" + QUuid::createUuid().toString();
+        PcCloudClient::queueLogLine(marker);
+        const auto before = network.urls.size();
+        client.shipLogs();
+        QTRY_VERIFY(network.urls.size() > before);
+        QTRY_VERIFY(!client.m_LogShipInFlight);
+
+        // Lượt sau không được gửi lại dòng đã bị server từ chối hẳn ở trên.
+        network.responses.insert("/api/v1/clients/logs", {204, {}});
+        PcCloudClient::queueLogLine("dong-khac-" + QUuid::createUuid().toString());
+        const auto before2 = network.urls.size();
+        client.shipLogs();
+        QTRY_VERIFY(network.urls.size() > before2);
+        QVERIFY(!network.bodies.last().contains(marker.toUtf8()));
     }
 };
 

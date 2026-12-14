@@ -5,9 +5,10 @@ import "encoding/json"
 
 // Các loại message agent -> server
 const (
-	TypeHello   = "hello"   // thông tin cố định, gửi khi kết nối
-	TypeMetrics = "metrics" // chỉ số realtime, gửi định kỳ
-	TypeNetwork = "network" // kết quả test mạng (STUN + speedtest)
+	TypeHello    = "hello"     // thông tin cố định, gửi khi kết nối
+	TypeMetrics  = "metrics"   // chỉ số realtime, gửi định kỳ
+	TypeNetwork  = "network"   // kết quả test mạng (STUN + speedtest)
+	TypeAgentLog = "agent.log" // dòng log chi tiết (giai đoạn dev, gửi theo lô) — xem CLAUDE.md
 )
 
 // Các lệnh server -> agent (v0 chỉ có lệnh đọc, không điều khiển máy)
@@ -204,4 +205,13 @@ type PairResult struct {
 type TailscaleSetup struct {
 	AuthKey     string `json:"auth_key"`
 	LoginServer string `json:"login_server,omitempty"` // trống = Tailscale chính hãng; điền URL nếu dùng Headscale
+}
+
+// ---------- agent.log ----------
+
+// AgentLog: lô dòng log (đã ghi ra console/agent.log) gửi lên server để giám sát tập trung
+// trong giai đoạn phát triển. Dòng chứa thông tin nhạy cảm (mật khẩu quản trị Sunshine) bị lọc
+// bỏ trước khi vào đây — xem agent: sensitiveLogLine.
+type AgentLog struct {
+	Lines []string `json:"lines"`
 }

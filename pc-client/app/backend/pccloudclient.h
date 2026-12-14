@@ -4,6 +4,7 @@
 #include <QNetworkAccessManager>
 #include <QStringList>
 #include <QVector>
+#include <QMutex>
 
 struct PcCloudHost
 {
@@ -38,6 +39,12 @@ public:
     void setupTailscale(const QString& agentId);
 
     void pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name);
+
+    // Log tập trung (giai đoạn dev, xem CLAUDE.md): mọi dòng log Qt/SDL/ffmpeg của app đi qua
+    // logToLoggerStream() (main.cpp) được queueLogLine() giữ lại, shipLogs() gửi lên pc-server
+    // theo lô mỗi khi poll timer chạy — không đụng gì tới việc ghi Moonlight-*.log cục bộ như cũ.
+    static void queueLogLine(const QString& line);
+    void shipLogs();
 
 signals:
     void activityLogChanged();
@@ -78,4 +85,8 @@ private:
     void checkPendingHost();
     bool m_Enrolled = false;
     bool m_RefreshInFlight = false;
+
+    static QMutex s_LogQueueMutex;
+    static QStringList s_LogQueue; // chờ gửi; đầy thì bỏ dòng cũ nhất (mất mạng lâu)
+    bool m_LogShipInFlight = false;
 };

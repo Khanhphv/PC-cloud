@@ -79,7 +79,14 @@ func (m *machine) run(ctx context.Context, url, token string, backfill, step, li
 			return nil
 		case t := <-tick.C:
 			m.step(t, live, loc)
-			if err := m.send(conn, proto.TypeMetrics, t, m.metrics(t, live, loc)); err != nil {
+			metrics := m.metrics(t, live, loc)
+			if err := m.send(conn, proto.TypeMetrics, t, metrics); err != nil {
+				return err
+			}
+			// Log giả lập — để test trang /admin/logs/devices trên pc-server mà không cần
+			// máy Windows thật chạy pc-agent (xem CLAUDE.md § log tập trung giai đoạn dev).
+			logLines := proto.AgentLog{Lines: []string{simLogLine(t, m, metrics)}}
+			if err := m.send(conn, proto.TypeAgentLog, t, logLines); err != nil {
 				return err
 			}
 			if t.Sub(lastNet) >= 2*time.Hour {
@@ -179,6 +186,17 @@ func (m *machine) networkTest(t time.Time, loc *time.Location, trigger string) p
 	}
 	nt.MappedAddrs = []string{v.publicIP + ":" + fmt.Sprint(40000+r.Intn(20000))}
 	return nt
+}
+
+// simLogLine: dòng log giả theo đúng khuôn log.Printf (giờ + nội dung) của pc-agent thật, chỉ
+// đủ để thấy luồng agent.log -> device_logs -> /admin/logs/devices hoạt động khi test.
+func simLogLine(t time.Time, m *machine, x proto.Metrics) string {
+	status := "idle"
+	if m.busy {
+		status = "busy"
+	}
+	return fmt.Sprintf("%s [giả lập] %s cpu=%.1f%% ram=%.1f%% idle=%ds (không phải agent thật)",
+		t.Format("2006/01/02 15:04:05"), status, x.CPUPct, x.RAMPct, x.IdleSec)
 }
 
 func (m *machine) send(conn *websocket.Conn, typ string, t time.Time, data any) error {

@@ -242,6 +242,8 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     m_PcCloudPollTimer = new QTimer(this);
     connect(m_PcCloudPollTimer, &QTimer::timeout,
             m_PcCloudClient, &PcCloudClient::refreshHosts);
+    connect(m_PcCloudPollTimer, &QTimer::timeout,
+            m_PcCloudClient, &PcCloudClient::shipLogs);
     m_PcCloudPollTimer->start(10000);
     m_PcCloudClient->refreshHosts();
 

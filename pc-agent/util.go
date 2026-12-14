@@ -20,12 +20,18 @@ func exeDir() string {
 	return filepath.Dir(exe)
 }
 
-func setupLog(path string) {
+// setupLog cấu hình log.Default() ghi ra console + agent.log + extra (shipper gửi lên server,
+// xem logship.go), rồi trả về 1 logger riêng chỉ ghi console + agent.log (không qua extra) —
+// dùng cho nội dung không được phép rời máy host (vd mật khẩu quản trị Sunshine, xem
+// hostsetup.Config.CredsLog) mà không phải lọc bằng chuỗi ký tự, dễ bỏ sót/lọc nhầm.
+func setupLog(path string, extra io.Writer) *log.Logger {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
-		return
+		return log.Default()
 	}
-	log.SetOutput(io.MultiWriter(os.Stdout, f))
+	local := io.MultiWriter(os.Stdout, f)
+	log.SetOutput(io.MultiWriter(local, extra))
+	return log.New(local, "", log.LstdFlags)
 }
 
 func loadOrCreateID(path string) string {

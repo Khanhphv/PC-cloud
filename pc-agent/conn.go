@@ -15,8 +15,12 @@ import (
 	"pc-agent/internal/proto"
 )
 
+// maxLogEnvelopesPerIteration: số envelope agent.log gửi tối đa mỗi vòng trước khi quay lại xét
+// ob — xem comment ở chỗ dùng.
+const maxLogEnvelopesPerIteration = 5
+
 func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
-	ob *outbox, pings *pingStats, cmds *cmdHandler) error {
+	ob, logOb *outbox, pings *pingStats, cmds *cmdHandler) error {
 
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+token)
@@ -82,7 +86,9 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 	defer pingTick.Stop()
 
 	for {
-		// gửi hết message đang chờ (gồm cả message tích lại khi mất mạng)
+		// gửi hết message đang chờ (gồm cả message tích lại khi mất mạng) — ob (metrics/hello/
+		// host-status) trước, logOb (agent.log) sau: log dồn dập lúc lỗi không được chiếm chỗ
+		// của các message quan trọng hơn cho việc kết nối lại/pairing.
 		for {
 			env, ok := ob.Peek()
 			if !ok {
@@ -92,6 +98,22 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 				return err
 			}
 			ob.Pop()
+		}
+		// Tối đa maxLogEnvelopesPerIteration/lần, không xả hết logOb 1 mạch: sau khi mất mạng lâu
+		// rồi nối lại, logOb có thể tồn rất nhiều envelope — xả hết liền sẽ trễ việc quay lại
+		// kiểm tra ob (vd pair result vừa Push trong lúc đang xả) tới vòng for ngoài kế tiếp.
+		for i := 0; i < maxLogEnvelopesPerIteration; i++ {
+			env, ok := logOb.Peek()
+			if !ok {
+				break
+			}
+			if err := writeEnv(conn, env); err != nil {
+				return err
+			}
+			logOb.Pop()
+		}
+		if _, ok := logOb.Peek(); ok {
+			continue // còn backlog logOb: lặp lại ngay (ob được xét lại ở đầu vòng), không chờ select
 		}
 
 		select {
@@ -106,6 +128,7 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 				return err
 			}
 		case <-ob.notify:
+		case <-logOb.notify:
 		case <-pingTick.C:
 			b := make([]byte, 8)
 			binary.BigEndian.PutUint64(b, pings.next())

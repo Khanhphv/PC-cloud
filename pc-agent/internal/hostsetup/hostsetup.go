@@ -68,6 +68,10 @@ type Config struct {
 	// ShowCreds: in user/mật khẩu quản trị Sunshine ra console + agent.log (CHỈ ở máy host,
 	// không gửi lên server). Bật mặc định trong giai đoạn phát triển, tắt bằng -show-creds=false.
 	ShowCreds bool
+	// CredsLog: logger riêng cho logCreds, KHÔNG được gắn vào log tập trung gửi lên server
+	// (khác log.Default() dùng cho log thường) — cô lập theo đường ghi, không dựa vào lọc theo
+	// chuỗi ký tự (dễ bỏ sót/lọc nhầm). Nil thì dùng log.Default() (vd trong test).
+	CredsLog *log.Logger
 }
 
 type Manager struct {
@@ -99,6 +103,9 @@ func New(cfg Config) *Manager {
 	}
 	if cfg.TailscaleSHA256 == "" && cfg.TailscaleMSI == DefaultTailscaleMSI {
 		cfg.TailscaleSHA256 = DefaultTailscaleSHA256
+	}
+	if cfg.CredsLog == nil {
+		cfg.CredsLog = log.Default()
 	}
 	return &Manager{cfg: cfg}
 }
@@ -361,7 +368,9 @@ func (m *Manager) configure(ctx context.Context, host string) error {
 }
 
 // logCreds in tài khoản quản trị Sunshine 1 lần mỗi khi agent khởi động hoặc khi tạo tài khoản mới.
-// Chỉ ghi ra console/agent.log trên máy host, không nằm trong HostStatus gửi lên server.
+// Ghi qua m.cfg.CredsLog (console/agent.log cục bộ, KHÔNG qua log.Default() nên không lọt vào
+// log tập trung gửi lên server — cô lập theo đường ghi, xem Config.CredsLog) trên máy host, không
+// nằm trong HostStatus gửi lên server.
 func (m *Manager) logCreds(port int) {
 	if !m.cfg.ShowCreds || m.creds == nil || m.credsLogged == m.creds {
 		return
@@ -369,7 +378,7 @@ func (m *Manager) logCreds(port int) {
 	if port <= 0 {
 		port = defaultPort
 	}
-	log.Printf("sunshine: [DEV] tài khoản quản trị: user=%s pass=%s | web UI: https://localhost:%d (file mã hóa: %s)",
+	m.cfg.CredsLog.Printf("sunshine: [DEV] tài khoản quản trị: user=%s pass=%s | web UI: https://localhost:%d (file mã hóa: %s)",
 		m.creds.User, m.creds.Pass, port+1, filepath.Join(m.cfg.Dir, credsFile))
 	m.credsLogged = m.creds
 }

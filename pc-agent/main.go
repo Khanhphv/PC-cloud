@@ -8,6 +8,7 @@
 //   - outbox.go:        hàng đợi message có giới hạn, giữ lại khi mất mạng.
 //   - pingstats.go:     đo RTT/jitter/loss qua ping-pong WebSocket.
 //   - util.go:          tiện ích nhỏ (log file, agent id, chuỗi, làm tròn số).
+//   - logship.go:       gửi log agent lên server theo lô (giám sát tập trung, giai đoạn dev).
 package main
 
 import (
@@ -72,7 +73,8 @@ func main() {
 		fmt.Println(agentVersion)
 		return
 	}
-	setupLog(filepath.Join(dir, "agent.log"))
+	ship := &logShipper{}
+	localLog := setupLog(filepath.Join(dir, "agent.log"), ship)
 	stunServers := splitCSV(*stunList)
 
 	if *once {
@@ -87,6 +89,8 @@ func main() {
 	defer stop()
 
 	ob := newOutbox(2000)
+	logOb := newOutbox(300) // riêng cho agent.log, xem logship.go
+	go logShipLoop(ctx, agentID, logOb, ship, 2*time.Second)
 	pings := &pingStats{}
 	netTrigger := make(chan string, 1)
 
@@ -113,6 +117,7 @@ func main() {
 	mgr := hostsetup.New(hostsetup.Config{
 		Mode: *sunMode, Dir: dir, SunshineMSI: *sunMSI, SunshineSHA256: *sunSHA,
 		TailscaleMSI: *tsMSI, TailscaleSHA256: *tsSHA, HasNVIDIA: hasNV, ShowCreds: *showCreds,
+		CredsLog: localLog,
 	})
 	hostRefresh := make(chan struct{}, 1)
 	go hostLoop(ctx, agentID, ob, mgr, *hostEvery, hostRefresh)
@@ -124,7 +129,7 @@ func main() {
 	backoff := time.Second
 	for ctx.Err() == nil {
 		started := time.Now()
-		err := runConn(ctx, *serverURL, *token, agentID, hello, ob, pings, cmds)
+		err := runConn(ctx, *serverURL, *token, agentID, hello, ob, logOb, pings, cmds)
 		if ctx.Err() != nil {
 			break
 		}

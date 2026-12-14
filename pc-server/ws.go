@@ -3,6 +3,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"sync"
@@ -133,6 +134,12 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 			recordHealth(agentID, env.Data, c)
 			continue
 		}
+		if env.Type == proto.TypeAgentLog {
+			if err := handleAgentLog(agentID, env.Data); err != nil {
+				log.Printf("[%s] lưu agent.log lỗi: %v", agentID, err)
+			}
+			continue
+		}
 		if err := store(env, remote); err != nil {
 			log.Printf("[%s] lưu %s lỗi: %v", agentID, env.Type, err)
 		} else if env.Type == proto.TypeHello {
@@ -237,6 +244,22 @@ func recordHealth(agentID string, data json.RawMessage, c *agentConn) {
 	h.received = time.Now()
 	c.health.Store(&h)
 	touch(agentID, h.received.Unix())
+}
+
+// handleAgentLog: lô dòng log agent gửi lên (xem proto.TypeAgentLog) — tách riêng khỏi
+// handleWS để test được mà không cần dựng WebSocket thật.
+func handleAgentLog(agentID string, data json.RawMessage) error {
+	var al proto.AgentLog
+	if err := json.Unmarshal(data, &al); err != nil {
+		return err
+	}
+	// agent (logship.go) tự chia envelope theo maxLogEnvelopeBytes nên bình thường không bao giờ
+	// chạm ngưỡng này — chỉ là lớp chặn phụ, nhất quán với postClientLogs: bỏ cả lô thay vì
+	// âm thầm cắt rồi coi như đã lưu hết.
+	if len(al.Lines) > maxLinesPerDeviceLogRequest {
+		return fmt.Errorf("%d dòng vượt giới hạn %d, bỏ cả lô", len(al.Lines), maxLinesPerDeviceLogRequest)
+	}
+	return insertDeviceLogs("agent", agentID, al.Lines)
 }
 
 func onlineConn(id string) *agentConn {
