@@ -191,9 +191,10 @@ type FirewallStatus struct {
 }
 
 type PairRequest struct {
-	ReqID string `json:"req_id"`
-	PIN   string `json:"pin"`
-	Name  string `json:"name"`
+	AttemptID string `json:"attempt_id,omitempty"`
+	ReqID     string `json:"req_id"`
+	PIN       string `json:"pin"`
+	Name      string `json:"name"`
 }
 
 type PairResult struct {

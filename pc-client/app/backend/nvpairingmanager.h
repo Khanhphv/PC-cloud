@@ -21,7 +21,8 @@ public:
 
     ~NvPairingManager();
     bool prepareCloud(const QString& expectedUuid, const NvAddress& expectedAddress,
-                      std::shared_ptr<std::atomic_bool> cancelled, std::function<void()> requestSent);
+                      std::shared_ptr<std::atomic_bool> cancelled, const QString& attempt,
+                      std::function<void()> requestSent);
 
     PairState
     pair(QString appVersion, QString pin, QSslCertificate& serverCert, int certTimeoutMs = 0);
@@ -52,6 +53,7 @@ private:
     signMessage(const QByteArray& message);
 
     NvHTTP m_Http;
+    QString m_PairingDeviceName = QStringLiteral("roth");
     X509* m_Cert;
     EVP_PKEY* m_PrivateKey;
 };

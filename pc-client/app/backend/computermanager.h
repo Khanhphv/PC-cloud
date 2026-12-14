@@ -252,7 +252,7 @@ public:
 
     // Relay PIN đã dùng để pair xuống pc-server (host pc-cloud, xác định qua agentId).
     // Chỉ để log/debug phía server — không ảnh hưởng kết quả pairHost() ở trên.
-    void relayPinToPcCloud(QString agentId, QString uuid, QString pin);
+    void relayPinToPcCloud(QString agentId, QString uuid, QString pin, const QString& attempt);
 
     void quitRunningApp(NvComputer* computer);
 

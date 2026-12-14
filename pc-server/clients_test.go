@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/hex"
 	"net/http"
@@ -128,6 +129,29 @@ func TestDeviceAccess(t *testing.T) {
 	if err := db.QueryRow("SELECT status,moonlight_result FROM pair_attempts WHERE attempt_id='first'").Scan(&relay, &final); err != nil || relay != "accepted" || final != "failed" {
 		t.Fatalf("%s %s %v", relay, final, err)
 	}
+
+	t.Run("relay carries the client pairing attempt", func(t *testing.T) {
+		session.health.Store(&hostHealth{UUID: "uuid-a", Port: 47989, APIOK: true, received: time.Now()})
+		const attempt = "12345678-1234-4123-8123-123456789099"
+		r := httptest.NewRequest("POST", "https://server/api/v1/hosts/a/pair", strings.NewReader(
+			`{"attempt_id":"`+attempt+`","pin":"0123","name":"Client PC","uuid":"uuid-a","address":"10.0.0.1","port":47989}`))
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.SetPathValue("id", "a")
+		w := httptest.NewRecorder()
+		var calls int
+		relayGrantedPair(w, r, func(_ context.Context, agentID string, c *agentConn, req proto.PairRequest) (any, int, error) {
+			calls++
+			if agentID != "a" || c != session || req.AttemptID != attempt || req.PIN != "0123" || req.Name != "Client PC" {
+				t.Fatalf("unexpected relay: agent=%q request=%+v", agentID, req)
+			}
+			return nil, http.StatusOK, nil
+		})
+		if w.Code != http.StatusNoContent || calls != 1 {
+			t.Fatalf("relay returned HTTP %d with %d sends: %s", w.Code, calls, w.Body.String())
+		}
+	})
+	// Keep the availability assertions below independent of the pairing test.
+	session.health.Store(&stale)
 
 	if w := request("/api/v1/hosts/resolve?ip=10.0.0.1&port=47989", listClientHosts); strings.Count(w.Body.String(), "agent_id") != 2 {
 		t.Fatal(w.Body.String())

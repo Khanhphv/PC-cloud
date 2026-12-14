@@ -159,6 +159,36 @@ private slots:
         QCOMPARE(resolved.size(), 1);
     }
 
+    void pairRelayUsesHandshakeAttempt()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        QCoreApplication::setOrganizationName("PcCloudTests");
+        MockNetwork network;
+        network.responses.insert("/api/v1/clients/enroll", {204, {}});
+        network.responses.insert("/api/v1/hosts", {200,
+            R"([{"agent_id":"a","uuid":"u","address":"10.0.0.1","port":47989,"ready":true}])"});
+        network.responses.insert("/api/v1/hosts/a/pair", {204, {}});
+        PcCloudClient client(nullptr, &network);
+        QSignalSpy hosts(&client, &PcCloudClient::hostsReady);
+        QSignalSpy paired(&client, &PcCloudClient::pairRelayed);
+        client.refreshHosts();
+        QTRY_COMPARE(hosts.size(), 1);
+
+        const QString attempt = QStringLiteral("12345678-1234-4123-8123-123456789012");
+        client.pairHost("a", "u", "0123", "Client PC", attempt);
+        QTRY_COMPARE(paired.size(), 1);
+        QVERIFY(paired.first().at(1).toBool());
+
+        const int request = network.urls.indexOf(QUrl("https://example.test/api/v1/hosts/a/pair"));
+        QVERIFY(request >= 0);
+        const auto body = QJsonDocument::fromJson(network.bodies[request]).object();
+        QCOMPARE(body.value("attempt_id").toString(), attempt);
+        QCOMPARE(body.value("name").toString(), QStringLiteral("Client PC"));
+    }
+
     void identitySurvivesRetryAndRestart()
     {
         QTemporaryDir dir;

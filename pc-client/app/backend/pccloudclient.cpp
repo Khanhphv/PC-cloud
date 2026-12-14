@@ -448,7 +448,7 @@ void PcCloudClient::subscribe()
     });
 }
 
-void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name)
+void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name, const QString& attempt)
 {
     if (!m_Enrolled || QUrl(serverUrl()).scheme() != QStringLiteral("https")) {
         logActivity(tr("Pair %1 thất bại: thiết bị chưa đăng ký qua HTTPS (enrolled=%2).").arg(agentId, m_Enrolled ? "true" : "false"));
@@ -473,7 +473,6 @@ void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const 
         emit pairRelayed(agentId, false, tr("Thông tin host đã thay đổi."));
         return;
     }
-    const QString attempt = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_Attempts.insert(agentId, attempt);
     body["attempt_id"] = attempt;
     body["pin"] = pin;

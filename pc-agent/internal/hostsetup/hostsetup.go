@@ -454,9 +454,10 @@ func (m *Manager) sunshineStatus(ctx context.Context) proto.SunshineStatus {
 // ---------- lệnh từ server ----------
 
 // Pair nhập PIN do Moonlight hiển thị để ghép nối thiết bị của khách.
-func (m *Manager) Pair(ctx context.Context, pin, name string) error {
+func (m *Manager) Pair(ctx context.Context, req proto.PairRequest) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	pin, name := req.PIN, req.Name
 	if len(pin) != 4 {
 		return errors.New("PIN phải có 4 chữ số")
 	}
@@ -469,7 +470,17 @@ func (m *Manager) Pair(ctx context.Context, pin, name string) error {
 	if m.creds == nil {
 		return errors.New("agent chưa có tài khoản quản trị Sunshine")
 	}
-	body, _ := json.Marshal(map[string]string{"pin": pin, "name": name})
+	payload := map[string]string{"pin": pin, "name": name}
+	if req.AttemptID != "" {
+		id, err := m.waitForSunshinePairing(ctx, "pc-cloud-"+req.AttemptID)
+		if err != nil {
+			return err
+		}
+		if id != "" {
+			payload["pairing_id"] = id
+		}
+	}
+	body, _ := json.Marshal(payload)
 	code, resp, err := m.api(ctx, "POST", "/api/pin", body)
 	if err != nil {
 		return err
@@ -487,6 +498,61 @@ func (m *Manager) Pair(ctx context.Context, pin, name string) error {
 		}
 	}
 	return nil
+}
+
+// waitForSunshinePairing matches the name sent in the client's getservercert request.
+// The relay can arrive before Sunshine has registered that request.
+func (m *Manager) waitForSunshinePairing(ctx context.Context, name string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		code, body, err := m.api(ctx, http.MethodGet, "/api/pin", nil)
+		if err != nil {
+			return "", err
+		}
+		switch code {
+		case http.StatusNotFound, http.StatusMethodNotAllowed:
+			// Older versions only support POST /api/pin with no pairing ID.
+			return "", nil
+		case http.StatusOK:
+		default:
+			return "", fmt.Errorf("Sunshine pending pairing API: HTTP %d", code)
+		}
+
+		var pending struct {
+			Pairings []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"pairings"`
+		}
+		if err := json.Unmarshal(body, &pending); err != nil || pending.Pairings == nil {
+			return "", errors.New("Sunshine trả về danh sách ghép nối không hợp lệ")
+		}
+		var id string
+		for _, pairing := range pending.Pairings {
+			if pairing.Name != name {
+				continue
+			}
+			if id != "" {
+				return "", errors.New("Sunshine có nhiều phiên ghép nối cùng tên")
+			}
+			if decoded, err := hex.DecodeString(pairing.ID); err != nil || len(decoded) != 16 {
+				return "", errors.New("Sunshine trả về mã phiên ghép nối không hợp lệ")
+			}
+			id = pairing.ID
+		}
+		if id != "" {
+			return id, nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("không thấy phiên ghép nối trên Sunshine: %w", ctx.Err())
+		case <-ticker.C:
+		}
+	}
 }
 
 // ---------- API nội bộ Sunshine ----------

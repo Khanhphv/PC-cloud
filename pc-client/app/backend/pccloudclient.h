@@ -38,7 +38,7 @@ public:
     bool tailscaleSetupAvailable() const;
     void setupTailscale(const QString& agentId);
 
-    void pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name);
+    void pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name, const QString& attempt);
 
     // Log tập trung (giai đoạn dev, xem CLAUDE.md): mọi dòng log Qt/SDL/ffmpeg của app đi qua
     // logToLoggerStream() (main.cpp) được queueLogLine() giữ lại, shipLogs() gửi lên pc-server

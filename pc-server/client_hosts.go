@@ -176,6 +176,10 @@ func authorizedHost(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func pairGrantedHost(w http.ResponseWriter, r *http.Request) {
+	relayGrantedPair(w, r, sendPair)
+}
+
+func relayGrantedPair(w http.ResponseWriter, r *http.Request, relay func(context.Context, string, *agentConn, proto.PairRequest) (any, int, error)) {
 	agentID := r.PathValue("id")
 	var body struct {
 		Attempt                  string `json:"attempt_id"`
@@ -244,7 +248,7 @@ func pairGrantedHost(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		return
 	}
-	_, status, err = sendPair(r.Context(), agentID, c, body.PIN, body.Name)
+	_, status, err = relay(r.Context(), agentID, c, proto.PairRequest{AttemptID: body.Attempt, PIN: body.PIN, Name: body.Name})
 	if err != nil {
 		log.Printf("[%s] pair relay: lỗi gửi lệnh qua WebSocket: %v", agentID, err)
 		status = 502

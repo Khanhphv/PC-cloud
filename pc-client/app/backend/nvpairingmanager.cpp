@@ -265,12 +265,14 @@ NvPairingManager::saltPin(const QByteArray& salt, QString pin)
 }
 
 bool NvPairingManager::prepareCloud(const QString& expectedUuid, const NvAddress& expectedAddress,
-                                    std::shared_ptr<std::atomic_bool> cancelled, std::function<void()> requestSent)
+                                    std::shared_ptr<std::atomic_bool> cancelled, const QString& attempt,
+                      std::function<void()> requestSent)
 {
     m_Http.pairingCancelled = std::move(cancelled);
     if (m_Http.address() != expectedAddress || expectedUuid.isEmpty()) return false;
     const auto info = m_Http.getServerInfo(NvHTTP::NVLL_ERROR, true);
     if (NvHTTP::getXmlString(info, "uniqueid") != expectedUuid) return false;
+    m_PairingDeviceName = QStringLiteral("pc-cloud-") + attempt;
     m_Http.onCertificateRequestSent = std::move(requestSent);
     return true;
 }
@@ -304,7 +306,7 @@ NvPairingManager::pair(QString appVersion, QString pin, QSslCertificate& serverC
 
     QString getCert = m_Http.openConnectionToString(m_Http.m_BaseUrlHttp,
                                                     "pair",
-                                                    "devicename=roth&updateState=1&phrase=getservercert&salt=" +
+                                                    "devicename=" + m_PairingDeviceName + "&updateState=1&phrase=getservercert&salt=" +
                                                     salt.toHex() + "&clientcert=" + IdentityManager::get()->getCertificate().toHex(),
                                                     certTimeoutMs);
     NvHTTP::verifyResponseStatus(getCert);

@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QSysInfo>
 #include <QDateTime>
+#include <QUuid>
 
 #include <algorithm>
 #include <utility>
@@ -666,12 +667,13 @@ private:
 
         try {
            if (m_Cancelled) {
-               auto notify = [manager=m_ComputerManager, agent=m_Agent, uuid=m_ExpectedUuid, pin=m_Pin, cancelled=m_Cancelled]() {
-                   QMetaObject::invokeMethod(manager, [manager, agent, uuid, pin, cancelled]() {
-                       if (!cancelled->load()) manager->relayPinToPcCloud(agent, uuid, pin);
+               const QString attempt = QUuid::createUuid().toString(QUuid::WithoutBraces);
+               auto notify = [manager=m_ComputerManager, agent=m_Agent, uuid=m_ExpectedUuid, pin=m_Pin, cancelled=m_Cancelled, attempt]() {
+                   QMetaObject::invokeMethod(manager, [manager, agent, uuid, pin, cancelled, attempt]() {
+                       if (!cancelled->load()) manager->relayPinToPcCloud(agent, uuid, pin, attempt);
                    }, Qt::QueuedConnection);
                };
-               if (!pairingManager.prepareCloud(m_ExpectedUuid, m_ExpectedAddress, m_Cancelled, notify)) {
+               if (!pairingManager.prepareCloud(m_ExpectedUuid, m_ExpectedAddress, m_Cancelled, attempt, notify)) {
                    emit pairingCompleted(m_Computer, tr("Địa chỉ hoặc UUID của host đã thay đổi."));
                    return;
                }
@@ -740,13 +742,13 @@ void ComputerManager::cancelCloudPair(const QString& agent)
     if (auto cancelled = m_ActivePairs.value(agent)) cancelled->store(true);
 }
 
-void ComputerManager::relayPinToPcCloud(QString agentId, QString uuid, QString pin)
+void ComputerManager::relayPinToPcCloud(QString agentId, QString uuid, QString pin, const QString& attempt)
 {
     if (agentId.isEmpty()) {
         return;
     }
 
-    m_PcCloudClient->pairHost(agentId, uuid, pin, QSysInfo::machineHostName());
+    m_PcCloudClient->pairHost(agentId, uuid, pin, QSysInfo::machineHostName(), attempt);
 }
 
 class PendingQuitTask : public QObject, public QRunnable

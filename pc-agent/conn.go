@@ -178,7 +178,7 @@ func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 		go func() {
 			log.Printf("server yêu cầu ghép nối Moonlight (%s)", req.Name)
 			res := proto.PairResult{ReqID: req.ReqID, OK: true}
-			if err := h.mgr.Pair(ctx, req.PIN, req.Name); err != nil {
+			if err := h.mgr.Pair(ctx, req); err != nil {
 				res.OK, res.Error = false, err.Error()
 				log.Printf("ghép nối lỗi: %v", err)
 			} else {

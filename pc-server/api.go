@@ -205,7 +205,7 @@ func doPair(ctx context.Context, agentID, pin, name string) (any, int, error) {
 	if c == nil {
 		return map[string]string{"error": "agent không online"}, http.StatusNotFound, nil
 	}
-	return sendPair(ctx, agentID, c, pin, name)
+	return sendPair(ctx, agentID, c, proto.PairRequest{PIN: pin, Name: name})
 }
 
 func validPairPIN(pin string) bool {
@@ -220,10 +220,10 @@ func validPairPIN(pin string) bool {
 	return true
 }
 
-func sendPair(ctx context.Context, agentID string, c *agentConn, pin, name string) (any, int, error) {
+func sendPair(ctx context.Context, agentID string, c *agentConn, req proto.PairRequest) (any, int, error) {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
-	req := proto.PairRequest{ReqID: hex.EncodeToString(b), PIN: pin, Name: name}
+	req.ReqID = hex.EncodeToString(b)
 	ch := make(chan proto.PairResult, 1)
 	pairMu.Lock()
 	pairWaiters[req.ReqID] = pairWaiter{c, ch}
