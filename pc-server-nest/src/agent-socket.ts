@@ -1,0 +1,207 @@
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { WebSocket, WebSocketServer } from 'ws';
+import { Settings } from './settings';
+import { ManageUpdates } from './updates/manage-updates.use-case';
+import { Telemetry } from './telemetry';
+import type { HostHealth, LiveHost } from './hosts/host-directory.use-case';
+import type { PairCommand, PairRelay } from './hosts/pair-host.use-case';
+import { UpdateHostStatus } from './hosts/update-host-status.use-case';
+import { fromTLSProxy, isSecure, matchingToken } from './request-security';
+
+function validOrigin(request: IncomingMessage): boolean {
+  const { origin, host } = request.headers;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host.toLowerCase() === host?.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+type PairReply = { status: number; body: object };
+
+interface Connection extends LiveHost {
+  socket: WebSocket;
+  status?: AbortController;
+  setupSent: boolean;
+  pairs: Map<string, (reply: PairReply) => void>;
+}
+
+@Injectable()
+export class AgentSocket implements OnModuleDestroy, PairRelay {
+  private readonly server = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+  private readonly connections = new Map<string, Connection>();
+  private readonly logger = new Logger(AgentSocket.name);
+  private httpServer?: Server;
+
+  constructor(
+    private readonly settings: Settings,
+    private readonly telemetry: Telemetry,
+    private readonly updateHostStatus: UpdateHostStatus,
+    private readonly updates: ManageUpdates,
+  ) {}
+
+  attach(server: Server) {
+    this.httpServer = server;
+    server.on('upgrade', this.upgrade);
+  }
+
+  isOnline(agentId: string): boolean {
+    return this.connections.get(agentId)?.socket.readyState === WebSocket.OPEN;
+  }
+
+  live(agentId: string): LiveHost | undefined {
+    return this.isOnline(agentId) ? this.connections.get(agentId) : undefined;
+  }
+
+  send(agentId: string, type: string, data?: object): Promise<boolean> {
+    return this.sendOn(this.connections.get(agentId), type, data);
+  }
+
+  private sendOn(connection: Connection | undefined, type: string, data?: object): Promise<boolean> {
+    if (!connection || connection.socket.readyState !== WebSocket.OPEN) return Promise.resolve(false);
+    return new Promise((resolve) => connection.socket.send(JSON.stringify({ type, data }), (error) => resolve(!error)));
+  }
+
+  pair(agentId: string, command: PairCommand, signal?: AbortSignal): Promise<PairReply> {
+    const connection = this.connections.get(agentId);
+    if (!connection?.secure || !this.isOnline(agentId)) {
+      return Promise.resolve({ status: 503, body: { error: 'secure agent unavailable' } });
+    }
+    if (connection.pairs.size >= 32 || signal?.aborted) {
+      return Promise.resolve({ status: 503, body: { error: 'relay unavailable' } });
+    }
+
+    const requestId = randomBytes(8).toString('hex');
+    return new Promise((resolve) => {
+      const finish = (reply: PairReply) => {
+        clearTimeout(timeout);
+        connection.pairs.delete(requestId);
+        signal?.removeEventListener('abort', abort);
+        resolve(reply);
+      };
+      const abort = () => finish({ status: 502, body: { error: 'relay incomplete' } });
+      const timeout = setTimeout(() => finish({
+        status: 504, body: { error: 'agent không phản hồi' },
+      }), 20_000);
+      signal?.addEventListener('abort', abort, { once: true });
+      connection.pairs.set(requestId, finish);
+      void this.sendOn(connection, 'sunshine.pair', { ...command, req_id: requestId })
+        .then((sent) => { if (!sent) abort(); }, abort);
+    });
+  }
+
+  onModuleDestroy() {
+    this.httpServer?.off('upgrade', this.upgrade);
+    for (const connection of this.connections.values()) {
+      connection.status?.abort();
+      connection.socket.terminate();
+    }
+    this.connections.clear();
+    this.server.close();
+  }
+
+  private readonly upgrade = (request: IncomingMessage, transport: Duplex, head: Buffer) => {
+    const path = request.url?.split('?', 1)[0];
+    const agentId = request.headers['x-agent-id'];
+
+    if (path !== '/ws') return this.reject(transport, '404 Not Found');
+    if (!matchingToken(request.headers.authorization, 'Bearer ' + this.settings.agentToken)) {
+      return this.reject(transport, '401 Unauthorized');
+    }
+    if (typeof agentId !== 'string' || !agentId) {
+      return this.reject(transport, '400 Bad Request');
+    }
+    if (!validOrigin(request)) return this.reject(transport, '403 Forbidden');
+
+    this.server.handleUpgrade(request, transport, head, (socket) => {
+      const previous = this.connections.get(agentId);
+      const connection: Connection = {
+        socket, setupSent: false, secure: isSecure(request, this.settings.proxySecret), pairs: new Map(),
+      };
+      this.connections.set(agentId, connection);
+      previous?.status?.abort();
+      previous?.socket.terminate();
+      const proxyPeer = request.headers['x-pc-cloud-peer'];
+      const remote = fromTLSProxy(request, this.settings.proxySecret) && typeof proxyPeer === 'string'
+        ? proxyPeer : request.socket.remoteAddress ?? '';
+      this.accept(agentId, connection, remote);
+    });
+  };
+
+  private reject(transport: Duplex, status: string) {
+    transport.on('error', () => transport.destroy());
+    transport.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+  }
+
+  private accept(agentId: string, connection: Connection, remote: string) {
+    const { socket } = connection;
+    const requestSetup = () => {
+      const { hostKey, loginServer } = this.settings.headscale;
+      if (!connection.secure || !hostKey || connection.setupSent || socket.readyState !== WebSocket.OPEN) return;
+      connection.setupSent = true;
+      socket.send(JSON.stringify({
+        type: 'tailscale.setup',
+        data: { auth_key: hostKey, login_server: loginServer },
+      }), (error) => {
+        if (error) connection.setupSent = false;
+      });
+    };
+    const sendUpdate = (type: string, data: object) => this.sendOn(connection, type, data);
+    const logUpdateFailure = () => this.logger.warn('Could not process agent update');
+    const idle = setTimeout(() => socket.terminate(), 120_000);
+    socket.on('error', () => this.logger.debug('Agent WebSocket error'));
+    socket.on('close', () => {
+      connection.status?.abort();
+      clearTimeout(idle);
+      for (const finish of connection.pairs.values()) {
+        finish({ status: 502, body: { error: 'relay incomplete' } });
+      }
+      if (this.connections.get(agentId) === connection) this.connections.delete(agentId);
+    });
+    socket.on('message', (data) => {
+      if (this.connections.get(agentId) !== connection) return;
+      idle.refresh();
+      try {
+        const message = JSON.parse(data.toString());
+        if (message?.type === 'host.status') {
+          connection.status?.abort();
+          connection.status = new AbortController();
+          void this.updateHostStatus.execute({
+            agentId, status: message.data, peer: remote,
+            signal: connection.status.signal, requestSetup,
+          }).catch(() => this.logger.warn('Discarded invalid or unsaved host status'));
+        } else if (message?.type === 'host.health') {
+          const health = message.data as Partial<HostHealth> | undefined;
+          if (typeof health?.uuid === 'string' && typeof health.api_ok === 'boolean' &&
+              Number.isInteger(health.port)) {
+            connection.health = { uuid: health.uuid, api_ok: health.api_ok, port: health.port!, received: Date.now() };
+            this.telemetry.touch(agentId);
+          }
+        } else if (message?.type === 'sunshine.pair.result') {
+          const result = message.data;
+          if (typeof result?.req_id === 'string' && typeof result.ok === 'boolean') {
+            connection.pairs.get(result.req_id)?.({
+              status: result.ok ? 200 : 502,
+              body: { req_id: result.req_id, ok: result.ok, ...(typeof result.error === 'string' ? { error: result.error } : {}) },
+            });
+          }
+        } else if (message?.type === 'agent.update-status') {
+          void this.updates.report(agentId, message.data, sendUpdate).catch(logUpdateFailure);
+        } else {
+          this.telemetry.receive(agentId, message, remote);
+          if (message?.type === 'hello' && message.data?.can_update === true &&
+              typeof message.data.agent_version === 'string') {
+            void this.updates.acknowledge(agentId, message.data.agent_version, sendUpdate).catch(logUpdateFailure);
+          }
+        }
+      } catch {
+        // Payloads can contain device details. Keep invalid messages out of server logs.
+        this.logger.warn('Discarded invalid or unsaved agent message');
+      }
+    });
+  }
+}

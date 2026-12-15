@@ -1,0 +1,39 @@
+import { Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { DatabaseSync } from 'node:sqlite';
+import { schema } from './schema';
+import { Settings } from './settings';
+
+@Injectable()
+export class Database implements OnApplicationShutdown {
+  readonly connection: DatabaseSync;
+
+  constructor(settings: Settings) {
+    this.connection = new DatabaseSync(settings.databasePath);
+    try {
+      this.connection.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;');
+      this.connection.exec('BEGIN IMMEDIATE');
+      try {
+        this.connection.exec(schema);
+        const columns = new Set(this.connection.prepare('PRAGMA table_info(agents)').all().map((column) => column.name));
+        const additions = [
+          ['host_json', 'TEXT'], ['connect_mode', 'TEXT'], ['connect_addr', 'TEXT'],
+          ['connect_checked', 'INTEGER'], ['connect_detail', 'TEXT'],
+        ];
+        for (const [name, type] of additions) {
+          if (!columns.has(name)) this.connection.exec(`ALTER TABLE agents ADD COLUMN ${name} ${type}`);
+        }
+        this.connection.exec('COMMIT');
+      } catch (error) {
+        this.connection.exec('ROLLBACK');
+        throw error;
+      }
+    } catch (error) {
+      this.connection.close();
+      throw error;
+    }
+  }
+
+  onApplicationShutdown() {
+    this.connection.close();
+  }
+}

@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Database } from '../src/database';
+import { pairingSchemaV1 } from '../src/schema';
+import { Settings } from '../src/settings';
+import { HostsSqlite } from '../src/hosts/hosts-sqlite';
+import { deviceTokenHash, EnrollClientDevice } from '../src/hosts/client-device.use-case';
+import { IssueHeadscaleKey } from '../src/hosts/issue-headscale-key.use-case';
+import { publicAddress } from '../src/hosts/public-address';
+import { HostConnection, UpdateHostStatus } from '../src/hosts/update-host-status.use-case';
+
+test('host status prefers direct access and requests Headscale only when usable', async () => {
+  let installed = 0;
+  let direct = true;
+  const saved: HostConnection[] = [];
+  const update = new UpdateHostStatus({
+    latestStunAddress: () => '',
+    saveStatus: (_id, _status, _checked, connection) => { saved.push(connection); },
+  }, async () => direct);
+  const status = { sunshine: { running: true }, tailscale: { ip: '100.64.0.8' } };
+  const input = {
+    agentId: 'host', peer: '1.1.1.1', signal: new AbortController().signal,
+    requestSetup: () => { installed++; },
+  };
+  await update.execute({ ...input, status });
+  assert.equal(saved.at(-1)?.mode, 'public');
+  assert.equal(saved.at(-1)?.address, input.peer);
+  direct = false;
+  await update.execute({ ...input, status });
+  assert.equal(saved.at(-1)?.mode, 'tailscale');
+  assert.equal(saved.at(-1)?.address, status.tailscale.ip);
+  await update.execute({
+    ...input, status: { sunshine: status.sunshine, firewall: { checked: true, open: false } },
+  });
+  assert.equal(saved.at(-1)?.mode, 'none');
+  await update.execute({ ...input, status: { sunshine: { running: false } } });
+  assert.equal(installed, 0);
+  await update.execute({ ...input, status: { sunshine: status.sunshine } });
+  assert.equal(saved.at(-1)?.mode, 'none');
+  assert.equal(installed, 1);
+  await assert.rejects(update.execute({ ...input, status: { sunshine: { port: 65536 } } }));
+});
+
+test('a superseded public probe cannot overwrite later host status or request setup', async () => {
+  const saved: HostConnection[] = [];
+  let installed = 0;
+  const abort = new AbortController();
+  let resolve!: (open: boolean) => void;
+  const probe = new Promise<boolean>((done) => { resolve = done; });
+  const update = new UpdateHostStatus({
+    latestStunAddress: () => '',
+    saveStatus: (_id, _status, _checked, connection) => { saved.push(connection); },
+  }, () => probe);
+  const input = {
+    agentId: 'host', peer: '1.1.1.1', signal: abort.signal,
+    status: { sunshine: { running: true } }, requestSetup: () => { installed++; },
+  };
+  const pending = update.execute(input);
+  abort.abort();
+  await update.execute({
+    ...input, peer: '', signal: new AbortController().signal,
+    status: { ...input.status, tailscale: { ip: '100.64.0.9' } },
+  });
+  resolve(false);
+  await pending;
+  assert.deepEqual(saved.map(({ mode, address }) => [mode, address]), [['tailscale', '100.64.0.9']]);
+  assert.equal(installed, 0);
+});
+
+test('host status uses a public STUN IP only when the observed peer is unavailable', async () => {
+  let stun = '8.8.4.4';
+  let open = true;
+  const reads: string[] = [];
+  const probes: [string, number][] = [];
+  const saved: HostConnection[] = [];
+  const store = {
+    latestStunAddress: (id: string) => { reads.push(id); return stun; },
+    saveStatus: (_id: string, _status: object, _checked: number, connection: HostConnection) => {
+      saved.push(connection);
+    },
+  };
+  const update = new UpdateHostStatus(store, async (ip, port) => {
+    probes.push([ip, port]);
+    return open;
+  });
+  const input = {
+    agentId: 'host', peer: '172.18.0.2', signal: new AbortController().signal,
+    status: { sunshine: { running: true, port: 48089 }, tailscale: { ip: '100.64.0.8' } },
+    requestSetup: () => assert.fail('Tailscale is already installed'),
+  };
+
+  await update.execute(input);
+  assert.deepEqual(probes, [['8.8.4.4', 48089]]);
+  assert.deepEqual(saved.at(-1), {
+    mode: 'public', address: '8.8.4.4', detail: { public_ip: '8.8.4.4', public_tcp_48089: 'open' },
+  });
+  open = false;
+  await update.execute({ ...input, peer: '1.1.1.1' });
+  assert.deepEqual(reads, ['host']);
+  assert.deepEqual(probes.at(-1), ['1.1.1.1', 48089]);
+  assert.equal(saved.at(-1)?.mode, 'tailscale');
+  await update.execute(input);
+  assert.deepEqual(probes.at(-1), ['8.8.4.4', 48089]);
+  assert.equal(saved.at(-1)?.address, '100.64.0.8');
+
+  const before = probes.length;
+  for (stun of ['127.0.0.1', '::ffff:7f00:1', '192.168.1.5', '100.64.0.8', '203.0.113.8', 'sunshine.test']) {
+    await update.execute(input);
+    assert.equal(saved.at(-1)?.mode, 'tailscale');
+  }
+  assert.equal(probes.length, before);
+});
+
+test('public TCP checks reject local, private, carrier NAT and invalid peers', () => {
+  for (const ip of ['::1', '::ffff:127.0.0.1', 'fe80::1', '192.168.1.1', '100.127.2.1', 'localhost', '2001:db8::1', '3fff::1']) {
+    assert.equal(publicAddress(ip), '');
+  }
+  assert.equal(publicAddress('::ffff:1.1.1.1'), '1.1.1.1');
+});
+
+test('SQLite returns the latest nonempty STUN observation for the same agent', (t) => {
+  const settings = new Settings('agent', 'api', ':memory:');
+  const database = new Database(settings);
+  t.after(() => database.onApplicationShutdown());
+  const hosts = new HostsSqlite(database, settings);
+  const add = database.connection.prepare('INSERT INTO network_tests(agent_id,ts,public_ip) VALUES(?,?,?)');
+  add.run('host', 120, '1.1.1.1');
+  add.run('host', 110, '8.8.8.8'); // Backfill can arrive after the latest observation.
+  add.run('host', 120, '8.8.4.4');
+  add.run('host', 130, '');
+  add.run('other-host', 140, '9.9.9.9');
+
+  assert.equal(hosts.latestStunAddress('host'), '8.8.4.4');
+  assert.equal(hosts.latestStunAddress('missing'), '');
+});
+
+test('enrollment rate limits a peer and validates request size before writing', () => {
+  let writes = 0;
+  const enroll = new EnrollClientDevice({ enroll: () => { writes++; return true; } });
+  const form = {
+    peer: 'client', body: { client_id: '00000000-0000-4000-8000-000000000001', name: 'PC' },
+    authorization: 'Bearer ' + 'ab'.repeat(32),
+  };
+  assert.equal(enroll.execute({ ...form, bodySize: 2049 }), 'invalid');
+  for (let count = 1; count < 30; count++) {
+    assert.equal(enroll.execute({ ...form, bodySize: 80 }), 'enrolled');
+  }
+  assert.equal(enroll.execute({ ...form, bodySize: 80 }), 'rate-limited');
+  assert.equal(writes, 29);
+});
+
+test('revoking a grant while Headscale issues a key prevents returning that key', async () => {
+  let granted = true;
+  const issue = new IssueHeadscaleKey({
+    deviceId: () => 'client',
+    hostMode: () => granted ? 'tailscale' : undefined,
+    minimumClientVersion: () => undefined,
+  }, {
+    available: true,
+    issue: async () => {
+      granted = false;
+      return { login_server: 'https://headscale.test', auth_key: 'pool-test-key' };
+    },
+  });
+  assert.deepEqual(await issue.execute('host', 'Bearer ' + 'ab'.repeat(32)), { status: 'denied' });
+});
+
+test('SQLite migrates Go pairing schema v1 and keeps enrolled clients and grants', (t) => {
+  const settings = new Settings('agent', 'api', ':memory:');
+  const database = new Database(settings);
+  t.after(() => database.onApplicationShutdown());
+  const db = database.connection;
+  db.exec(pairingSchemaV1);
+  const digest = deviceTokenHash('Bearer ' + 'ab'.repeat(32))!;
+  db.prepare('INSERT INTO clients(client_id,name,token_hash,created_at,last_seen) VALUES(?,?,?,?,?)')
+    .run('client', 'Player', digest, 0, 0);
+  db.exec(`
+    INSERT INTO agents(agent_id,connect_mode) VALUES('agent','tailscale');
+    INSERT INTO client_host_access(client_id,agent_id,granted_at) VALUES('client','agent',0);
+    INSERT INTO pair_attempts(attempt_id,client_id,agent_id,created_at,updated_at,status)
+    VALUES('attempt','client','agent',0,0,'pending');
+  `);
+
+  const hosts = new HostsSqlite(database, settings);
+  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 2);
+  assert.equal(hosts.deviceId(digest), 'client');
+  assert.equal(hosts.hostMode('client', 'agent'), 'tailscale');
+  assert.equal(db.prepare('SELECT moonlight_result FROM pair_attempts').get()?.moonlight_result, null);
+  assert.equal(new HostsSqlite(database, settings).hostMode('client', 'agent'), 'tailscale');
+});

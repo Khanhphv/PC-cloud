@@ -1,0 +1,100 @@
+import 'reflect-metadata';
+import {
+  Controller, DynamicModule, Get, Headers, Module, Query, UnauthorizedException,
+} from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { AgentSocket } from './agent-socket';
+import { Database } from './database';
+import { ClientApiController } from './hosts/client-api.controller';
+import { ListClientHosts } from './hosts/host-directory.use-case';
+import { PairHost } from './hosts/pair-host.use-case';
+import { ManageUpdates } from './updates/manage-updates.use-case';
+import { ReleaseCatalog } from './updates/release-catalog';
+import { UpdatesSqlite } from './updates/updates-sqlite';
+import { UpdatesController } from './updates/updates.controller';
+import { VersionPolicy } from './updates/version-policy';
+import { EnrollClientDevice } from './hosts/client-device.use-case';
+import { HeadscaleHttp } from './hosts/headscale-http';
+import { HostsController } from './hosts/hosts-controller';
+import { HostsSqlite } from './hosts/hosts-sqlite';
+import { IssueHeadscaleKey } from './hosts/issue-headscale-key.use-case';
+import { probeSunshine } from './hosts/sunshine-tcp';
+import { UpdateHostStatus } from './hosts/update-host-status.use-case';
+import { matchingToken } from './request-security';
+import { AdminController } from './operations/admin.controller';
+import { AdminSqlite } from './operations/admin-sqlite';
+import { RecentLogs } from './operations/recent-logs';
+import { AgentQueries } from './operations/agent-queries';
+import { OperationsController } from './operations/operations.controller';
+import { Settings } from './settings';
+import { Telemetry } from './telemetry';
+
+@Controller('api/agents')
+class AgentsController {
+  constructor(
+    private readonly settings: Settings,
+    private readonly telemetry: Telemetry,
+    private readonly sockets: AgentSocket,
+  ) {}
+
+  @Get()
+  list(@Headers('authorization') authorization?: string, @Query('token') token?: unknown) {
+    if (!matchingToken(authorization, 'Bearer ' + this.settings.apiToken) &&
+        !matchingToken(typeof token === 'string' ? token : undefined, this.settings.apiToken)) {
+      throw new UnauthorizedException();
+    }
+
+    return this.telemetry.listAgents().map((agent) => ({
+      ...agent,
+      online: this.sockets.isOnline(agent.agent_id),
+    }));
+  }
+}
+
+@Module({
+  controllers: [AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController],
+  providers: [
+    Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
+    {
+      provide: ListClientHosts,
+      inject: [HostsSqlite, AgentSocket],
+      useFactory: (hosts: HostsSqlite, sockets: AgentSocket) => new ListClientHosts(hosts, (id) => sockets.live(id)),
+    },
+    {
+      provide: PairHost,
+      inject: [HostsSqlite, AgentSocket],
+      useFactory: (hosts: HostsSqlite, sockets: AgentSocket) => new PairHost(hosts, sockets),
+    },
+    {
+      provide: UpdateHostStatus,
+      inject: [HostsSqlite],
+      useFactory: (store: HostsSqlite) => new UpdateHostStatus(store, probeSunshine),
+    },
+    {
+      provide: EnrollClientDevice,
+      inject: [HostsSqlite],
+      useFactory: (store: HostsSqlite) => new EnrollClientDevice(store),
+    },
+    {
+      provide: IssueHeadscaleKey,
+      inject: [HostsSqlite, HeadscaleHttp],
+      useFactory: (store: HostsSqlite, headscale: HeadscaleHttp) => new IssueHeadscaleKey(store, headscale),
+    },
+  ],
+})
+class AppModule {
+  static withSettings(settings: Settings, logs: RecentLogs): DynamicModule {
+    return { module: AppModule, providers: [
+      { provide: Settings, useValue: settings }, { provide: RecentLogs, useValue: logs },
+    ] };
+  }
+}
+
+export async function createApp(settings: Settings, logger: false | undefined = undefined) {
+  const logs = new RecentLogs();
+  const app = await NestFactory.create(AppModule.withSettings(settings, logs), {
+    logger: logger === false ? false : logs, abortOnError: false, rawBody: true,
+  });
+  app.get(AgentSocket).attach(app.getHttpServer());
+  return app;
+}
