@@ -2,10 +2,11 @@ QT += core quick network quickcontrols2 svg
 CONFIG += c++17
 
 unix:!macx {
-    TARGET = moonlight
+    TARGET = pccloud
 } else {
     # On macOS, this is the name displayed in the global menu bar
-    TARGET = Moonlight
+    # Windows: ra PCCloud.exe (wix/Moonlight/Product.wxs, scripts/build-arch.bat, CI dùng tên này)
+    TARGET = PCCloud
 }
 
 include(../globaldefs.pri)
@@ -169,6 +170,7 @@ SOURCES += \
     backend/nvaddress.cpp \
     backend/nvapp.cpp \
     cli/pair.cpp \
+    appstyle.cpp \
     main.cpp \
     backend/computerseeker.cpp \
     backend/identitymanager.cpp \
@@ -210,6 +212,7 @@ SOURCES += \
     wm.cpp
 
 HEADERS += \
+    appstyle.h \
     SDL_compat.h \
     backend/nvaddress.h \
     backend/nvapp.h \
@@ -554,9 +557,9 @@ unix:!macx: {
 }
 win32 {
     RC_ICONS = moonlight.ico
-    QMAKE_TARGET_COMPANY = Moonlight Game Streaming Project
-    QMAKE_TARGET_DESCRIPTION = Moonlight Game Streaming Client
-    QMAKE_TARGET_PRODUCT = Moonlight
+    QMAKE_TARGET_COMPANY = PC Cloud
+    QMAKE_TARGET_DESCRIPTION = PC Cloud
+    QMAKE_TARGET_PRODUCT = PC Cloud
 
     CONFIG -= embed_manifest_exe
     QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$${PWD}/Moonlight.exe.manifest

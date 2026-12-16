@@ -2,7 +2,9 @@ import QtQuick 2.9
 import QtQuick.Controls 2.2
 import QtQuick.Layouts 1.3
 import QtQuick.Window 2.2
-import QtQuick.Controls.Material 2.2
+// Import trực tiếp để windeployqt đóng gói style này (style chọn ở runtime trong
+// appstyle.cpp, windeployqt chỉ copy style nào được import trong QML)
+import QtQuick.Controls.FluentWinUI3
 
 import ComputerManager 1.0
 import AutoUpdateChecker 1.0
@@ -24,13 +26,6 @@ ApplicationWindow {
 
     // This function runs prior to creation of the initial StackView item
     function doEarlyInit() {
-        // Override the background color to Material 2 colors for Qt 6.5+
-        // in order to improve contrast between GFE's placeholder box art
-        // and the background of the app grid.
-        if (SystemProperties.usesMaterial3Theme) {
-            Material.background = "#303030"
-        }
-
         SdlGamepadKeyNavigation.enable()
     }
 
@@ -304,8 +299,8 @@ ApplicationWindow {
 
             NavigableToolButton {
                 id: discordButton
-                visible: SystemProperties.hasBrowser &&
-                         stackView.currentItem instanceof SettingsView
+                // Ẩn: đây là Discord cộng đồng Moonlight, không phải kênh hỗ trợ PC Cloud
+                visible: false
 
                 iconSource: "qrc:/res/discord.svg"
 
@@ -366,7 +361,8 @@ ApplicationWindow {
 
             NavigableToolButton {
                 id: helpButton
-                visible: SystemProperties.hasBrowser
+                // Ẩn: trỏ tới wiki của Moonlight, PC Cloud chưa có trang hướng dẫn riêng
+                visible: false
 
                 iconSource: "qrc:/res/question_mark.svg"
 
@@ -377,6 +373,7 @@ ApplicationWindow {
 
                 Shortcut {
                     id: helpShortcut
+                    enabled: helpButton.visible
                     sequence: StandardKey.HelpContents
                     onActivated: helpButton.clicked()
                 }
@@ -468,7 +465,7 @@ ApplicationWindow {
 
     ErrorMessageDialog {
         id: noHwDecoderDialog
-        text: qsTr("No functioning hardware accelerated video decoder was detected by Moonlight. " +
+        text: qsTr("No functioning hardware accelerated video decoder was detected by PC Cloud. " +
                    "Your streaming performance may be severely degraded in this configuration.")
         helpText: qsTr("Click the Help button for more information on solving this problem.")
         helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Fixing-Hardware-Decoding-Problems"
@@ -477,7 +474,7 @@ ApplicationWindow {
     NavigableMessageDialog {
         id: wow64Dialog
         standardButtons: Dialog.Ok | Dialog.Cancel
-        text: qsTr("This version of Moonlight isn't optimized for your PC. Please download the '%1' version of Moonlight for the best streaming performance.").arg(SystemProperties.friendlyNativeArchName)
+        text: qsTr("This version of PC Cloud isn't optimized for your PC. Please download the '%1' version of PC Cloud for the best streaming performance.").arg(SystemProperties.friendlyNativeArchName)
         onAccepted: {
             Qt.openUrlExternally("https://github.com/moonlight-stream/moonlight-qt/releases");
         }
@@ -486,7 +483,7 @@ ApplicationWindow {
     ErrorMessageDialog {
         id: unmappedGamepadDialog
         property string unmappedGamepads : ""
-        text: qsTr("Moonlight detected gamepads without a mapping:") + "\n" + unmappedGamepads
+        text: qsTr("PC Cloud detected gamepads without a mapping:") + "\n" + unmappedGamepads
         helpTextSeparator: "\n\n"
         helpText: qsTr("Click the Help button for information on how to map your gamepads.")
         helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Gamepad-Mapping"
@@ -583,7 +580,7 @@ ApplicationWindow {
 
             CheckBox {
                 id: manualHost
-                text: qsTr("Thêm host Moonlight thủ công")
+                text: qsTr("Thêm host thủ công")
             }
             TextField {
                 id: editText

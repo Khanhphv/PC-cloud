@@ -44,7 +44,7 @@ public:
 
     // Log tập trung (giai đoạn dev, xem CLAUDE.md): mọi dòng log Qt/SDL/ffmpeg của app đi qua
     // logToLoggerStream() (main.cpp) được queueLogLine() giữ lại, shipLogs() gửi lên pc-server
-    // theo lô mỗi khi poll timer chạy — không đụng gì tới việc ghi Moonlight-*.log cục bộ như cũ.
+    // theo lô mỗi khi poll timer chạy — không đụng gì tới việc ghi PCCloud-*.log cục bộ như cũ.
     static void queueLogLine(const QString& line);
     void shipLogs();
 

@@ -59,7 +59,7 @@ bool launchInstaller(const QString& fileName)
 {
     const QString shell = qEnvironmentVariable("SystemRoot") + "/System32/WindowsPowerShell/v1.0/powershell.exe";
     const QString installer = qEnvironmentVariable("SystemRoot") + "/System32/msiexec.exe";
-    const QString installed = qEnvironmentVariable("ProgramFiles") + "/PC Cloud/Moonlight.exe";
+    const QString installed = qEnvironmentVariable("ProgramFiles") + "/PC Cloud/PCCloud.exe";
     const auto pid = QCoreApplication::applicationPid();
     const QString command = QStringLiteral(
         "$ErrorActionPreference='Stop';"

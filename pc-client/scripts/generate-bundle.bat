@@ -83,7 +83,7 @@ if !ERRORLEVEL! NEQ 0 goto Error
 rem Rename the installer to match the publishing convention
 ren %INSTALLER_FOLDER%\MoonlightSetup.exe MoonlightSetup-%VERSION%.exe
 
-echo Build successful for Moonlight v%VERSION% installer!
+echo Build successful for PC Cloud v%VERSION% installer!
 exit /b 0
 
 :Error

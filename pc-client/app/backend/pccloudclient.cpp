@@ -94,7 +94,7 @@ void PcCloudClient::logActivity(const QString& message)
     m_ActivityLog.prepend(QTime::currentTime().toString("HH:mm:ss") + "  " + message);
     emit activityLogChanged();
     // Danh sách trên chỉ sống trong RAM để hiển thị UI, mất khi app tắt/crash.
-    // Ghi thêm qInfo để lưu vào Moonlight-*.log (qInstallMessageHandler ở main.cpp) — cần để
+    // Ghi thêm qInfo để lưu vào PCCloud-*.log (qInstallMessageHandler ở main.cpp) — cần để
     // debug sau khi tái hiện lỗi connect/pair/timeout với host pc-cloud.
     qInfo() << "PcCloud:" << message;
 }
@@ -380,7 +380,7 @@ void PcCloudClient::refreshHosts()
         reply->deleteLater();
         m_RefreshInFlight = false;
         // Chỉ log khi lỗi — vòng fallback poll này chạy mỗi 10s khi SSE không hoạt động, log mỗi
-        // lần thành công sẽ phình to Moonlight-*.log vô ích (publishHosts() đã tự log khi đổi dữ liệu).
+        // lần thành công sẽ phình to PCCloud-*.log vô ích (publishHosts() đã tự log khi đổi dữ liệu).
         if (reply->error() != QNetworkReply::NoError) {
             logActivity("GET /api/v1/hosts · " + replyStatus(reply));
         }

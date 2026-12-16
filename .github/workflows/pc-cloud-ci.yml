@@ -149,7 +149,7 @@ jobs:
 
       - name: Package client and agent
         run: |
-          test -s bundle/pc-client/Moonlight.exe
+          test -s bundle/pc-client/PCCloud.exe
           test -s bundle/pc-agent/pc-agent.exe
           test -s bundle/pc-agent/Sunshine-Windows-AMD64-installer.msi
           cd bundle

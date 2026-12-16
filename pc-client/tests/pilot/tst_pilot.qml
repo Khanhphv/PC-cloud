@@ -130,4 +130,10 @@ TestCase {
         verify(!page.available)
         compare(page.session, "failed")
     }
+
+    function test_appStyle() {
+        // Màn hình khách dùng FluentWinUI3 ở chế độ tối (appstyle.cpp)
+        compare(quickStyleName, "FluentWinUI3")
+        compare(Application.styleHints.colorScheme, Qt.Dark)
+    }
 }
