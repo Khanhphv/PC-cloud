@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pilotclock.h"
+#include "backend/pilotapi.h"
 #include <QMap>
 #include <QSemaphore>
 #include <QQuickWindow>
@@ -122,6 +124,15 @@ public:
         return m_OverlayManager;
     }
 
+    void configurePilot(qint64 deadline) { m_PilotClock.configure(deadline); }
+    Q_INVOKABLE bool pilotFrameSubmitted() const { return m_FrameSubmitted.load(); }
+    Q_INVOKABLE qint64 pilotDeadline() const { return m_PilotClock.deadline(); }
+    Q_INVOKABLE void setPilotAttempt(QString token, QString attempt) {
+        m_PilotToken = token;
+        m_PilotAttempt = attempt;
+    }
+    void videoFramePresented();
+
     void flushWindowEvents();
 
     void setShouldExit(bool quitHostApp = false);
@@ -145,6 +156,10 @@ signals:
     void launchWarningsChanged();
 
 private:
+    PilotClock m_PilotClock;
+    QString m_PilotToken, m_PilotAttempt;
+    std::atomic_bool m_FrameSubmitted{false};
+    std::shared_ptr<std::atomic<qint64>> m_FrameResult = std::make_shared<std::atomic<qint64>>(0);
     void exec();
 
     bool startConnectionAsync();

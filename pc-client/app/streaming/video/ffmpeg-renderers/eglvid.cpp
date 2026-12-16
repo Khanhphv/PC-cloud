@@ -862,6 +862,7 @@ void EGLRenderer::renderFrame(AVFrame* frame)
     }
 
     SDL_GL_SwapWindow(m_Window);
+    Session::get()->videoFramePresented();
 
     if (m_BlockingSwapBuffers) {
         // This glClear() requires the new back buffer to complete. This ensures

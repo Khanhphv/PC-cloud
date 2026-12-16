@@ -36,8 +36,10 @@ public:
     void resolveHost(QString ip, int port);
     void cancelResolve();
     bool tailscaleSetupAvailable() const;
-    void setupTailscale(const QString& agentId);
+    void setupTailscale(const QString& agentId, const QString& token = {}, const QString& attempt = {});
 
+    PcCloudHost pilotHost;
+    void setPilotPair(const QString& token,const QString& attempt) { m_PilotToken=token; m_PilotAttempt=attempt; }
     void pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name, const QString& attempt);
 
     // Log tập trung (giai đoạn dev, xem CLAUDE.md): mọi dòng log Qt/SDL/ffmpeg của app đi qua
@@ -65,6 +67,7 @@ private:
     void runHeadscaleLogin(const QString& agentId, const QString& executable, const QByteArray& key);
     void finishTailscaleSetup(const QString& agentId, const QString& error);
     bool m_TailscaleSetupRunning = false;
+    QString m_TailscalePilotToken, m_TailscalePilotAttempt;
     void logActivity(const QString& message);
     QStringList m_ActivityLog;
     QString m_LastHostSummary; // tránh log lặp dòng tóm tắt host giống nhau mỗi lần poll fallback
@@ -83,6 +86,7 @@ private:
     quint64 m_ResolveGeneration = 0;
     bool m_ResolveInFlight = false;
     void checkPendingHost();
+    QString m_PilotToken, m_PilotAttempt;
     bool m_Enrolled = false;
     bool m_RefreshInFlight = false;
 

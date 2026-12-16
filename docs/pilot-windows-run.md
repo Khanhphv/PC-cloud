@@ -1,0 +1,29 @@
+# Phiếu kiểm chứng mốc 1 trên Windows
+
+Sao chép phiếu cho mỗi lần chạy. Ghi giờ UTC và độ lệch đồng hồ của host, client, server trước khi đo. Dùng một PC Windows chuyên dụng với desktop sạch. Bố trí người thao tác tại host để kết thúc stream và thu hồi ghép nối nếu phép thử thất bại.
+
+| Điều kiện đầu vào | Giá trị thực tế |
+| --- | --- |
+| Ngày chạy, người phụ trách host và client | |
+| Windows build, phiên Windows đang tương tác | |
+| Sunshine, agent, server, client (phiên bản hoặc commit) | |
+| Hai mạng truy cập, đường stream trực tiếp hoặc qua relay | |
+| Timeout chờ hình, ngưỡng heartbeat cũ, sai số ngắt đã thống nhất trước khi đo | |
+| Mã lượt, thời lượng cấp, mã lần kết nối | |
+
+## Trình tự chạy
+
+1. **Nhận diện Desktop.** Sau khi ghép nối, lấy tên và ID từ danh sách ứng dụng Sunshine mà client nhận. Ghi ID client yêu cầu mở và kiểm tra bằng mắt rằng hình trên client đúng với desktop đang hiển thị tại host.
+2. **Đo khung hình đầu.** Hiển thị đồng hồ có giây trên desktop để phân biệt hình đang cập nhật với khung hình cuối bị giữ lại. Ghi giờ client hiển thị hình đầu, giờ server nhận sự kiện, hạn server trả về và hạn agent xác nhận. So sánh hạn với giờ server nhận cộng thời lượng cấp.
+3. **Đo ngắt bình thường.** Để stream chạy qua hạn. Ghi giờ hình ngừng cập nhật, giờ host kết thúc stream và xác nhận dọn. So sánh giờ host ngắt với hạn đã lưu và sai số đã thống nhất.
+4. **Đo ngắt độc lập.** Sau khi chủ máy xác nhận desktop sạch, dùng lượt mới và ghi mã lần kết nối mới. Khi hình đang cập nhật và host đã xác nhận hạn, dừng riêng tiến trình agent trên Windows. Ghi giờ dừng, xác nhận Sunshine vẫn stream và theo dõi việc agent có tự khởi động lại trước hạn. Nếu agent đã chạy lại, đánh dấu phép thử chưa chứng minh được khả năng ngắt độc lập. Nếu stream vượt hạn ngoài sai số, ghi kết quả thất bại trước khi người tại host ngắt thủ công.
+5. **Kiểm tra ghép nối cũ.** Khi Sunshine vẫn hoạt động và đường mạng đã xác nhận thông, thử mở lại Desktop bằng client đã ghép nối ở lần vừa hết hạn. Ghi phản hồi của host và kiểm tra rằng client không nhận được hình mới. Khôi phục agent, kiểm tra PC vẫn chờ bàn giao cho đến khi host dọn xong và chủ máy xác nhận desktop sạch.
+
+| Ca | Mã lần kết nối | Giờ client | Giờ server | Giờ host | Kết quả thực tế và bằng chứng |
+| --- | --- | --- | --- | --- | --- |
+| Mở đúng Desktop và chốt hạn | | | | | |
+| Ngắt bình thường | | | | | |
+| Ngắt khi agent đã dừng | | | | | |
+| Kết nối lại bằng ghép nối cũ | | | | | |
+
+Nếu bản build còn thiếu sự kiện hoặc cơ chế cần đo, ghi rõ bước bị chặn. Chỉ ghi đạt sau khi có kết quả thực tế. Lưu log đã lọc thông tin đăng nhập.

@@ -1,5 +1,7 @@
 # Kế hoạch pilot PC Cloud
 
+Theo dõi task đang làm và các mục đã xong trong [checklist triển khai](pc-cloud-pilot-tasks.md).
+
 Pilot hoàn thành khi quản trị mời được một người cho thuê và một người thuê, chủ máy đăng ký được một PC Windows thật, và người thuê mở được desktop qua PC Cloud với lượt thử tự kết thúc đúng hạn. Trải nghiệm người thuê trên client là ưu tiên thiết kế đầu tiên. Luồng đăng ký PC và cơ chế ngắt phiên trên agent được kiểm chứng song song để nghiệm thu trọn luồng.
 
 | Thành phần | Vai trò trong pilot | Giao diện và công nghệ |
@@ -58,7 +60,7 @@ Phân biệt mã lượt do quản trị cấp với mã lần kết nối do se
 
 ## 6. Các mốc triển khai và điều kiện chuyển bước
 
-1. **Server, agent và client — kiểm chứng trên Windows thật.** Ghi lại phiên bản Windows, Sunshine, client và cấu hình mạng đã chạy được. Dùng host và client ở hai mạng khác nhau. Xác nhận đúng Desktop, nhận tín hiệu có hình, ngắt đúng hạn và từ chối ghép nối cũ. Dừng riêng tiến trình agent trước hạn trong khi Sunshine đang stream để kiểm chứng cơ chế ngắt độc lập trên host. Nếu stream vượt hạn, xử lý cơ chế thực thi trước khi mời người dùng. Chốt giá trị timeout chờ hình, ngưỡng heartbeat quá cũ và sai số đo thời điểm ngắt trong biên bản thử.
+1. **Server, agent và client — kiểm chứng trên Windows thật.** Dùng [phiếu kiểm chứng Windows](pilot-windows-run.md) để ghi kết quả từng lần chạy. Ghi lại phiên bản Windows, Sunshine, client và cấu hình mạng đã chạy được. Dùng host và client ở hai mạng khác nhau. Xác nhận đúng Desktop, nhận tín hiệu có hình, ngắt đúng hạn và từ chối ghép nối cũ. Dừng riêng tiến trình agent trước hạn trong khi Sunshine đang stream để kiểm chứng cơ chế ngắt độc lập trên host. Nếu stream vượt hạn, xử lý cơ chế thực thi trước khi mời người dùng. Chốt giá trị timeout chờ hình, ngưỡng heartbeat quá cũ và sai số đo thời điểm ngắt trong biên bản thử.
 2. **Client — hoàn thiện trải nghiệm thuê.** Dùng dữ liệu giả lập để duyệt màn hình đăng nhập, danh sách, Thử ngay và Phiên của bạn trong lúc kiểm chứng host. Chuyển bước khi Qt Test xác nhận được trạng thái tải, lỗi, bận, mất quyền, kết nối lại và hết hạn qua đường vào stream hiện có.
 3. **Server, agent và web — hoàn thiện luồng quản lý.** Triển khai lời mời, đăng ký bền vững, cấu hình PC, cấp lượt và giao dịch giữ máy. Đóng gói tray cùng bộ cài. Chuyển bước khi cài mới và nâng cấp trên Windows giữ đúng chủ máy, còn hai yêu cầu giữ PC đồng thời cho đúng một người thắng.
 4. **Tích hợp và nghiệm thu.** Dùng một quản trị, một chủ máy, hai người thuê và một PC chuyên dụng. Chạy toàn bộ bảng dưới. Với từng ca, ghi phiên bản build, điều kiện mạng, mã lần kết nối, kết quả mong đợi/thực tế và thời điểm sự kiện ở host, server, client. Công nhận pilot khi CI liên quan pass và các ca Windows thật đạt.

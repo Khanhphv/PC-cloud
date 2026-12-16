@@ -335,6 +335,7 @@ ApplicationWindow {
 
                 Shortcut {
                     id: newPcShortcut
+                    enabled: addPcButton.visible
                     sequence: StandardKey.New
                     onActivated: addPcButton.clicked()
                 }

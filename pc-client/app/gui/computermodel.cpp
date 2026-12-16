@@ -1,4 +1,5 @@
 #include "computermodel.h"
+#include "backend/pilotdesktop.h"
 
 #include <QRunnable>
 #include <QThreadPool>
@@ -116,6 +117,27 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
     names[AgentIdRole] = "agentId";
 
     return names;
+}
+
+Session* ComputerModel::createPilotDesktop(const QString& agent, qint64 deadline)
+{
+    if (agent.isEmpty())
+        return nullptr;
+    const int row = indexOfAgent(agent);
+    if (row < 0)
+        return nullptr;
+
+    auto computer = m_Computers[row];
+    QReadLocker lock(&computer->lock);
+    if (computer->state != NvComputer::CS_ONLINE || computer->pairState != NvComputer::PS_PAIRED)
+        return nullptr;
+
+    const int desktop = pilotDesktopIndex(computer->appList, computer->currentGameId);
+    if (desktop < 0)
+        return nullptr;
+    auto session = new Session(computer, computer->appList[desktop]);
+    session->configurePilot(deadline);
+    return session;
 }
 
 Session* ComputerModel::createSessionForCurrentGame(int computerIndex)

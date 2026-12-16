@@ -4,6 +4,7 @@ package main
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io"
 	"log"
 	"math"
@@ -34,18 +35,46 @@ func setupLog(path string, extra io.Writer) *log.Logger {
 	return log.New(local, "", log.LstdFlags)
 }
 
-func loadOrCreateID(path string) string {
-	if b, err := os.ReadFile(path); err == nil {
-		if id := strings.TrimSpace(string(b)); id != "" {
-			return id
+func loadOrCreateID(path string) (string, error) {
+	read := func() (string, error) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
 		}
+		id := strings.TrimSpace(string(data))
+		if id == "" {
+			return "", errors.New("tệp định danh PC trống")
+		}
+		return id, nil
 	}
-	buf := make([]byte, 8)
-	_, _ = rand.Read(buf)
+	id, err := read()
+	if !errors.Is(err, os.ErrNotExist) {
+		return id, err
+	}
+	var random [8]byte
+	rand.Read(random[:])
 	host, _ := os.Hostname()
-	id := strings.ToLower(sanitize(host)) + "-" + hex.EncodeToString(buf)
-	_ = os.WriteFile(path, []byte(id), 0o644)
-	return id
+	id = strings.ToLower(sanitize(host)) + "-" + hex.EncodeToString(random[:])
+	temp, err := os.CreateTemp(filepath.Dir(path), ".agent-id-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(temp.Name())
+	if _, err = temp.WriteString(id); err == nil {
+		err = temp.Sync()
+	}
+	closeErr := temp.Close()
+	if err != nil {
+		return "", err
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	// Publish only a complete ID, and never replace another process's ID.
+	if err = os.Link(temp.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	return read()
 }
 
 func sanitize(s string) string {

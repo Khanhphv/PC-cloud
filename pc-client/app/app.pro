@@ -176,6 +176,7 @@ SOURCES += \
     backend/nvhttp.cpp \
     backend/nvpairingmanager.cpp \
     backend/computermanager.cpp \
+    backend/pilotapi.cpp \
     backend/pccloudclient.cpp \
     backend/pccloudlogship.cpp \
     backend/boxartmanager.cpp \
@@ -223,6 +224,7 @@ HEADERS += \
     backend/nvpairingmanager.h \
     backend/opensslutils.h \
     backend/computermanager.h \
+    backend/pilotapi.h \
     backend/pccloudclient.h \
     backend/pccloudendpoint.h \
     backend/pccloudtailscale.h \

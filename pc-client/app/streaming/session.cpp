@@ -1,4 +1,5 @@
 #include "session.h"
+#include <QDateTime>
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
 #include "backend/richpresencemanager.h"
@@ -599,6 +600,12 @@ Session::Session(NvComputer* computer, NvApp& app, StreamingPreferences *prefere
       m_AudioSampleCount(0),
       m_DropAudioEndTime(0)
 {
+}
+
+void Session::videoFramePresented()
+{
+    if (m_PilotClock.enabled() && !m_PilotClock.deadline() && !m_FrameSubmitted.exchange(true))
+        PilotApi::submitFrame(m_PilotToken, m_PilotAttempt, m_FrameResult);
 }
 
 Session::~Session()
@@ -1284,6 +1291,7 @@ private:
     {
         // Only quit the running app if our session terminated gracefully
         bool shouldQuit =
+                !m_Session->m_PilotClock.enabled() &&
                 !m_Session->m_UnexpectedTermination &&
                 m_Session->m_Preferences->quitAppAfter;
 
@@ -1634,6 +1642,12 @@ bool Session::startConnectionAsync()
     {
         QReadLocker lock(&m_Computer->lock);
         agentId = m_Computer->agentId;
+        if (m_PilotClock.enabled() &&
+            ((m_Computer->currentGameId && m_Computer->currentGameId != m_App.id) ||
+             m_PilotClock.expired(QDateTime::currentMSecsSinceEpoch()))) {
+            emit displayLaunchError(tr("Desktop is busy or the trial has expired."));
+            return false;
+        }
     }
     const QString blocked = PcCloudClient::streamBlockReason(agentId);
     if (!blocked.isEmpty()) {
@@ -2027,6 +2041,13 @@ void Session::exec()
     // because we want to suspend all Qt processing until the stream is over.
     SDL_Event event;
     for (;;) {
+        if (m_PilotClock.enabled()) {
+            const auto confirmed = m_FrameResult->load();
+            if (confirmed > 0 && !m_PilotClock.deadline())
+                m_PilotClock.confirmDeadline(confirmed);
+            if (confirmed < 0 || m_PilotClock.expired(QDateTime::currentMSecsSinceEpoch()))
+                goto DispatchDeferredCleanup;
+        }
 #if SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
         // SDL 2.0.18 has a proper wait event implementation that uses platform
         // support to block on events rather than polling on Windows, macOS, X11,

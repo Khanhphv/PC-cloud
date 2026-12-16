@@ -1,0 +1,21 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Người thuê và lượt thử · PC Cloud</title>
+<style>
+body{font:1rem/1.5 system-ui;color:#172c3b;background:#f1f5f5;margin:0}main,nav{max-width:56rem;margin:auto;padding:1rem}header{background:#102e38}nav a{color:white}section{padding:1.25rem;background:white;border-radius:.75rem;margin:1rem 0}h2{margin-top:0}form{display:flex;align-items:end;flex-wrap:wrap;gap:.8rem}label{display:grid;gap:.3rem}input,select,button{padding:.55rem;font:inherit}button{color:white;background:#16564d;border:0;border-radius:.3rem}th,td{text-align:left;padding:.4rem .8rem}
+</style>
+<header><nav><a href="/admin/clients">Quyền client</a></nav></header><main>
+<h1>Người thuê và lượt thử</h1>
+<section><h2>Mời người thuê</h2><p>Người thuê nhận quyền khi đăng nhập PC Cloud bằng đúng tài khoản Discord.</p>
+<form method="post"><input type="hidden" name="action" value="invite">
+<label>Discord user ID<input name="discord" required inputmode="numeric" pattern="[1-9][0-9]{0,19}" maxlength="20"></label>
+{{if .Legacy}}<label>Liên kết người thuê cũ<select name="legacy"><option value="">Tạo người thuê mới</option>{{range .Legacy}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></label>{{end}}
+<button>Mời người thuê</button><button name="role" value="owner">Mời chủ máy</button></form></section>
+<section><h2>Cấp lượt thử</h2>
+{{if not .Accounts}}<p>Mời một người thuê để cấp lượt thử.</p>{{else if not .Hosts}}<p>Chưa có PC đăng ký.</p>{{else}}
+<form method="post"><input type="hidden" name="action" value="grant"><input type="hidden" name="request" value="{{.Request}}">
+<label>Người thuê<select required name="discord">{{range .Accounts}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></label>
+<label>PC<select required name="agent">{{range .Hosts}}<option value="{{.ID}}">{{.Label}} ({{.ID}})</option>{{end}}</select></label>
+<label>Thời lượng (phút)<input type="number" name="minutes" placeholder="Theo PC" min="1" max="1440" step="1"></label>
+<button>Cấp lượt thử</button></form>{{end}}</section>
+{{if .Accounts}}<section><h2>Thu hồi quyền thuê</h2><form method="post"><select name="discord">{{range .Accounts}}<option>{{.ID}}</option>{{end}}</select><button name="action" value="revoke">Thu hồi và ngắt phiên</button></form></section>{{end}}
+<section><h2>Lượt đã cấp</h2>{{if .Grants}}<table><thead><tr><th>Discord user ID</th><th>PC và thời lượng</th></tr></thead><tbody>{{range .Grants}}<tr><td>{{.ID}}</td><td>{{.Label}}</td></tr>{{end}}</tbody></table>{{else}}<p>Chưa cấp lượt thử.</p>{{end}}</section></main></html>

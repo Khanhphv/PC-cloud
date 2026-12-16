@@ -109,7 +109,7 @@ bool PcCloudClient::tailscaleSetupAvailable() const
 #endif
 }
 
-void PcCloudClient::setupTailscale(const QString& agentId)
+void PcCloudClient::setupTailscale(const QString& agentId, const QString& token, const QString& attempt)
 {
 #ifdef PC_CLOUD_HEADSCALE_URL
     if (m_TailscaleSetupRunning) {
@@ -128,6 +128,8 @@ void PcCloudClient::setupTailscale(const QString& agentId)
         return;
     }
     const QString executable = QDir(programFiles).filePath("Tailscale/tailscale.exe");
+    m_TailscalePilotToken = token;
+    m_TailscalePilotAttempt = attempt;
     m_TailscaleSetupRunning = true;
     if (QFileInfo(executable).isFile()) {
         resumeOrJoinHeadscale(agentId, executable);
@@ -221,9 +223,25 @@ void PcCloudClient::resumeOrJoinHeadscale(const QString& agentId, const QString&
 void PcCloudClient::requestHeadscaleKey(const QString& agentId, const QString& executable)
 {
 #ifdef PC_CLOUD_HEADSCALE_URL
-    const QString path = "/api/v1/hosts/" + QString::fromLatin1(QUrl::toPercentEncoding(agentId)) + "/headscale-key";
+    const QString suffix = "/hosts/" + QString::fromLatin1(QUrl::toPercentEncoding(agentId)) + "/headscale-key";
+    QNetworkRequest request;
+    if (m_TailscalePilotToken.isEmpty()) {
+        request = deviceRequest("/api/v1" + suffix);
+    } else {
+        request = cloudRequest(serverUrl() + "/api/v1/pilot" + suffix);
+        auto url = request.url();
+        if (url.scheme() != "https") {
+            finishTailscaleSetup(agentId, tr("Kết nối pilot yêu cầu HTTPS."));
+            return;
+        }
+        QUrlQuery query;
+        query.addQueryItem("attempt", m_TailscalePilotAttempt);
+        url.setQuery(query);
+        request.setUrl(url);
+        request.setRawHeader("Authorization", "Bearer " + m_TailscalePilotToken.toLatin1());
+    }
     logActivity(tr("Đang yêu cầu khóa kết nối Headscale."));
-    auto reply = m_Nam->post(deviceRequest(path), QByteArray());
+    auto reply = m_Nam->post(request, QByteArray());
     connect(reply, &QNetworkReply::finished, this, [this, reply, agentId, executable]() {
         reply->deleteLater();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -299,6 +317,8 @@ void PcCloudClient::runHeadscaleLogin(const QString& agentId, const QString& exe
 void PcCloudClient::finishTailscaleSetup(const QString& agentId, const QString& error)
 {
     m_TailscaleSetupRunning = false;
+    m_TailscalePilotToken.clear();
+    m_TailscalePilotAttempt.clear();
     logActivity(error.isEmpty() ? tr("Đã kết nối mạng PC Cloud.") : error);
     emit tailscaleSetupFinished(agentId, error);
     if (error.isEmpty()) {
@@ -450,7 +470,7 @@ void PcCloudClient::subscribe()
 
 void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name, const QString& attempt)
 {
-    if (!m_Enrolled || QUrl(serverUrl()).scheme() != QStringLiteral("https")) {
+    if ((!m_Enrolled && m_PilotToken.isEmpty()) || QUrl(serverUrl()).scheme() != QStringLiteral("https")) {
         logActivity(tr("Pair %1 thất bại: thiết bị chưa đăng ký qua HTTPS (enrolled=%2).").arg(agentId, m_Enrolled ? "true" : "false"));
         emit pairRelayed(agentId, false, tr("Thiết bị chưa đăng ký qua HTTPS."));
         return;
@@ -458,8 +478,13 @@ void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const 
     auto request = deviceRequest("/api/v1/hosts/" + QString::fromLatin1(QUrl::toPercentEncoding(agentId)) + "/pair");
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setTransferTimeout(30000);
-
+    const bool pilot = !m_PilotToken.isEmpty();
+    if (pilot) {
+        request.setUrl(QUrl(serverUrl() + "/api/v1/pilot/pair"));
+        request.setRawHeader("Authorization", "Bearer " + m_PilotToken.toLatin1());
+    }
     QJsonObject body;
+    if (pilot) body["attempt"] = m_PilotAttempt;
     for (const auto& host : std::as_const(m_ReadyHosts)) {
         if (host.agentId == agentId && host.uuid == uuid && !uuid.isEmpty()) {
             body["uuid"] = uuid;
@@ -468,6 +493,8 @@ void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const 
             break;
         }
     }
+    if (pilot && pilotHost.agentId == agentId && pilotHost.uuid == uuid)
+        body["uuid"] = uuid;
     if (!body.contains("uuid")) {
         logActivity(tr("Pair %1 thất bại: không còn khớp host trong danh sách sẵn sàng (uuid %2).").arg(agentId, uuid));
         emit pairRelayed(agentId, false, tr("Thông tin host đã thay đổi."));
@@ -560,6 +587,10 @@ void PcCloudClient::checkPendingHost()
 
 bool PcCloudClient::ready(const QString& agent, const QString& uuid, const QString& address, quint16 port) const
 {
+    if (!m_PilotToken.isEmpty() && pilotHost.agentId == agent && pilotHost.uuid == uuid && !uuid.isEmpty() &&
+        pilotHost.address == address && pilotHost.port == port) {
+        return true;
+    }
     for (const auto& host : m_ReadyHosts) {
         if (host.agentId == agent && host.uuid == uuid && !uuid.isEmpty() &&
             host.address == address && host.port == port) return true;

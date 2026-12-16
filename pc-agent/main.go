@@ -67,7 +67,14 @@ func main() {
 	tsSHA := flag.String("tailscale-sha256", "", "SHA256 của file MSI Tailscale; để trống + dùng URL mặc định thì tự kiểm tra bằng SHA đã ghim")
 	hostEvery := flag.Duration("host-interval", 5*time.Minute, "chu kỳ kiểm tra lại Sunshine/Tailscale")
 	showCreds := flag.Bool("show-creds", true, "[DEV] in user/mật khẩu quản trị Sunshine ra console + agent.log (không gửi lên server)")
+	expire := flag.Bool("pilot-expire", false, "thực thi hạn phiên đã lưu")
 	flag.Parse()
+	if *expire {
+		if err := expirePilotGuard(context.Background(), dir, hostsetup.New(hostsetup.Config{Dir: dir})); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	if *version {
 		fmt.Println(agentVersion)
@@ -82,7 +89,10 @@ func main() {
 		return
 	}
 
-	agentID := loadOrCreateID(filepath.Join(dir, "agent_id.txt"))
+	agentID, err := loadOrCreateID(filepath.Join(dir, "agent_id.txt"))
+	if err != nil {
+		log.Fatal("Không thể lưu định danh PC: ", err)
+	}
 	log.Printf("pc-agent %s, id=%s, server=%s", agentVersion, agentID, *serverURL)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -119,9 +129,19 @@ func main() {
 		TailscaleMSI: *tsMSI, TailscaleSHA256: *tsSHA, HasNVIDIA: hasNV, ShowCreds: *showCreds,
 		CredsLog: localLog,
 	})
+	if err := expirePilotGuard(ctx, dir, mgr); err != nil {
+		log.Fatal("pilot recovery: ", err)
+	}
+	var installKey, claim string
+	if _, e := os.Stat(filepath.Join(dir, "pilot-private")); e == nil {
+		installKey, claim, err = installationSecrets(dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
 	hostRefresh := make(chan struct{}, 1)
 	go hostLoop(ctx, agentID, ob, mgr, *hostEvery, hostRefresh)
-	cmds := &cmdHandler{agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater}
+	cmds := &cmdHandler{installKey: installKey, claim: claim, server: *serverURL, agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater}
 
 	go metricsLoop(ctx, agentID, ob, pings, *metricsEvery)
 	go netLoop(ctx, agentID, ob, *netEvery, stunServers, *doSpeedtest, netTrigger)

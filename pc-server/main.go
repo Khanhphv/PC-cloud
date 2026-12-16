@@ -82,24 +82,32 @@ func main() {
 		log.Fatal(err)
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + updateSchema); err != nil {
+	if _, err := db.Exec(schema + updateSchema + pilotSchema); err != nil {
 		log.Fatal("tạo bảng: ", err)
 	}
 	for _, col := range []string{"host_json TEXT", "connect_mode TEXT", "connect_addr TEXT", "connect_checked INTEGER", "connect_detail TEXT"} {
 		_, _ = db.Exec("ALTER TABLE agents ADD COLUMN " + col) // bỏ qua lỗi nếu cột đã có
 	}
 
+	if err := migratePilotGrants(db); err != nil {
+		log.Fatal("migration pilot: ", err)
+	}
 	if err := migratePairing(db); err != nil {
 		log.Fatal("migration SQLite: ", err)
 	}
 
 	mux := http.NewServeMux()
+	registerPilotWeb(mux, discordFromEnv())
+	registerPilotAdmin(mux)
+	registerPilotRoutes(mux)
+	registerDiscord(mux, discordFromEnv())
 	mux.HandleFunc("POST /api/v1/clients/enroll", requireTLS(enrollDevice))
 	mux.HandleFunc("POST /api/v1/clients/logs", requireTLS(versionGate(postClientLogs, false)))
 	mux.HandleFunc("POST /api/v1/attempts/{attempt}/result", requireTLS(moonlightResult))
 	mux.HandleFunc("GET /api/v1/hosts", requireTLS(versionGate(listClientHosts, false)))
 	mux.HandleFunc("GET /api/v1/hosts/resolve", requireTLS(versionGate(listClientHosts, false)))
 	mux.HandleFunc("GET /api/v1/hosts/events", requireTLS(versionGate(hostEvents, false)))
+	mux.HandleFunc("POST /api/v1/pilot/hosts/{id}/headscale-key", headscaleEnrollment.pilotHandler())
 	mux.HandleFunc("POST /api/v1/hosts/{id}/headscale-key", headscaleEnrollment.handler())
 	mux.HandleFunc("POST /api/v1/hosts/{id}/pair", authorizedHost(versionGate(pairGrantedHost, true)))
 	mux.HandleFunc("GET /admin/clients", requireTLS(http.NewCrossOriginProtection().Handler(http.HandlerFunc(clientDashboard)).ServeHTTP))

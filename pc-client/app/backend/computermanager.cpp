@@ -434,7 +434,7 @@ void ComputerManager::startPolling()
         return;
     }
 
-    if (m_Prefs->enableMdns) {
+    if (m_LanDiscoveryAllowed && m_Prefs->enableMdns) {
         // Start an MDNS query for GameStream hosts
         m_MdnsServer.reset(new QMdnsEngine::Server());
         m_MdnsBrowser = new QMdnsEngine::Browser(m_MdnsServer.data(), "_nvstream._tcp.local.");
@@ -723,6 +723,19 @@ void ComputerManager::pairHost(NvComputer* computer, QString pin)
     // UI while waiting for pairing to complete
     PendingPairingTask* pairing = new PendingPairingTask(this, computer, pin);
     QThreadPool::globalInstance()->start(pairing);
+}
+
+void ComputerManager::loadPilotHost(QVariantMap d) {
+    PcCloudHost h{d.value("agent_id").toString(), d.value("hostname").toString(), d.value("address").toString(),
+                  static_cast<quint16>(d.value("port").toUInt()), d.value("uuid").toString()};
+    if (h.uuid.isEmpty() || h.agentId.isEmpty() || h.address.isEmpty() || !h.port) return;
+    m_PcCloudClient->pilotHost=h;
+    handlePcCloudHostsReady({h});
+}
+
+void ComputerManager::setPilotPair(QString token, QString attempt)
+{
+    m_PcCloudClient->setPilotPair(token, attempt);
 }
 
 bool ComputerManager::startCloudPair(NvComputer* computer, QString pin)

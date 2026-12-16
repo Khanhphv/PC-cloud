@@ -7,6 +7,7 @@ import Session 1.0
 import SystemProperties 1.0
 
 Item {
+    property var pilotPage: null
     property Session session
     property string appName
     property string stageText : isResume ? qsTr("Resuming %1...").arg(appName) :
@@ -61,6 +62,13 @@ Item {
 
     function sessionFinished(portTestResult)
     {
+        if (pilotPage && session) {
+            if (!session.pilotFrameSubmitted() && !session.pilotDeadline())
+                pilotPage.failLaunch()
+            else
+                pilotPage.reload()
+        }
+
         if (portTestResult !== 0 && portTestResult !== -1 && streamSegueErrorDialog.text) {
             streamSegueErrorDialog.text += "\n\n" + qsTr("This PC's Internet connection is blocking Moonlight. Streaming over the Internet may not work while connected to this network.")
         }

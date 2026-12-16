@@ -584,7 +584,8 @@ ReadbackRetry:
     SDL_RenderSetViewport(m_Renderer, &dst);
 
     // Draw the video content itself
-    SDL_RenderCopy(m_Renderer, m_Texture, nullptr, nullptr);
+    if (SDL_RenderCopy(m_Renderer, m_Texture, nullptr, nullptr) != 0)
+        goto Exit;
 
     // Reset the viewport to the full window for overlay rendering
     SDL_RenderSetViewport(m_Renderer, nullptr);
@@ -595,6 +596,7 @@ ReadbackRetry:
     }
 
     SDL_RenderPresent(m_Renderer);
+    Session::get()->videoFramePresented();
 
 Exit:
     if (swFrame != nullptr) {

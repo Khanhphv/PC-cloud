@@ -129,3 +129,25 @@ Mở `/admin/devices` qua HTTPS, đăng nhập với tên `admin` và mật kh�
 Mở app để thiết bị đăng ký. Quản trị viên đăng nhập `/admin/clients` qua HTTPS bằng tài khoản `admin` và `API_TOKEN`, sau đó cấp quyền cho từng host. Bản agent có báo cáo `host.health` và kết nối WSS là điều kiện để dùng relay v1. Thu hồi quyền có hiệu lực với yêu cầu mới qua API v1. Route public cũ vẫn tồn tại trong thời gian chờ pilot.
 
 Để tự động cấp quyền ghép nối cho mọi client đã đăng ký và chưa bị thu hồi, đặt `PC_CLOUD_AUTO_GRANT_HOSTS=1` trong `.env` của `pc-server` rồi chạy `docker compose up -d --build` từ thư mục `pc-server`. Nếu chạy trực tiếp, đặt biến này trong môi trường của tiến trình `pc-server` rồi khởi động lại. Chế độ này áp dụng cho cả client lẫn host hiện có và đăng ký sau này. Quyền thủ công theo từng cặp chỉ có hiệu lực trở lại khi đặt biến về `0` hoặc bỏ biến và khởi động lại. API đăng ký cho phép client tự đăng ký, nên khi bật chế độ này, bất kỳ thiết bị nào truy cập được API đăng ký đều có thể nhận quyền ghép nối.
+
+### Đăng nhập Discord cho người thuê
+
+Trong Discord Developer Portal, đăng ký redirect URI chính xác `http://127.0.0.1:47831/discord/callback`. Cấu hình `DISCORD_CLIENT_ID` và `DISCORD_CLIENT_SECRET` trong môi trường của pc-server, rồi khởi động lại. Client mở trình duyệt mặc định và yêu cầu scope `identify`. Client secret chỉ nằm trên server.
+
+Mở `/admin/pilot` qua HTTPS, đăng nhập bằng tài khoản quản trị hiện có. Trong **Mời người thuê**, nhập Discord user ID dạng số. Với người thuê cũ, chọn khóa cũ khi liên kết để giữ phiên và hạn hiện tại. Trong **Cấp lượt thử**, chọn tài khoản đã mời, PC đã đăng ký và số phút. Mỗi cặp người thuê và PC có một lượt. Có thể cấp lại sau khi hết hạn. Khi người thuê đang sử dụng một PC, cấp lượt trên PC khác vẫn giữ nguyên phiên đang chạy.
+
+Mở client, chọn **Đăng nhập Discord**, rồi quay lại client. Sau khi đóng hẳn và mở lại, đăng nhập cùng tài khoản để mở **Phiên của bạn** và kết nối lại trước hạn cũ. Mã đăng nhập pilot từ bản cũ đã ngừng hiệu lực.
+
+Để bật đăng nhập Discord trên web, đăng ký thêm redirect URI HTTPS kết thúc bằng `/pilot/callback` và đặt URL đó trong `DISCORD_WEB_REDIRECT_URI`. Đặt `PC_CLOUD_ADMIN_DISCORD_ID` bằng Discord user ID của quản trị viên pilot. Chủ máy được mời bằng Discord user ID qua trang quản trị, sau đó dùng tray trên PC Windows để liên kết máy và quản lý tại `/owner`. Trang cấu hình lưu giá theo VND/giờ và thời lượng thử theo phút.
+
+Gói Windows đặt `install-release.ps1`, `pilot-tray.ps1` và agent trong cùng thư mục tải về. Bộ cài đăng ký hai tác vụ Windows riêng cho agent và tray. PC mới cần chủ máy bật cho thuê sau khi liên kết.
+
+Với host pilot qua Tailscale, giữ cấu hình Headscale dành cho client. Client yêu cầu khóa một lần sau khi agent xác nhận lượt giữ PC và kiểm tra lại phiên trước khi ghép nối.
+
+Trên host Windows chuyên dụng, lượt pilot chuyển dịch vụ Sunshine sang khởi động thủ công. Sau lần khởi động lại mà phiên đã quá hạn, agent bật luật chặn inbound trước khi khởi động Sunshine để dọn. Luật này được mở khi agent cài lượt giữ PC tiếp theo. Các tác vụ phục hồi khi thức dậy và thứ tự mở lại mạng cần được kiểm chứng theo checklist pilot.
+
+### Sunshine dành cho host pilot
+
+Host Windows pilot cần bản Sunshine có kiểm tra hạn ngay tại điểm nhận kết nối. Dùng mã nguồn Sunshine tag `v2026.1210.14002` và áp dụng `python3 pc-agent/sunshine/apply-pilot.py /path/to/sunshine` từ repo PC Cloud trước khi build bộ cài Sunshine. Cài bản đó trên host chuyên dụng trước khi mở cho thuê. Agent cài bằng `install-release.ps1` lưu hạn tại `%ProgramFiles%\PC Cloud Agent\pilot-guard.json`. Bản Sunshine pilot đọc lại hạn ở mỗi lần xác thực GameStream và mỗi yêu cầu mở, nối lại hoặc thiết lập RTSP. Server chỉ đưa host quảng bá `PcCloudLeaseGate` vào luồng pilot.
+
+Ca C++ `pc_cloud_lease_test.cpp` có thể build với C++20 và include path của nlohmann/json trong cây Sunshine. Chạy các ca hết hạn trong lúc ngủ và kết nối lại ngay khi mạng trở lại theo phiếu kiểm chứng Windows.

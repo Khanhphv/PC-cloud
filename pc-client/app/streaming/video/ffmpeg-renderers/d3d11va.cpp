@@ -846,6 +846,8 @@ void D3D11VARenderer::renderFrame(AVFrame* frame)
         SDL_PushEvent(&event);
         return;
     }
+    if (hr == S_OK)
+        Session::get()->videoFramePresented();
 }
 
 void D3D11VARenderer::renderOverlay(Overlay::OverlayType type)

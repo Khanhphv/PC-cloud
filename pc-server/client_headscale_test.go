@@ -110,3 +110,61 @@ INSERT INTO client_host_access(client_id,agent_id,granted_at) VALUES('player','h
 		t.Fatalf("got %d requests", calls)
 	}
 }
+
+func TestPilotHeadscaleRequiresMatchingLiveLease(t *testing.T) {
+	old := db
+	conn, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db = conn
+	defer func() { db = old; conn.Close() }()
+	conn.SetMaxOpenConns(1)
+	token := strings.Repeat("ab", 32)
+	raw, _ := hex.DecodeString(token)
+	hash := sha256.Sum256(raw)
+	_, err = db.Exec(schema+pilotSchema+`
+ALTER TABLE agents ADD COLUMN connect_mode TEXT;
+INSERT INTO agents(agent_id,connect_mode) VALUES('host','tailscale'),('other','tailscale');
+INSERT INTO pilot_discord_accounts VALUES('discord','renter');
+INSERT INTO pilot_logins VALUES(?,'discord','renter',unixepoch()+60);
+INSERT INTO pilot_grants VALUES('renter','host',10);
+INSERT INTO pilot_sessions VALUES('renter','host','lease',10,0,0);
+INSERT INTO pilot_leases VALUES('host','lease','arming',unixepoch()*1000+60000);
+`, hash[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	issuer := headscaleClientEnrollment{server: "https://headscale.test", apiKey: "test", userID: 42,
+		httpClient: &http.Client{Transport: headscaleTestTransport(func(*http.Request) (*http.Response, error) {
+			calls++
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"preAuthKey":{"key":"test-key","reusable":false}}`))}, nil
+		})}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/pilot/hosts/{id}/headscale-key", issuer.pilotHandler())
+	request := func(host, attempt string, status int) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "https://pc.test/api/v1/pilot/hosts/"+host+"/headscale-key?attempt="+attempt, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("got %d want %d: %s", w.Code, status, w.Body)
+		}
+	}
+	request("host", "lease", 403)
+	if _, err := db.Exec("UPDATE pilot_leases SET phase='armed'"); err != nil {
+		t.Fatal(err)
+	}
+	request("other", "lease", 403)
+	request("host", "stale", 403)
+	request("host", "lease", 200)
+	if _, err := db.Exec("UPDATE pilot_leases SET until_ms=1"); err != nil {
+		t.Fatal(err)
+	}
+	request("host", "lease", 403)
+	if calls != 1 {
+		t.Fatalf("expected one upstream request, got %d", calls)
+	}
+}

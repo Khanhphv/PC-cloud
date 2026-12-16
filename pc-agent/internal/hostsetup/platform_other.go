@@ -28,3 +28,6 @@ func fwApply(context.Context, string, []int, []int) error { return errors.New("u
 func fwDisable(context.Context, []string) error           { return errors.New("unsupported") }
 
 func runningProcessNames(context.Context) ([]string, error) { return nil, errors.New("unsupported") }
+
+func PilotNetworkGate(context.Context, int64) error   { return errors.New("unsupported") }
+func StartPilotRecoveryService(context.Context) error { return errors.New("unsupported") }

@@ -129,3 +129,47 @@ func unprotect(b []byte) ([]byte, error) {
 	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
 	return append([]byte(nil), unsafe.Slice(out.Data, out.Size)...), nil
 }
+
+// PilotNetworkGate keeps the recovery block outside the regular firewall rule
+// group. Manual service startup prevents Sunshine from starting before recovery.
+func PilotNetworkGate(ctx context.Context, openUntil int64) error {
+	exe, _ := sunshinePaths()
+	svc, _, found := sunshineService()
+	if !found {
+		return errors.New("không tìm thấy service Sunshine cho pilot")
+	}
+	_, err := runPS(ctx, 20*time.Second, `
+$ErrorActionPreference = 'Stop'
+if ((Get-Service MpsSvc).Status -ne 'Running') { throw 'Windows Firewall is unavailable' }
+if (@(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { $_.Enabled -ne 'True' }).Count -gt 0) {
+    throw 'Every Windows Firewall profile must be enabled for pilot'
+}
+Set-Service -Name $env:PC_PILOT_SERVICE -StartupType Manual
+$name = 'PCCloud-Pilot-Recovery'
+$rule = Get-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction SilentlyContinue
+if (!$rule) {
+    New-NetFirewallRule -Name $name -DisplayName $name -Direction Inbound -Action Block -Profile Any -Program $env:PC_PILOT_SUNSHINE | Out-Null
+}
+if ([long]$env:PC_PILOT_OPEN_UNTIL -gt 0) {
+    if ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -ge [long]$env:PC_PILOT_OPEN_UNTIL) { throw 'Pilot lease expired before opening the network gate' }
+    Disable-NetFirewallRule -Name $name -PolicyStore PersistentStore
+} else {
+    Enable-NetFirewallRule -Name $name -PolicyStore PersistentStore
+    $effective = Get-NetFirewallRule -Name $name -PolicyStore ActiveStore
+    if ($effective.Enabled -ne 'True' -or $effective.Action -ne 'Block') { throw 'Pilot recovery block is ineffective' }
+}
+`, "PC_PILOT_SUNSHINE="+exe, "PC_PILOT_SERVICE="+svc, "PC_PILOT_OPEN_UNTIL="+fmt.Sprint(openUntil))
+	return err
+}
+
+func StartPilotRecoveryService(ctx context.Context) error {
+	svc, running, found := sunshineService()
+	if !found {
+		return errors.New("không tìm thấy service Sunshine cho pilot")
+	}
+	if running {
+		return nil
+	}
+	_, err := runPS(ctx, 45*time.Second, `$ErrorActionPreference='Stop'; Start-Service -Name $env:PC_PILOT_SERVICE`, "PC_PILOT_SERVICE="+svc)
+	return err
+}

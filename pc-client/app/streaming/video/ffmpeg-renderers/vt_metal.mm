@@ -574,6 +574,8 @@ public:
 
         // Wait for the command buffer to complete and free our CVMetalTextureCache references
         [commandBuffer waitUntilCompleted];
+        if (commandBuffer.status == MTLCommandBufferStatusCompleted)
+            Session::get()->videoFramePresented();
     }}
 
     // Caller frees frame after we return

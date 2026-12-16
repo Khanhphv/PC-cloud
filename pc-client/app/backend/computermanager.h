@@ -243,8 +243,13 @@ public:
     QVariantList cloudCatalog() const { return m_CloudCatalog; }
     bool cloudCatalogLoaded() const { return m_CatalogLoaded; }
     bool cloudTailscaleSetupAvailable() const { return m_PcCloudClient->tailscaleSetupAvailable(); }
+    Q_INVOKABLE void setupPilotTailscale(const QString& agent, const QString& token, const QString& attempt)
+    { m_PcCloudClient->setupTailscale(agent, token, attempt); }
     Q_INVOKABLE void setupCloudTailscale(const QString& agentId) { m_PcCloudClient->setupTailscale(agentId); }
     Q_INVOKABLE void cancelCloudPair(const QString& agent);
+    Q_INVOKABLE void loadPilotHost(QVariantMap details);
+    Q_INVOKABLE void setPilotPair(QString token,QString attempt);
+    void disableLanDiscovery() { m_LanDiscoveryAllowed = false; }
     bool startCloudPair(NvComputer* computer, QString pin);
     QString generatePinString();
 
@@ -315,6 +320,7 @@ private:
     bool m_NeedsDelayedFlush;
     QVariantList m_CloudCatalog;
     bool m_CatalogLoaded = false;
+    bool m_LanDiscoveryAllowed = true;
     PcCloudClient* m_PcCloudClient;
     QTimer* m_PcCloudPollTimer;
     QHash<QString, std::shared_ptr<std::atomic_bool>> m_ActivePairs;

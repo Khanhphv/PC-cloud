@@ -301,6 +301,10 @@ public:
 
         [m_DisplayLayer enqueueSampleBuffer:sampleBuffer];
 
+        if (@available(macOS 14.4, *)) {
+            if (m_DisplayLayer.readyForDisplay)
+                Session::get()->videoFramePresented();
+        }
         CFRelease(sampleBuffer);
     }}
 

@@ -1,4 +1,8 @@
+#include "../app/streaming/pilotclock.h"
 #include "pccloudendpoint.h"
+#include "pilotdesktop.h"
+#include "pilotapi.h"
+#include "discordlogin.h"
 #include "pccloudtailscale.h"
 
 #include <QtTest>
@@ -68,6 +72,77 @@ class TestPcCloudEndpoint : public QObject
     Q_OBJECT
 
 private slots:
+    void discordAuthorizationAndCallback()
+    {
+        const QByteArray verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        const auto state = DiscordLogin::nonce();
+        const QUrlQuery query(DiscordLogin::authorization("app", state, verifier));
+        QCOMPARE(query.queryItemValue("code_challenge"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        QCOMPARE(query.queryItemValue("scope"), "identify");
+        QCOMPARE(query.queryItemValue("redirect_uri"), DiscordLogin::callback.toString());
+        const auto callback = QUrl("/discord/callback?code=code&state=" + QString::fromLatin1(state));
+        QVERIFY(DiscordLogin::matchesCallback(callback, state));
+        QVERIFY(!DiscordLogin::matchesCallback(callback, "other"));
+        QVERIFY(!DiscordLogin::matchesCallback(QUrl(callback.toString() + "&state=other"), state));
+        QVERIFY(!DiscordLogin::matchesCallback(QUrl(callback.toString() + "&iss=other"), state));
+        QVERIFY(!DiscordLogin::matchesCallback(QUrl("/other?state=" + QString::fromLatin1(state)), state));
+    }
+
+    void pilotLoadsAndAuthorizesResume()
+    {
+        MockNetwork network;
+        PilotApi api(nullptr, &network);
+        QSignalSpy completed(&api, &PilotApi::completed);
+        const QString token(64, 'b');
+        const QString path = "/api/v1/pilot/session";
+        network.responses.insert(path, {200, R"({"status":"active","agent":"host","attempt":"id","deadline":601000})"});
+        api.request("", token, "");
+        QTRY_COMPARE(completed.size(), 1);
+        QCOMPARE(network.operations.last(), QNetworkAccessManager::GetOperation);
+        QCOMPARE(network.tokens.last(), "Bearer " + token.toLatin1());
+        QCOMPARE(network.urls.last().query(), "catalog=1");
+        auto state = completed.takeFirst().at(1).toMap();
+        QCOMPARE(state.value("deadline").toLongLong(), 601000);
+        network.responses.insert(path + "/resume", {410, {}});
+        api.request("resume", token, state.value("attempt").toString(), "host");
+        QTRY_COMPARE(completed.size(), 1);
+        QCOMPARE(network.operations.last(), QNetworkAccessManager::PostOperation);
+        QCOMPARE(network.urls.last().query(), "attempt=id&agent=host");
+        QCOMPARE(completed.takeFirst().at(2).toInt(), 410);
+    }
+
+    void pilotSelectsOnlyUnambiguousDesktop()
+    {
+        NvApp game, desktop;
+        game.name = "Game";
+        game.id = 1;
+        desktop.name = "Desktop";
+        desktop.id = 47;
+        QCOMPARE(pilotDesktopIndex({game}, 0), -1);
+        QCOMPARE(pilotDesktopIndex({game, desktop}, 0), 1);
+        QCOMPARE(pilotDesktopIndex({game, desktop}, 47), 1);
+        QCOMPARE(pilotDesktopIndex({game, desktop}, 1), -1);
+        QCOMPARE(pilotDesktopIndex({desktop, desktop}, 0), -1);
+        desktop.id = 0;
+        QCOMPARE(pilotDesktopIndex({desktop}, 0), -1);
+    }
+
+    void pilotClockStartsOnPresentation()
+    {
+        PilotClock clock;
+        clock.confirmDeadline(100);
+        QCOMPARE(clock.deadline(), 0);
+        clock.configure(0);
+        QVERIFY(!clock.expired(900000));
+        clock.confirmDeadline(1500000);
+        clock.confirmDeadline(1505000);
+        QCOMPARE(clock.deadline(), 1500000);
+        PilotClock reconnect;
+        reconnect.configure(clock.deadline());
+        reconnect.confirmDeadline(1600000);
+        QVERIFY(!reconnect.expired(1499999));
+        QVERIFY(reconnect.expired(1500000));
+    }
     void headscaleLoginRequiresKeyForConfiguredOrigin();
     void headscaleReusesOnlySignedInProfileForConfiguredOrigin();
     void headscaleKeyRequest();
@@ -451,6 +526,16 @@ void TestPcCloudEndpoint::headscaleKeyRequest()
     client.requestHeadscaleKey("host/id", invalidExecutable);
     QTRY_COMPARE(finished.size(), 1);
     QVERIFY(finished.takeFirst().at(1).toString().contains("Tailscale"));
+    client.m_TailscalePilotToken = QString(64, 'a');
+    client.m_TailscalePilotAttempt = "pilot-attempt";
+    network.responses.insert("/api/v1/pilot/hosts/host/id/headscale-key", {403, {}});
+    client.requestHeadscaleKey("host/id", invalidExecutable);
+    QTRY_COMPARE(finished.size(), 1);
+    QCOMPARE(network.urls.last().path(QUrl::FullyEncoded), "/api/v1/pilot/hosts/host%2Fid/headscale-key");
+    QCOMPARE(network.urls.last().query(), "attempt=pilot-attempt");
+    QCOMPARE(network.tokens.last(), QByteArray("Bearer ") + QByteArray(64, 'a'));
+    QVERIFY(client.m_TailscalePilotToken.isEmpty());
+
     const auto log = client.activityLog().join('\n');
     QVERIFY(!log.contains("test-single-use-key"));
     QVERIFY(!log.contains("wrong-origin-key"));

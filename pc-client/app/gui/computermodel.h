@@ -53,6 +53,7 @@ public:
 
     Q_INVOKABLE void renameComputer(int computerIndex, QString name);
 
+    Q_INVOKABLE Session* createPilotDesktop(const QString& agent, qint64 deadline);
     Q_INVOKABLE Session* createSessionForCurrentGame(int computerIndex);
 
 signals:

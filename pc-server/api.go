@@ -221,6 +221,15 @@ func validPairPIN(pin string) bool {
 }
 
 func sendPair(ctx context.Context, agentID string, c *agentConn, req proto.PairRequest) (any, int, error) {
+	if ctx.Value(pilotPairContext{}) != true {
+		var enrolled bool
+		if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pilot_pcs WHERE agent=? AND owner IS NOT NULL)", agentID).Scan(&enrolled); err != nil {
+			return nil, 503, err
+		}
+		if enrolled {
+			return nil, 403, nil
+		}
+	}
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	req.ReqID = hex.EncodeToString(b)

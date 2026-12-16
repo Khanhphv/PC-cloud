@@ -40,6 +40,36 @@ if ((Test-Path -LiteralPath $oldID) -and !(Test-Path -LiteralPath $newID)) {
     if ($id -match '^[A-Za-z0-9-]{1,128}$') { [IO.File]::WriteAllText($newID, $id) }
 }
 
+# Select the interactive desktop even when UAC used a different administrator.
+$sessionId = (Get-Process -Id $PID).SessionId
+$shell = Get-CimInstance Win32_Process -Filter "Name='explorer.exe' AND SessionId=$sessionId" | Select-Object -First 1
+if (!$shell) { throw 'Cannot identify the pilot desktop session.' }
+$desktopSid = (Invoke-CimMethod -InputObject $shell -MethodName GetOwnerSid).Sid
+if (!$desktopSid) { throw 'Cannot identify the tray user.' }
+foreach ($folder in @('pilot-private','pilot-status')) {
+    $subdir = Join-Path $dir $folder
+    New-Item -ItemType Directory -Force $subdir | Out-Null
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true,$false)
+    foreach ($sid in @('S-1-5-18','S-1-5-32-544')) {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new($sid),'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+    }
+    if ($folder -eq 'pilot-status') {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new($desktopSid),'ReadAndExecute','ContainerInherit,ObjectInherit','None','Allow'))
+    }
+    Set-Acl $subdir $acl
+}
+$trayPath = Join-Path $dir 'pilot-tray.ps1'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'pilot-tray.ps1') -Destination $trayPath -Force
+$trayAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $trayPath + '"')
+$trayUser = New-ScheduledTaskPrincipal -UserId $desktopSid -LogonType Interactive -RunLevel Limited
+$trayTrigger = New-ScheduledTaskTrigger -AtLogOn -User $desktopSid
+$traySettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName 'pc-cloud-tray' -Action $trayAction -Principal $trayUser -Trigger $trayTrigger -Settings $traySettings -Force | Out-Null
+Start-ScheduledTask -TaskName 'pc-cloud-tray'
+
 $task = 'pc-agent'
 $existing = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
 if ($existing) { Stop-ScheduledTask -InputObject $existing }

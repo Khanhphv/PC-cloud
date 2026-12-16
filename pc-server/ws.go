@@ -69,6 +69,24 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing X-Agent-ID", http.StatusBadRequest)
 		return
 	}
+	installation := r.Header.Get("X-PC-Install")
+	if installation != "" {
+		if r.TLS == nil && !fromTLSProxy(r) {
+			http.Error(w, "TLS required", 403)
+			return
+		}
+		ok, err := registerPilotPC(agentID, installation, r.Header.Get("X-PC-Claim"))
+		if err != nil || !ok {
+			http.Error(w, "host identity denied", 403)
+			return
+		}
+	} else {
+		var pinned bool
+		if db.QueryRow("SELECT EXISTS(SELECT 1 FROM pilot_pcs WHERE agent=?)", agentID).Scan(&pinned) != nil || pinned {
+			http.Error(w, "host identity required", 403)
+			return
+		}
+	}
 	ws, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -130,8 +148,20 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
+		if env.Type == "pilot.lease-ack" {
+			if err := receivePilotLease(agentID, env.Data, c); err != nil {
+				log.Printf("pilot ack: %v", err)
+			}
+			continue
+		}
 		if env.Type == "host.health" {
 			recordHealth(agentID, env.Data, c)
+			if installation != "" {
+				sendTrayStatus(agentID, c)
+			}
+			if err := syncPilotLease(agentID, c); err != nil {
+				log.Printf("pilot lease: %v", err)
+			}
 			continue
 		}
 		if env.Type == proto.TypeAgentLog {

@@ -52,6 +52,7 @@ if ($svcRunning) {
   foreach ($af in @(Get-NetFirewallApplicationFilter | Where-Object { $_.Program -like '*sunshine.exe' })) {
     if ([Environment]::ExpandEnvironmentVariables($af.Program) -ine $exe) { continue }
     $r = $af | Get-NetFirewallRule
+    if ($r.Name -eq 'PCCloud-Pilot-Recovery') { continue }
     if ([string]$r.Enabled -ne 'True' -or [string]$r.Direction -ne 'Inbound' -or $r.Group -eq 'pc-agent') { continue }
     $i = Info $r
     if ($i.action -eq 'Block') { $block += $i }

@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -25,6 +27,15 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+token)
 	h.Set("X-Agent-ID", agentID)
+	if cmds.installKey != "" {
+		if !strings.HasPrefix(url, "wss://") {
+			return errors.New("pilot requires WSS")
+		}
+		h.Set("X-PC-Install", cmds.installKey)
+		h.Set("X-PC-Claim", claimDigest(cmds.claim))
+		defer publishTray(exeDir(), url, cmds.claim, trayState{Name: agentID, Status: "Mất kết nối", Advice: "Kiểm tra kết nối tới server."})
+		_ = publishTray(exeDir(), url, cmds.claim, trayState{Name: agentID, Status: "Đang kiểm tra"})
+	}
 	d := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
 	conn, _, err := d.DialContext(ctx, url, h)
 	if err != nil {
@@ -150,16 +161,34 @@ func envelope(agentID, typ string, data any) proto.Envelope {
 }
 
 type cmdHandler struct {
-	agentID     string
-	ob          *outbox
-	mgr         *hostsetup.Manager
-	netTrigger  chan<- string
-	hostRefresh chan<- struct{}
-	updater     *agentUpdater
+	installKey, claim, server string
+	agentID                   string
+	ob                        *outbox
+	mgr                       *hostsetup.Manager
+	netTrigger                chan<- string
+	hostRefresh               chan<- struct{}
+	updater                   *agentUpdater
 }
 
 func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 	switch cmd.Type {
+	case "pilot.status":
+		var state trayState
+		if h.installKey != "" && json.Unmarshal(cmd.Data, &state) == nil {
+			_ = publishTray(exeDir(), h.server, h.claim, state)
+		}
+	case "pilot.lease":
+		var g pilotGuard
+		if json.Unmarshal(cmd.Data, &g) == nil {
+			if err := applyPilotGuard(ctx, exeDir(), g, h.mgr); err != nil {
+				log.Printf("pilot lease: %v", err)
+			} else {
+				if stored, e := readGuard(exeDir()); e == nil && stored.Attempt == g.Attempt {
+					g.Committed = stored.Committed
+					h.ob.Push(envelope(h.agentID, "pilot.lease-ack", g))
+				}
+			}
+		}
 	case "agent.update", "agent.update-approved", "agent.update-confirmed":
 		if h.updater != nil {
 			h.updater.handle(cmd)
@@ -178,7 +207,7 @@ func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 		go func() {
 			log.Printf("server yêu cầu ghép nối Moonlight (%s)", req.Name)
 			res := proto.PairResult{ReqID: req.ReqID, OK: true}
-			if err := h.mgr.Pair(ctx, req); err != nil {
+			if err := h.pairWithGuard(ctx, req); err != nil {
 				res.OK, res.Error = false, err.Error()
 				log.Printf("ghép nối lỗi: %v", err)
 			} else {
@@ -207,4 +236,20 @@ func (h *cmdHandler) refresh() {
 	case h.hostRefresh <- struct{}{}:
 	default:
 	}
+}
+
+func (h *cmdHandler) pairWithGuard(ctx context.Context, req proto.PairRequest) error {
+	if h.installKey == "" {
+		return h.mgr.Pair(ctx, req)
+	}
+	return withPilotLock(func() error {
+		g, err := readGuard(exeDir())
+		if err != nil {
+			return err
+		}
+		if g.Attempt == "" || req.Name != "pc-cloud-"+g.Attempt || g.Phase == "cleaned" || time.Now().UnixMilli() >= g.Until {
+			return errors.New("pairing requires a live pilot lease")
+		}
+		return h.mgr.Pair(ctx, req)
+	})
 }

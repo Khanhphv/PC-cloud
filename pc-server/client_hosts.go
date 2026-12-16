@@ -16,10 +16,12 @@ import (
 )
 
 type hostHealth struct {
-	UUID     string `json:"uuid"`
-	Port     int    `json:"port"`
-	APIOK    bool   `json:"api_ok"`
-	received time.Time
+	UUID           string `json:"uuid"`
+	Port           int    `json:"port"`
+	APIOK          bool   `json:"api_ok"`
+	Desktop        bool   `json:"desktop"`
+	PilotLeaseGate bool   `json:"pilot_lease_gate"`
+	received       time.Time
 }
 type clientHost struct {
 	UUID    string `json:"uuid"`
@@ -58,22 +60,39 @@ func grantedHosts(ctx context.Context, id string) ([]clientHost, error) {
 		if err := rows.Scan(&h.ID, &h.Name, &h.Address, &h.Mode, &raw); err != nil {
 			return nil, err
 		}
-		var st proto.HostStatus
-		_ = json.Unmarshal([]byte(raw), &st)
-		h.Port = st.Sunshine.Port
-		if h.Port == 0 {
-			h.Port = 47989
-		}
-		if c := onlineConn(h.ID); c != nil {
-			h.Online = true
-			if live := c.health.Load(); live != nil {
-				h.UUID = live.UUID
-				h.Ready = c.secure && live.APIOK && live.UUID != "" && live.Port == h.Port && time.Since(live.received) < 25*time.Second && h.Address != "" && h.Mode != "" && h.Mode != "none"
-			}
-		}
+		h.updateReadiness(raw)
 		hosts = append(hosts, h)
 	}
 	return hosts, rows.Err()
+}
+
+func (h *clientHost) updateReadiness(raw string) {
+	var st proto.HostStatus
+	_ = json.Unmarshal([]byte(raw), &st)
+	h.Port = st.Sunshine.Port
+	if h.Port == 0 {
+		h.Port = 47989
+	}
+	if c := onlineConn(h.ID); c != nil {
+		h.Online = true
+		if live := c.health.Load(); live != nil {
+			h.UUID = live.UUID
+			h.Ready = c.secure && live.APIOK && live.UUID != "" && live.Port == h.Port && time.Since(live.received) < 25*time.Second && h.Address != "" && h.Mode != "" && h.Mode != "none"
+		}
+	}
+}
+
+func (h *clientHost) updatePilotReadiness(raw string) {
+	h.updateReadiness(raw)
+	if h.Ready {
+		conn := onlineConn(h.ID)
+		if conn == nil {
+			h.Ready = false
+			return
+		}
+		health := conn.health.Load()
+		h.Ready = health != nil && health.Desktop && health.PilotLeaseGate
+	}
 }
 
 func listClientHosts(w http.ResponseWriter, r *http.Request) {
