@@ -123,7 +123,8 @@ func TestPilotHeadscaleRequiresMatchingLiveLease(t *testing.T) {
 	token := strings.Repeat("ab", 32)
 	raw, _ := hex.DecodeString(token)
 	hash := sha256.Sum256(raw)
-	_, err = db.Exec(schema+pilotSchema+`
+	// Cùng bộ bảng như main.go: route pilot đi qua versionGate, cần bảng chính sách cập nhật.
+	_, err = db.Exec(schema+updateSchema+pilotSchema+`
 ALTER TABLE agents ADD COLUMN connect_mode TEXT;
 INSERT INTO agents(agent_id,connect_mode) VALUES('host','tailscale'),('other','tailscale');
 INSERT INTO pilot_discord_accounts VALUES('discord','renter');

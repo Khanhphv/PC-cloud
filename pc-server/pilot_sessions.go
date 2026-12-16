@@ -189,6 +189,7 @@ func pilotSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "another PC is reserved", 409)
 		return
 	}
+	leaseChanged := false // phase lease vừa đổi → đẩy xuống agent sau khi commit
 	switch action {
 	case "":
 	case "reserve":
@@ -233,6 +234,7 @@ func pilotSession(w http.ResponseWriter, r *http.Request) {
 					if err == nil {
 						_, err = tx.Exec("INSERT INTO pilot_leases VALUES(?,?,?,?)", grant, s.Attempt, "arming", now+120000)
 					}
+					leaseChanged = true
 				}
 			}
 		}
@@ -259,6 +261,7 @@ func pilotSession(w http.ResponseWriter, r *http.Request) {
 			if s.Status == "pending" && lease.Phase == "armed" {
 				_, err = tx.Exec("UPDATE pilot_leases SET phase='committing',until_ms=? WHERE attempt=?", now+int64(duration)*60000, s.Attempt)
 				s.Status = "committing"
+				leaseChanged = true
 			} else if s.Status != "committing" && s.Status != "active" {
 				http.Error(w, "host has not armed the wait limit", 409)
 				return
@@ -298,6 +301,10 @@ func pilotSession(w http.ResponseWriter, r *http.Request) {
 	if err != nil || tx.Commit() != nil {
 		http.Error(w, "database unavailable", 503)
 		return
+	}
+	// Chỉ đẩy sau khi commit: db chỉ có 1 connection, syncPilotLease đọc lại DB.
+	if leaseChanged {
+		notifyPilotLease(grant)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)

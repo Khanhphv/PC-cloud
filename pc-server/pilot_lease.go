@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"pc-server/internal/proto"
 	"time"
@@ -36,6 +37,24 @@ func syncPilotLease(agent string, c *agentConn) error {
 		return err
 	}
 	return c.send(map[string]any{"type": "pilot.lease", "data": l})
+}
+
+// notifyPilotLease đẩy lệnh lease xuống agent ngay sau khi API phiên đổi phase
+// (giữ máy → arming, có hình đầu → committing), không chờ lần host.health kế
+// tiếp (agent gửi 8s/lần). Nếu chờ, hình đầu đến sát hạn chờ hình có thể bị host
+// ngắt trước khi kịp nhận hạn thật, và client hết lượt thử lại frame. Gửi trùng
+// với lần sync theo health vô hại: agent bỏ qua lệnh cùng attempt/phase/until.
+// Là biến để test thay bằng bộ ghi.
+var notifyPilotLease = func(agent string) { go pushPilotLease(agent) }
+
+func pushPilotLease(agent string) {
+	c := onlineConn(agent)
+	if c == nil || c.ws == nil {
+		return // agent offline: lần kết nối lại sẽ sync theo host.health
+	}
+	if err := syncPilotLease(agent, c); err != nil {
+		log.Printf("pilot lease push %s: %v", agent, err)
+	}
 }
 
 func confirmPilotLease(agent string, l pilotLease) error {

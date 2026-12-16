@@ -7,11 +7,19 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+// Test ghi thẳng vào map conns không khóa, nên đẩy lease đồng bộ thay vì
+// goroutine để không đọc map song song với test.
+func TestMain(m *testing.M) {
+	notifyPilotLease = pushPilotLease
+	os.Exit(m.Run())
+}
 
 // Supply the same connectivity fields as startup and a fresh host heartbeat.
 func pilotReadyHosts(t *testing.T, ids ...string) {
@@ -66,6 +74,23 @@ func TestPilotSessionRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Ghi lại lệnh đẩy lease để kiểm tra server gửi ngay khi đổi phase,
+	// không chờ lần host.health kế tiếp.
+	var pushed []string
+	originalNotify := notifyPilotLease
+	notifyPilotLease = func(agent string) { pushed = append(pushed, agent) }
+	defer func() { notifyPilotLease = originalNotify }()
+	expectPushes := func(n int) {
+		t.Helper()
+		if len(pushed) != n {
+			t.Fatalf("lease pushes = %v, want %d", pushed, n)
+		}
+		for _, agent := range pushed {
+			if agent != "host" {
+				t.Fatalf("lease pushed to %q", agent)
+			}
+		}
+	}
 	mux := http.NewServeMux()
 	registerPilotRoutes(mux)
 	call := func(owner, action, attempt string, code int) pilotState {
@@ -93,6 +118,7 @@ func TestPilotSessionRecovery(t *testing.T) {
 	if s.Attempt == "" || s.Deadline != 0 || s.Status != "arming" {
 		t.Fatal(s)
 	}
+	expectPushes(1)
 	call("b", "reserve", "", 409)
 	call("b", "resume", s.Attempt, 409)
 	call("b", "frame", s.Attempt, 409)
@@ -101,6 +127,8 @@ func TestPilotSessionRecovery(t *testing.T) {
 		t.Fatal(again, s)
 	}
 	call("a", "frame", s.Attempt, 409)
+	// Gửi lại reserve hoặc bị từ chối thì không đổi phase, không đẩy thêm.
+	expectPushes(1)
 	ack := func(phase string) {
 		t.Helper()
 		var until int64
@@ -115,11 +143,16 @@ func TestPilotSessionRecovery(t *testing.T) {
 	if got := call("a", "frame", s.Attempt, 200); got.Status != "committing" || got.Deadline != 0 {
 		t.Fatal(got)
 	}
+	expectPushes(2)
+	// Client thử lại frame trong lúc chờ agent xác nhận: hạn giữ nguyên, không đẩy lặp.
+	call("a", "frame", s.Attempt, 200)
+	expectPushes(2)
 	ack("committing")
 	active := call("a", "frame", s.Attempt, 200)
 	if active.Status != "active" || active.Deadline <= 0 {
 		t.Fatal(active)
 	}
+	expectPushes(2)
 	db.Close()
 	open()
 	for _, action := range []string{"", "frame", "resume"} {
