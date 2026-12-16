@@ -5,18 +5,25 @@ from select_ci import select
 
 class SelectionTests(unittest.TestCase):
     def test_selection(self):
+        # (paths, main, go modules, client, server, release)
         cases = [
-            (["README.md", "pc-client/README.md"], True, [], False, False),
-            (["pc-server/dashboard.html"], True, ["pc-server"], False, False),
-            (["pc-agent/go.mod", "pc-simulator/main.go"], False, ["pc-agent", "pc-simulator"], False, False),
-            (["pc-client/tests/example.cpp"], False, [], True, False),
-            (["pc-client/app.cpp"], True, ["pc-agent"], True, True),
-            (["pc-agent/main.go"], True, ["pc-agent"], True, True),
-            ([".github/workflows/pc-cloud-ci.yml"], True, ["pc-server", "pc-agent", "pc-simulator"], True, True),
+            (["README.md", "pc-client/README.md"], True, [], False, False, False),
+            (["pc-server/dashboard.html", "pc-server/main.go"], True, [], False, False, False),
+            (["pc-server-nest/src/main.ts"], True, [], False, True, False),
+            (["pc-simulator/main.go"], False, ["pc-simulator"], False, True, False),
+            (["pc-agent/go.mod", "pc-simulator/main.go"], False, ["pc-agent", "pc-simulator"], False, True, False),
+            (["pc-client/tests/example.cpp"], False, [], True, False, False),
+            (["pc-client/app.cpp"], True, ["pc-agent"], True, False, True),
+            (["pc-agent/main.go"], True, ["pc-agent"], True, False, True),
+            ([".github/workflows/pc-cloud-ci.yml"], True, ["pc-agent", "pc-simulator"], True, True, True),
         ]
-        for paths, main, modules, client, release in cases:
+        for paths, main, modules, client, server, release in cases:
             with self.subTest(paths=paths):
                 result = select(paths, main)
                 self.assertEqual([row["module"] for row in result["matrix"]["include"]], modules)
-                self.assertEqual((result["go"], result["client"], result["release"]),
-                                 (bool(modules), client, release))
+                self.assertEqual((result["go"], result["client"], result["server"], result["release"]),
+                                 (bool(modules), client, server, release))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,6 +2,10 @@
 
 > Nhật ký các quyết định/thay đổi quan trọng theo thời gian, mới nhất lên đầu. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì chuyển vào `CLAUDE.md` § Quyết định thiết kế, chỉ ghi ở đây một dòng trỏ tới đó. Mục cũ hơn 2026-12-04: xem `decisions-log-archive.md`.
 
+## 2026-12-17
+
+- **CI chuyển sang server NestJS:** `pc-cloud-ci.yml` có job `pc-server-nest` (Node 24 + simulator Go, gộp từ `pc-server-nest-ci.yml` đã xóa). `pc-server/` (Go cũ) bỏ khỏi CI — đổi file trong đó không kích hoạt job nào (`IGNORED` trong `.github/scripts/select_ci.py`); đổi `pc-simulator/` thì chạy lại cả test NestJS. Lý do: người dùng đã chuyển sang server NestJS; test Go `pc-server` fail làm chặn release (run 49844669305). Release (client+agent) không phụ thuộc job server.
+
 ## 2026-12-16
 
 - **`pc-server` đẩy lệnh `pilot.lease` xuống agent ngay khi API phiên đổi phase (giữ máy → `arming`, hình đầu → `committing`)**, không chờ lần `host.health` kế tiếp (8s/lần). Lý do: hạn chờ hình cố định 120s tính từ lúc giữ máy; hình đầu đến sát hạn có thể bị host ngắt trước khi nhận hạn thật, và client chỉ thử lại `frame` ~12s. Code: `notifyPilotLease`/`pushPilotLease` (`pilot_lease.go`), gọi sau `tx.Commit()` trong `pilotSession` (DB chỉ 1 connection). Gửi trùng với sync theo health vô hại (agent bỏ qua lệnh cùng attempt/phase/until). `go test ./...` + `go vet` pc-server pass (Go 1.27.5 cài qua winget trên máy dev Windows); kèm sửa `client_headscale_test.go` thiếu `updateSchema` (test fail sẵn từ trước, 503 ở `versionGate`). Chưa đổi: thu hồi quyền (`revoke`) và `cancel` vẫn chờ health; timeout 120s vẫn chưa chốt (V04).

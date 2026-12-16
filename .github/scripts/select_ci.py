@@ -2,26 +2,35 @@ import json
 import os
 import subprocess
 
-GO = {"pc-server": "ubuntu-latest", "pc-agent": "windows-2025", "pc-simulator": "ubuntu-latest"}
-MODULES = set(GO) | {"pc-client"}
+GO = {"pc-agent": "windows-2025", "pc-simulator": "ubuntu-latest"}
+# Server chính giờ là NestJS (pc-server-nest/). Test của nó chạy kèm simulator Go,
+# nên đổi pc-simulator cũng phải chạy lại test server.
+SERVER = "pc-server-nest"
+MODULES = set(GO) | {"pc-client", SERVER}
+# pc-server/ (Go cũ) đã được thay bằng NestJS: không chạy CI cho nó nữa, đổi file trong đó
+# cũng không kéo theo chạy toàn bộ các job khác.
+IGNORED = {"pc-server"}
 
 
 def select(paths, main):
     selected = set()
     for path in paths:
         root = path.partition("/")[0]
-        if path.endswith(".md"):
+        if path.endswith(".md") or root in IGNORED:
             continue
         if root not in MODULES:
             selected = MODULES.copy()
             break
         selected.add(root)
+    if "pc-simulator" in selected:
+        selected.add(SERVER)
     release = main and bool(selected & {"pc-client", "pc-agent"})
     if release:
         selected.update(("pc-client", "pc-agent"))
     matrix = [{"module": m, "os": system} for m, system in GO.items() if m in selected]
     return {"matrix": {"include": matrix}, "go": bool(matrix),
-            "client": "pc-client" in selected, "release": release}
+            "client": "pc-client" in selected, "server": SERVER in selected,
+            "release": release}
 
 
 def changed_paths():

@@ -16,6 +16,7 @@ jobs:
       matrix: ${{ steps.select.outputs.matrix }}
       go: ${{ steps.select.outputs.go }}
       client: ${{ steps.select.outputs.client }}
+      server: ${{ steps.select.outputs.server }}
       release: ${{ steps.select.outputs.release }}
     steps:
       - uses: actions/checkout@v5
@@ -67,6 +68,33 @@ jobs:
           name: pc-agent-windows-x64
           path: ${{ runner.temp }}/agent-bundle/
           if-no-files-found: error
+
+  # Server chính (NestJS). Test tích hợp chạy kèm simulator Go nguyên bản.
+  # pc-server/ (Go cũ) không còn chạy CI — xem .github/scripts/select_ci.py.
+  server-tests:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.server == 'true'
+    name: pc-server-nest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: pc-server-nest/package-lock.json
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: pc-simulator/go.mod
+          cache-dependency-path: pc-simulator/go.sum
+      - name: Build the Go simulator
+        working-directory: pc-simulator
+        run: go build -o "$RUNNER_TEMP/pc-simulator" .
+      - name: Run NestJS tests with simulator
+        working-directory: pc-server-nest
+        run: |
+          npm ci
+          PC_SIMULATOR_BIN="$RUNNER_TEMP/pc-simulator" npm test
 
   client-tests:
     needs: detect-changes

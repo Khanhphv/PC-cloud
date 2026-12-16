@@ -15,7 +15,8 @@ Chạy từ thư mục gốc repo. Chọn các lệnh tương ứng với module
 
 | Module | Lệnh | Nền tảng CI |
 | --- | --- | --- |
-| `pc-server` | `(cd pc-server && go test ./...)` | Linux |
+| `pc-server-nest` (server chính) | `sim=$(mktemp -d) && (cd pc-simulator && go build -o "$sim/pc-simulator" .) && PC_SIMULATOR_BIN="$sim/pc-simulator" npm --prefix pc-server-nest test` (cần Node ≥ 24, sau `npm ci`) | Linux |
+| `pc-server` (Go cũ, không còn chạy CI) | `(cd pc-server && go test ./...)` | — |
 | `pc-agent` | `(cd pc-agent && go test ./...)` | Windows |
 | `pc-simulator` | `(cd pc-simulator && go test ./...)` | Linux |
 | `pc-client` | Build và chạy Qt Test theo lệnh bên dưới | Windows |
