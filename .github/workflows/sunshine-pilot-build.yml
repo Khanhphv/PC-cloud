@@ -43,7 +43,8 @@ jobs:
         working-directory: pc-cloud
         run: |
           set -euo pipefail
-          . pc-agent/sunshine/upstream.env
+          # Runner Windows checkout CRLF (autocrlf): bỏ \r kẻo giá trị dính \r.
+          . <(tr -d '\r' < pc-agent/sunshine/upstream.env)
           [[ "$SUNSHINE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "SUNSHINE_COMMIT phải là SHA đủ 40 ký tự"; exit 1; }
           [[ "$SUNSHINE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "SUNSHINE_TAG sai dạng"; exit 1; }
           {
