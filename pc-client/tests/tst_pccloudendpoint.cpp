@@ -85,6 +85,9 @@ private slots:
         QVERIFY(!DiscordLogin::matchesCallback(callback, "other"));
         QVERIFY(!DiscordLogin::matchesCallback(QUrl(callback.toString() + "&state=other"), state));
         QVERIFY(!DiscordLogin::matchesCallback(QUrl(callback.toString() + "&iss=other"), state));
+        // Discord gửi iss đã percent-encode; client đọc request line bằng QUrl::fromEncoded.
+        QVERIFY(DiscordLogin::matchesCallback(QUrl::fromEncoded(callback.toEncoded() + "&iss=https%3A%2F%2Fdiscord.com"), state));
+        QVERIFY(!DiscordLogin::matchesCallback(QUrl::fromEncoded(callback.toEncoded() + "&iss=https%3A%2F%2Fevil.com"), state));
         QVERIFY(!DiscordLogin::matchesCallback(QUrl("/other?state=" + QString::fromLatin1(state)), state));
     }
 
