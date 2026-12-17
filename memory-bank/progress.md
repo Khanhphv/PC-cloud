@@ -2,7 +2,7 @@
 
 > Trạng thái từng phần. Cập nhật mỗi khi một mục đổi trạng thái — đừng để file này lệch với code thật.
 
-## Lộ trình (đồng bộ với `CLAUDE.md` § Lộ trình)
+## Lộ trình (đồng bộ với `AGENTS.md` § Lộ trình)
 
 | # | Việc | Trạng thái |
 |---|---|---|
@@ -10,14 +10,25 @@
 | 2 | Agent tự cài/cấu hình Sunshine, xác định đường kết nối, pair PIN qua API | ✅ Xong |
 | 3 | Chạy thật trên PC Windows, sửa các điểm chưa kiểm chứng | ⏳ Đang làm |
 | 4 | Đo đường truyền trực tiếp khách ↔ host bằng UDP (RTT, jitter, bitrate) | ⏸️ Tạm hoãn |
-| 5 | Phiên thuê: khóa/mở máy, giới hạn thời gian, reset sau phiên | ⬜ Chưa bắt đầu |
+| 5 | Phiên thuê: khóa/mở máy, giới hạn thời gian, reset sau phiên | ⏳ Pilot đã code (Go + Nest + agent + client), chờ nghiệm thu V02–V05 |
 | 6 | Backend NestJS + web quản trị: tài khoản, ví, thanh toán VietQR, tính tiền theo phút (`docs/web-plan.md`) | ⏳ P0 (T1–T10) đã code + test tự động trong `pc-server-nest` (2026-12-17), chưa deploy/test thật |
 | 7 | Mở rộng ra tiệm net: diskless, nhiều máy một IP, chia băng thông upload | ⬜ Chưa bắt đầu |
 
+## Trạng thái từng thành phần
+
+| Thành phần | Trạng thái |
+|---|---|
+| `pc-server-nest` | Server chính, có CI. Đủ API client/admin, cập nhật, pilot, web 3 vai trò (SPA `/app/`). **Chưa deploy.** |
+| `pc-server` (Go) | Production trên EC2 (`server.pc-cloud.vsharp.net`, `:8080` + HTTPS/WSS qua Caddy `:8443`) tới khi cutover. Không còn CI. |
+| `pc-agent` + tray | Agent đang chạy trên 1 host Windows (`desktop-bkvhgv2`, RTX 5070) bản cũ. Tray Go/Win32 + agent GUI mới chỉ chạy trên máy dev. |
+| `pc-client` | "PC Cloud", FluentWinUI3 dark, giao diện pilot. Build Windows qua Actions + máy dev. |
+| Hạ tầng | EC2 Singapore (Terraform) + Headscale/derper/Caddy đã deploy, verify từ ngoài. |
+| Pilot | Code xong; chặn bởi Sunshine bản vá chưa có pipeline build. |
+
 ## Những điểm chưa kiểm chứng trên Windows thật
 
-Danh sách đầy đủ và chi tiết nằm ở `CLAUDE.md` § "Những điểm CHƯA kiểm chứng trên Windows thật" (tên service Sunshine, URL MSI, tên trường CSRF, `--creds` khi service đang chạy, `TS_UNATTENDEDMODE`, build Docker image). Khi xác nhận được điểm nào trên máy thật, sửa code trước, rồi:
-1. Xóa điểm đó khỏi danh sách "chưa kiểm chứng" trong `CLAUDE.md`.
+Danh sách đầy đủ và chi tiết nằm ở `docs/unverified-on-windows.md` (tên service Sunshine, URL MSI, tên trường CSRF, `--creds` khi service đang chạy, `TS_UNATTENDEDMODE`, pilot/tray/Nest...). Khi xác nhận được điểm nào trên máy thật, sửa code trước, rồi:
+1. Xóa điểm đó khỏi danh sách "chưa kiểm chứng" trong `docs/unverified-on-windows.md`.
 2. Ghi một dòng vào `decisions-log.md` (ngày + điều vừa xác nhận/sửa).
 
 ## Vấn đề đang theo dõi
@@ -25,13 +36,13 @@ Danh sách đầy đủ và chi tiết nằm ở `CLAUDE.md` § "Những điểm
 - **Tray `pc-cloud-tray.exe` + agent build GUI (2026-12-17):** mới chạy thật trên máy dev với `state.json` giả. Cần cài thật trên host qua `install-release.ps1` (nâng cấp từ máy đang chạy `pilot-tray.ps1`) và `install-agent.bat`, xác nhận icon/menu/balloon và agent tự cập nhật sang bản GUI. Host cũ chỉ có tray mới khi chạy lại bộ cài (auto-update chỉ thay `pc-agent.exe`; `pc-cloud-tray.exe` cũng chưa nằm trong release descriptor ký số).
 - `terraform/` (hạ tầng AWS Singapore): **đã `apply` thật** (EC2 `i-0cbcdbf9a32781ecb`, Elastic IP `52.76.171.207`). Đã xác nhận: security group tạo đúng (sau khi sửa description bỏ dấu tiếng Việt — AWS chỉ nhận ASCII), Elastic IP gắn instance thành công. `cloud-init.sh` bản sửa (dùng repo chính thức Docker) đã cài Docker thành công tay trên instance hiện có — **vẫn chưa kiểm chứng chạy tự động từ đầu** (chưa `destroy`+`apply` lại 1 instance mới để xác nhận `cloud-init.sh` tự chạy đúng không cần can thiệp tay). DNS đã trỏ qua Cloudflare, "DNS only" (không Proxied) — xác nhận đúng vì derper tự xin cert LE thành công.
 - **Stack `pc-server/headscale/` (`headscale`+`derper`+`caddy`) đã deploy thật + verify xong từ bên ngoài (2026-12-05) — xong, hết "chưa kiểm chứng".** `curl` từ máy ngoài VPS xác nhận `https://headscale.pc-cloud.vsharp.net:8443/health` → `200` và `https://derp.pc-cloud.vsharp.net/` → trang debug derper, cert Let's Encrypt hợp lệ cả 2. Chi tiết các lỗi thật đã sửa: xem `decisions-log-archive.md` mục 2026-12-05. Sơ đồ cổng (derper 443+3478/udp, Headscale qua Caddy 8443, Caddy ACME HTTP-01 ở 80) đã xác nhận không xung đột.
-- **Deploy stack `pc-server/` trên cùng EC2: đã deploy thật + verify xong từ ngoài (2026-12-05) — xong.** Headscale có user `pccloud` + 1 preauth key tĩnh tái sử dụng (hạn 1 năm) đã điền vào `.env`. **Còn lại: cập nhật agent Windows đang chạy để trỏ sang server/token mới này** — xem `activeContext.md` § Tiếp theo.
+- **Deploy stack `pc-server/` trên cùng EC2: đã deploy thật + verify xong từ ngoài (2026-12-05) — xong.** Headscale có user `pccloud` + 1 preauth key tĩnh tái sử dụng (hạn 1 năm) đã điền vào `.env`. Headscale user `pccloud-client` (id 2) cho client. **Còn lại: agent Windows trỏ `wss://...:8443/ws`** — xem `activeContext.md`.
 - IP của operator để SSH vào EC2 là **IP động** (ISP nhà/mạng hiện tại), đã đổi 1 lần ngay trong buổi test đầu (`113.190.252.125` → `13.192.172.154`). Nếu lần sau không SSH được: kiểm tra lại bằng `curl ifconfig.me`, sửa `terraform/terraform.tfvars` (`allowed_ssh_cidr`), `terraform apply` lại.
 - `-show-creds` đang mặc định `true` (chỉ để DEV). Trước khi phát hành cho host khác: đổi mặc định thành `false`.
 - Phần Windows Firewall (`firewall_windows.go`) chưa chạy trên Windows thật.
-- **Log tập trung từ `pc-agent`/`pc-client` lên `pc-server` (thêm 2026-12-13, xem `CLAUDE.md` § Quyết định thiết kế): chỉ verify bằng UT + `pc-simulator` + Qt Test, chưa có agent Windows/`pc-client` thật gửi log qua.**
+- **Log tập trung từ `pc-agent`/`pc-client` lên `pc-server` (thêm 2026-12-13, xem `docs/design-decisions.md`): chỉ verify bằng UT + `pc-simulator` + Qt Test, chưa có agent Windows/`pc-client` thật gửi log qua.**
 - Tự nâng cấp Sunshine (`upgradeIfOld`) chưa chạy trên Windows thật: cần xác nhận `msiexec /i` đè được bản v2026.914 và client pair lại được 1 lần là xong.
-- Mac dev chưa cài Go: build bằng Docker (`./build.sh` tự fallback) hoặc `brew install go`.
-- **Lag khi stream Moonlight↔Sunshine qua Tailscale (phát hiện 2026-12-01, chưa khắc phục):** đọc log client Moonlight (macOS, `/tmp/Moonlight-*.log`) khi stream thật tới host Windows (`desktop-eekk86e`, Tailscale IP `100.127.99.121`). Kết nối Tailscale là `direct` (không qua relay DERP), nhưng `tailscale status`/ping cho RTT dao động mạnh (~5-90ms, stddev ~20-28ms, 0% mất gói ICMP) — tức đường đi qua Internet thật (không phải LAN nội bộ dù IP nội bộ trùng dạng `192.168.x.x`), không ổn định ở bitrate cao. Từ giờ stream `00:14:42` trở đi (quan sát liên tục >4 phút, chưa thấy dừng): trung bình ~1,9s/lần phải xin full IDR frame (161 lần trong 5 phút), rớt 193 frame video + rớt/hỏng audio hàng trăm lần — rất nặng, trong khi 14 phút đầu stream gần như sạch (chỉ vài lần "queue overflow"/rớt 1-2 frame rải rác mỗi 1-3 phút). Đã loại trừ: không do pc-agent (tắt agent không đổi gì, agent không nằm trên đường stream — đúng kiến trúc), không do decode (Mac dùng VideoToolbox/Metal, "Test decode successful"). Nghi ngờ chính: nghẽn băng thông/jitter trên đường WAN qua Tailscale ở bitrate 20 Mbps đang đặt, cộng thêm host không hỗ trợ "Reference frame invalidation" (Sunshine) nên mỗi lần rớt gói phải chờ full IDR (nặng) thay vì vá nhỏ. Hướng điều tra tiếp: thử giảm bitrate (~10-12 Mbps), kiểm tra tải mạng ở đầu host đúng lúc xảy ra (có tiến trình nào chiếm băng thông upload không), test lại bằng dây LAN nếu một đầu đang dùng Wi-Fi. Liên quan lộ trình mục 4 (`CLAUDE.md`) — đo đường truyền UDP trực tiếp, trước đó ghi "tạm hoãn" nhưng giờ có số liệu thật cho thấy đáng làm sớm hơn.
+- Máy dev hiện là Windows: Go 1.27.5 + Docker Desktop, Qt `F:\Qt\6.12.1`, Node chỉ 20 → build/test `pc-server-nest` trong Docker `node:24`.
+- **Lag khi stream Moonlight↔Sunshine qua Tailscale (phát hiện 2026-12-01, chưa khắc phục):** đọc log client Moonlight (macOS, `/tmp/Moonlight-*.log`) khi stream thật tới host Windows (`desktop-eekk86e`, Tailscale IP `100.127.99.121`). Kết nối Tailscale là `direct` (không qua relay DERP), nhưng `tailscale status`/ping cho RTT dao động mạnh (~5-90ms, stddev ~20-28ms, 0% mất gói ICMP) — tức đường đi qua Internet thật (không phải LAN nội bộ dù IP nội bộ trùng dạng `192.168.x.x`), không ổn định ở bitrate cao. Từ giờ stream `00:14:42` trở đi (quan sát liên tục >4 phút, chưa thấy dừng): trung bình ~1,9s/lần phải xin full IDR frame (161 lần trong 5 phút), rớt 193 frame video + rớt/hỏng audio hàng trăm lần — rất nặng, trong khi 14 phút đầu stream gần như sạch (chỉ vài lần "queue overflow"/rớt 1-2 frame rải rác mỗi 1-3 phút). Đã loại trừ: không do pc-agent (tắt agent không đổi gì, agent không nằm trên đường stream — đúng kiến trúc), không do decode (Mac dùng VideoToolbox/Metal, "Test decode successful"). Nghi ngờ chính: nghẽn băng thông/jitter trên đường WAN qua Tailscale ở bitrate 20 Mbps đang đặt, cộng thêm host không hỗ trợ "Reference frame invalidation" (Sunshine) nên mỗi lần rớt gói phải chờ full IDR (nặng) thay vì vá nhỏ. Hướng điều tra tiếp: thử giảm bitrate (~10-12 Mbps), kiểm tra tải mạng ở đầu host đúng lúc xảy ra (có tiến trình nào chiếm băng thông upload không), test lại bằng dây LAN nếu một đầu đang dùng Wi-Fi. Liên quan lộ trình mục 4 (`AGENTS.md`) — đo đường truyền UDP trực tiếp, trước đó ghi "tạm hoãn" nhưng giờ có số liệu thật cho thấy đáng làm sớm hơn.
 
 - **Cập nhật Windows x64:** đã triển khai workflow bản phát hành ký Ed25519, menu cập nhật client, hàng đợi và rollback agent, trang quản trị và ngưỡng phiên bản cho luồng PC Cloud. Cần thiết lập khóa phát hành, triển khai HTTPS/WSS và kiểm thử nâng cấp đầu cuối trên Windows. Kiểm soát client đã ghép nối trực tiếp với Sunshine còn cần ở phía host.
