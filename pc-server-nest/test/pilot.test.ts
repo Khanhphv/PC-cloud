@@ -10,7 +10,7 @@ import { test, TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createApp } from '../src/app';
-import { peerKey } from '../src/hosts/agent-enroll.controller';
+import { PeerRateLimit, peerKey } from '../src/hosts/agent-enroll.controller';
 import { migrateGoDatabase } from '../src/migrate-go-db';
 import { resetFromCli } from '../src/reset-admin-password';
 import { pairingSchemaV1, pilotSchema } from '../src/schema';
@@ -313,7 +313,8 @@ test('agent activates through a Discord login on the tray, renews its own token 
   assert.equal((await enroll(url, 'bad id', hex('a'), claimDigest)).status, 400);
   assert.equal((await enroll(url, 'host-x', 'zz', claimDigest)).status, 403);
   let limited = 0;
-  for (let i = 0; i < 320 && !limited; i++) {
+  // Tối đa 2 cửa sổ 1 phút: vòng lặp có thể bắt qua ranh giới phút (bộ đếm reset một lần).
+  for (let i = 0; i < 650 && !limited; i++) {
     if ((await enroll(url, 'host-9', hex('a'), claimDigest)).status === 429) limited = i;
   }
   assert.ok(limited > 0, 'quá 300 request/phút từ một IP bị chặn');
@@ -843,4 +844,14 @@ test('enroll rate limit groups IPv6 by /64', () => {
   assert.equal(peerKey('2001:db8:aa:bb::99'), '2001:db8:aa:bb::/64');
   assert.equal(peerKey('2001:db8::1'), '2001:db8:0:0::/64');
   assert.equal(peerKey('::1'), '0:0:0:0::/64');
+});
+
+test('enroll rate limit counts per peer per minute', () => {
+  const limit = new PeerRateLimit(3, 2);
+  const minute = 60_000 * 1000;
+  for (let i = 0; i < 3; i++) assert.ok(limit.allow('a', minute + i));
+  assert.ok(!limit.allow('a', minute + 10), 'quá hạn mức trong phút');
+  assert.ok(limit.allow('b', minute + 11));
+  assert.ok(!limit.allow('c', minute + 12), 'bảng đếm đầy thì chặn peer mới');
+  assert.ok(limit.allow('a', minute + 60_000), 'sang phút mới thì đếm lại');
 });
