@@ -32,7 +32,7 @@ Hằng số nằm trong `pc-agent/internal/hostsetup/hostsetup.go`: `PinnedSunsh
 1. Sửa `upstream.env` (tag + commit SHA đủ 40 ký tự).
 2. Kiểm patch còn áp được, rồi build thử bằng `workflow_dispatch`. Nếu anchor lệch thì sửa `apply-pilot.py` và test của nó.
 3. Push tag `sunshine-pilot-<tag>-pc1`.
-4. Trong `hostsetup.go`, đổi `PinnedSunshineVersion` và `DefaultSunshineSHA256` (lấy từ file `.sha256` của release). Đổi số `-pcN` trong `SunshineReleaseTag` nếu cần. Sửa `TestDefaultSunshineInstaller`.
+4. Trong `hostsetup.go`, đổi `PinnedSunshineVersion` và `DefaultSunshineSHA256` (lấy từ file `.sha256` của release, không phải digest của zip artifact trong Actions). Đổi số `-pcN` trong `SunshineReleaseTag` nếu cần. Sửa `TestDefaultSunshineInstaller`.
 5. Phát hành agent mới.
 
 Lệnh kiểm patch (bước 2):

@@ -23,7 +23,7 @@
 | `pc-agent` + tray | Agent đang chạy trên 1 host Windows (`desktop-bkvhgv2`, RTX 5070) bản cũ. Tray Go/Win32 + agent GUI mới chỉ chạy trên máy dev. |
 | `pc-client` | "PC Cloud", FluentWinUI3 dark, giao diện pilot. Build Windows qua Actions + máy dev. |
 | Hạ tầng | EC2 Singapore (Terraform) + Headscale/derper/Caddy đã deploy, verify từ ngoài. |
-| Pilot | Code xong. Pipeline Sunshine bản vá đã code (2026-12-17), chờ release đầu tiên + điền SHA256 trong agent. |
+| Pilot | Code xong. Sunshine bản vá: release `sunshine-pilot-v2026.1216.54335-pc1` xong, SHA ghim trong agent (2026-12-17, nhánh `feat/sunshine-pilot-build`). Chờ merge + phát hành agent + thử trên host thật. |
 
 ## Những điểm chưa kiểm chứng trên Windows thật
 

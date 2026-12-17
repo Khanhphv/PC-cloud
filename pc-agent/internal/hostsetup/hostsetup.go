@@ -46,9 +46,9 @@ const (
 	SunshineReleaseTag    = "sunshine-pilot-v" + PinnedSunshineVersion + "-pc1"
 	SunshineMSIName       = "Sunshine-pc-cloud-pilot-Windows-AMD64.msi"
 	DefaultSunshineMSI    = "https://github.com/Khanhphv/PC-cloud/releases/download/" + SunshineReleaseTag + "/" + SunshineMSIName
-	// TODO(sunshine-pilot): điền SHA256 từ release SunshineReleaseTag. Còn trống thì agent từ chối
-	// cài MSI mặc định (không cài file chưa kiểm được), xem sunshineInstaller.
-	DefaultSunshineSHA256 = ""
+	// SHA256 của MSI trong release SunshineReleaseTag (file .sha256 của release, KHÔNG phải digest
+	// của zip artifact Actions). Để trống thì agent từ chối cài MSI mặc định, xem sunshineInstaller.
+	DefaultSunshineSHA256 = "8d887da344df7c2c6d6c8e37aecf2955eee197a81c406476942f9bcde4d7cc97"
 	// MinSunshineVersion: bản thấp hơn sẽ bị agent tự nâng cấp. v2026.906/v2026.914 có lỗi: mỗi lần pair
 	// lại Sunshine thêm 1 bản ghi trùng cert, rồi từ chối client ("Client certificate identity is not
 	// enabled", Moonlight báo 401) -> pair mãi không xong. Sửa ở #5737, có từ v2026.1202.204451.

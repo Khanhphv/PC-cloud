@@ -2,7 +2,7 @@
 
 Theo [kế hoạch pilot](pc-cloud-pilot-plan.md). Ô đã tích ở phần triển khai nghĩa là thay đổi đã có trong cây làm việc hiện tại. Phần nghiệm thu ở cuối có trạng thái riêng. Khi bắt đầu một task, cập nhật dòng **Đang làm**. Khi đạt kết quả ghi trên dòng đó, tích ô và cập nhật task tiếp theo trong cùng thay đổi. Với thay đổi hành vi, viết hoặc cập nhật UT theo [AGENTS.md](../AGENTS.md).
 
-**Đang làm:** pipeline build Sunshine bản vá (`pc-agent/sunshine/README.md`, `.github/workflows/sunshine-pilot-build.yml`). Code xong, chờ chạy release đầu tiên và điền `DefaultSunshineSHA256`. Chặn V04.
+**Đang làm:** pipeline build Sunshine bản vá (`pc-agent/sunshine/README.md`, `.github/workflows/sunshine-pilot-build.yml`). Release `sunshine-pilot-v2026.1216.54335-pc1` xong, SHA đã ghim trong agent. Còn: merge, phát hành agent mới, thử cài đè trên host thật. Chặn V04.
 
 **Tiếp theo:** V02–V05 khi bắt đầu build, kiểm thử và nghiệm thu.
 
