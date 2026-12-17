@@ -1,0 +1,262 @@
+# Build Sunshine bản vá pilot (cổng kiểm hạn PC Cloud) cho Windows x64 rồi phát hành MSI.
+#
+# - workflow_dispatch: chỉ build + upload artifact (thử trên nhánh).
+# - Tag sunshine-pilot-<SUNSHINE_TAG>-pc<N> (vd sunshine-pilot-v2026.1216.54335-pc1): build + publish Release.
+#
+# Nguồn: commit upstream ghim trong pc-agent/sunshine/upstream.env + pc-agent/sunshine/apply-pilot.py.
+# Các bước build chép từ .github/workflows/ci-windows.yml của upstream tại đúng commit đó
+# (bỏ ký Azure, ARM64, screenshot tray, coverage). Nâng commit upstream thì đối chiếu lại file đó.
+# Hướng dẫn: pc-agent/sunshine/README.md.
+name: Sunshine pilot build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'sunshine-pilot-v*'
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: '3.14'
+  MSI_NAME: Sunshine-pc-cloud-pilot-Windows-AMD64.msi
+
+jobs:
+  build:
+    name: Windows-AMD64
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+        working-directory: sunshine
+    steps:
+      - name: Checkout PC Cloud
+        uses: actions/checkout@v5
+        with:
+          path: pc-cloud
+          persist-credentials: false  # job chạy code upstream (cmake/npm/uv), không để token trong .git
+
+      - name: Read pinned upstream
+        id: upstream
+        shell: bash
+        working-directory: pc-cloud
+        run: |
+          set -euo pipefail
+          # Runner Windows checkout CRLF (autocrlf): bỏ \r kẻo giá trị dính \r.
+          . <(tr -d '\r' < pc-agent/sunshine/upstream.env)
+          [[ "$SUNSHINE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "SUNSHINE_COMMIT phải là SHA đủ 40 ký tự"; exit 1; }
+          [[ "$SUNSHINE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "SUNSHINE_TAG sai dạng"; exit 1; }
+          {
+            echo "repo=$SUNSHINE_REPO"
+            echo "tag=$SUNSHINE_TAG"
+            echo "commit=$SUNSHINE_COMMIT"
+            echo "version=${SUNSHINE_TAG#v}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Sunshine upstream
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ steps.upstream.outputs.repo }}
+          ref: ${{ steps.upstream.outputs.commit }}
+          path: sunshine
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Apply PC Cloud pilot patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python ../pc-cloud/pc-agent/sunshine/apply-pilot.py .
+          git add -N src/pc_cloud_lease.h
+          mkdir -p ../artifacts
+          git diff > ../artifacts/pilot.patch
+          git diff --stat
+
+      - name: Setup Dependencies Windows
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c  # v2.34.0
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            wget
+
+      - name: Update Windows dependencies
+        env:
+          TOOLCHAIN: ucrt-x86_64
+        run: |
+          dependencies=(
+            "git"
+            "mingw-w64-${TOOLCHAIN}-boost"
+            "mingw-w64-${TOOLCHAIN}-cmake"
+            "mingw-w64-${TOOLCHAIN}-cppwinrt"
+            "mingw-w64-${TOOLCHAIN}-curl-winssl"
+            "mingw-w64-${TOOLCHAIN}-doxygen"
+            "mingw-w64-${TOOLCHAIN}-gcc"
+            "mingw-w64-${TOOLCHAIN}-graphviz"
+            "mingw-w64-${TOOLCHAIN}-miniupnpc"
+            "mingw-w64-${TOOLCHAIN}-nlohmann-json"
+            "mingw-w64-${TOOLCHAIN}-onevpl"
+            "mingw-w64-${TOOLCHAIN}-openssl"
+            "mingw-w64-${TOOLCHAIN}-opus"
+            "mingw-w64-${TOOLCHAIN}-toolchain"
+            "mingw-w64-${TOOLCHAIN}-qt6-static"
+            "mingw-w64-${TOOLCHAIN}-MinHook"
+            "mingw-w64-${TOOLCHAIN}-nsis"
+          )
+          pacman -Syu --noconfirm "${dependencies[@]}"
+
+      - name: Setup dotnet  # cần cho WiX
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
+        with:
+          dotnet-version: '11.x'
+
+      - name: Setup NodeJS
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 'lts/*'
+
+      - name: NodeJS Path
+        shell: pwsh
+        run: |
+          $NODEJS_PATH = Split-Path -Path (Get-Command node).Source -Parent
+          echo "NODEJS_PATH=$NODEJS_PATH" >> $env:GITHUB_ENV
+
+      - name: Setup python
+        id: setup-python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: true
+          working-directory: sunshine
+
+      - name: Sync Python tools
+        env:
+          MSYS2_PATH_TYPE: inherit
+          UV_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+        run: uv sync --locked --no-python-downloads --no-install-project
+
+      - name: Build Windows
+        env:
+          BRANCH: master
+          BUILD_VERSION: ${{ steps.upstream.outputs.version }}
+          COMMIT: ${{ steps.upstream.outputs.commit }}
+        run: |
+          NODEJS_PATH=$(cygpath "$NODEJS_PATH")
+          export PATH="$PATH:$NODEJS_PATH"
+          mkdir -p build
+          cmake \
+            -B build \
+            -G Ninja \
+            -S . \
+            -DBUILD_WERROR=ON \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DSUNSHINE_ASSETS_DIR=assets \
+            -DSUNSHINE_PUBLISHER_NAME="LizardByte" \
+            -DSUNSHINE_PUBLISHER_WEBSITE="https://app.lizardbyte.dev" \
+            -DSUNSHINE_PUBLISHER_ISSUE_URL="https://app.lizardbyte.dev/support"
+          ninja -C build
+
+      - name: Check Windows linkage
+        run: |
+          set -euo pipefail
+          binaries=(
+            build/sunshine.exe
+            build/tools/audio-info.exe
+            build/tools/dxgi-info.exe
+            build/tools/sunshinesvc.exe
+            build/tests/test_sunshine.exe
+          )
+          unexpected_deps=""
+          for binary in "${binaries[@]}"; do
+            linkage="$(ldd "${binary}")"
+            unexpected_for_binary="$(awk '
+              BEGIN { IGNORECASE = 1 }
+              $1 == "zlib1.dll" { next }
+              $1 ~ /^minhook-detours\..*\.dll$/ { next }
+              $1 ~ /^api-ms-win-/ { next }
+              $1 ~ /^ext-ms-win-/ { next }
+              $0 ~ /=>[[:space:]]+not found/ { print }
+              $0 ~ /=>[[:space:]]+\/(clangarm64|clang64|mingw32|mingw64|ucrt64)\/bin\// { print }
+            ' <<< "${linkage}")"
+            if [[ -n "${unexpected_for_binary}" ]]; then
+              unexpected_deps="${unexpected_deps}"$'\n'"${binary}:"$'\n'"${unexpected_for_binary}"
+            fi
+          done
+          if [[ -n "${unexpected_deps}" ]]; then
+            echo "Unexpected non-packaged runtime dependencies were found:${unexpected_deps}"
+            exit 1
+          fi
+
+      - name: Check pilot gate is compiled in
+        run: |
+          # Agent nhận diện bản vá qua <PcCloudLeaseGate>1</PcCloudLeaseGate> trong /serverinfo.
+          grep -aq 'root.PcCloudLeaseGate' build/sunshine.exe
+
+      - name: Run tests
+        working-directory: sunshine/build/tests
+        # Bỏ test tray: upstream cần action chụp tray riêng (LizardByte/tray), không liên quan patch.
+        run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayTest.*'
+
+      - name: Package Windows
+        run: |
+          set -euo pipefail
+          cd build
+          cpack -G WIX
+          mv ./cpack_artifacts/Sunshine.msi "../../artifacts/${MSI_NAME}"
+          cd ../../artifacts
+          sha256sum "${MSI_NAME}" | tee "${MSI_NAME}.sha256"
+
+      - name: Debug wix
+        if: failure()
+        run: cat ./build/cpack_artifacts/_CPack_Packages/win64/WIX/wix.log || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sunshine-pilot-windows-x64
+          path: artifacts/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/sunshine-pilot-v')
+    runs-on: ubuntu-latest
+    environment: pc-cloud-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sunshine-pilot-windows-x64
+          path: release
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          . pc-agent/sunshine/upstream.env
+          build_no="${GITHUB_REF_NAME#"sunshine-pilot-${SUNSHINE_TAG}-pc"}"
+          [[ "$build_no" != "$GITHUB_REF_NAME" && "$build_no" =~ ^[1-9][0-9]*$ ]] || {
+            echo "Tag phải là sunshine-pilot-${SUNSHINE_TAG}-pc<N> (khớp upstream.env)"; exit 1; }
+          (cd release && sha256sum -c "$MSI_NAME.sha256")
+          sha=$(cut -d' ' -f1 "release/$MSI_NAME.sha256")
+          cat > notes.md <<EOF
+          Sunshine ${SUNSHINE_TAG} (Windows x64) kèm cổng kiểm hạn pilot của PC Cloud.
+
+          - Upstream: https://github.com/${SUNSHINE_REPO}/tree/${SUNSHINE_COMMIT}
+          - Thay đổi: \`pilot.patch\` (sinh bởi \`pc-agent/sunshine/apply-pilot.py\`)
+          - SHA256 \`${MSI_NAME}\`: \`${sha}\`
+
+          Sunshine được phát hành theo GPL-3.0. Mã nguồn tương ứng của bản build này là commit upstream ở trên cộng \`pilot.patch\`.
+          Bản build không ký code. Agent PC Cloud kiểm SHA256 ghim cứng trước khi cài.
+          EOF
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
+            --title "Sunshine pilot ${SUNSHINE_TAG} (${GITHUB_REF_NAME##*-})" \
+            --notes-file notes.md release/*

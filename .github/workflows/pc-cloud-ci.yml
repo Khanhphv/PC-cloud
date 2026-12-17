@@ -18,6 +18,7 @@ jobs:
       client: ${{ steps.select.outputs.client }}
       server: ${{ steps.select.outputs.server }}
       release: ${{ steps.select.outputs.release }}
+      sunshine: ${{ steps.select.outputs.sunshine }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -61,7 +62,9 @@ jobs:
           go build -trimpath -ldflags "-s -w -H windowsgui" -o "$out/pc-cloud-tray.exe" ./cmd/pc-cloud-tray
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item scripts/install-agent.bat $out.FullName
-          Copy-Item installers/Sunshine-Windows-AMD64-installer.msi $out.FullName
+          # MSI Sunshine bản vá pilot: tải theo URL + SHA256 ghim trong hostsetup.go (1 nguồn duy nhất).
+          go run . -download-sunshine $out.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload PC Agent
         if: matrix.module == 'pc-agent'
@@ -70,6 +73,35 @@ jobs:
           name: pc-agent-windows-x64
           path: ${{ runner.temp }}/agent-bundle/
           if-no-files-found: error
+
+  # Patch Sunshine bản pilot: UT của apply-pilot.py, test C++ cổng hạn, và áp patch lên đúng
+  # commit upstream đã ghim (pc-agent/sunshine/upstream.env) để bắt sớm anchor bị lệch.
+  # Build MSI thật nằm ở sunshine-pilot-build.yml (chạy theo tag, lâu).
+  sunshine-patch:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.sunshine == 'true'
+    name: sunshine-pilot patch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test apply-pilot.py
+        run: python3 -m unittest discover -s pc-agent/sunshine -p 'test_*.py'
+      - name: Test lease gate (C++)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nlohmann-json3-dev
+          g++ -std=c++20 -Wall -Wextra -Werror -Ipc-agent/sunshine pc-agent/sunshine/pc_cloud_lease_test.cpp -o "$RUNNER_TEMP/lease-test"
+          "$RUNNER_TEMP/lease-test"
+      - name: Apply patch to pinned upstream commit
+        run: |
+          set -euo pipefail
+          . pc-agent/sunshine/upstream.env
+          up="$RUNNER_TEMP/sunshine"
+          git init -q "$up"
+          git -C "$up" fetch -q --depth 1 "https://github.com/$SUNSHINE_REPO.git" "$SUNSHINE_COMMIT"
+          git -C "$up" checkout -q FETCH_HEAD
+          python3 pc-agent/sunshine/apply-pilot.py "$up"
+          git -C "$up" diff --stat
 
   # Server chính (NestJS). Test tích hợp chạy kèm simulator Go nguyên bản.
   # pc-server/ (Go cũ) không còn chạy CI — xem .github/scripts/select_ci.py.
@@ -154,7 +186,7 @@ jobs:
           test -s bundle/pc-client/PCCloud.exe
           test -s bundle/pc-agent/pc-agent.exe
           test -s bundle/pc-agent/pc-cloud-tray.exe
-          test -s bundle/pc-agent/Sunshine-Windows-AMD64-installer.msi
+          test -s bundle/pc-agent/Sunshine-pc-cloud-pilot-Windows-AMD64.msi
           cd bundle
           zip -qr ../pc-cloud-windows-x64.zip pc-client pc-agent
 

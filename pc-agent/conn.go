@@ -180,6 +180,10 @@ func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 		var state traystate.ServerStatus
 		if h.installKey != "" && json.Unmarshal(cmd.Data, &state) == nil {
 			h.tray.SetServer(state)
+			if h.mgr != nil {
+				// Đã liên kết chủ máy = host pilot: agent được cài đè Sunshine bản vá (hostsetup).
+				h.mgr.SetPilotLinked(state.Account != "")
+			}
 		}
 	case "pilot.lease":
 		var g pilotGuard

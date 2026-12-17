@@ -75,7 +75,16 @@ func main() {
 	hostEvery := flag.Duration("host-interval", 5*time.Minute, "chu kỳ kiểm tra lại Sunshine/Tailscale")
 	showCreds := flag.Bool("show-creds", true, "[DEV] in user/mật khẩu quản trị Sunshine ra console + agent.log (không gửi lên server)")
 	expire := flag.Bool("pilot-expire", false, "thực thi hạn phiên đã lưu")
+	fetchSunshine := flag.String("download-sunshine", "", "tải MSI Sunshine bản vá đã ghim (kiểm SHA256) vào thư mục này rồi thoát (đóng gói bundle)")
 	flag.Parse()
+	if *fetchSunshine != "" {
+		path, err := hostsetup.DownloadPinnedSunshine(context.Background(), *fetchSunshine)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(path)
+		return
+	}
 	if *expire {
 		if err := expirePilotGuard(context.Background(), dir, hostsetup.New(hostsetup.Config{Dir: dir})); err != nil {
 			log.Fatal(err)

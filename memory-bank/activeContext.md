@@ -10,6 +10,7 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 
 ## Vừa làm (2026-12-17)
 
+- **Pipeline Sunshine bản vá pilot (nhánh `feat/sunshine-pilot-build`, chưa merge):** release `sunshine-pilot-v2026.1216.54335-pc1` đã có, SHA MSI ghim trong agent. `.github/workflows/sunshine-pilot-build.yml` build từ commit upstream ghim (`pc-agent/sunshine/upstream.env`, `v2026.1216.54335`) + `apply-pilot.py`, phát hành MSI ở Release repo này; agent cài đè Sunshine thiếu `PcCloudLeaseGate`; job CI `sunshine-patch`. Tag ghim cũ đã bị upstream xoá. Xem `decisions-log.md`.
 - **PR #2:** P0 web/pilot trên Nest (`src/pilot/`, `src/web/`, SPA React+Vite `web/`, `migrate-go-db.ts`, `docker-compose.yml` cổng 8080). Khác Go có chủ đích — xem `decisions-log.md` 2026-12-17. `npm test` 27 pass/1 skip trong Docker `node:24`.
 - **PR #1:** tray `pc-cloud-tray.exe` (Go/Win32) thay `pilot-tray.ps1`; `pc-agent.exe` build `-H windowsgui`; agent luôn ghi `pilot-status/state.json` (schema 2, `checks[]`). Chạy thật trên máy dev với state giả.
 - `pc-client` đổi tên "PC Cloud" + FluentWinUI3 dark (`530dd49`); CI chuyển sang test Nest (`308cc5b`).
@@ -17,13 +18,13 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 
 ## Điểm chặn
 
-- **Sunshine bản vá pilot chưa có pipeline build** (`pc-agent/sunshine/apply-pilot.py`) → `PilotLeaseGate` false → catalog pilot trống trên host thật. Chặn V04.
+- **Sunshine bản vá pilot: đã build + release, SHA đã ghim.** Còn: merge PR, phát hành agent mới, thử cài đè trên host thật (`/serverinfo` có gate). Chặn V04.
 - **Discord app thật chưa cấu hình** cho Nest (`DISCORD_*`, redirect `http://127.0.0.1:47831/discord/callback` + `https://…:8443/pilot/callback`, `PC_CLOUD_ADMIN_DISCORD_ID` bắt buộc — thiếu thì không ai vào `/app/admin`).
 - Agent Windows thật chưa xác nhận trỏ `wss://server.pc-cloud.vsharp.net:8443/ws` (không có WSS thì không relay PIN).
 
 ## Tiếp theo
 
-1. Dựng pipeline build Sunshine bản vá và cho agent/bộ cài dùng bản đó.
+1. Merge `feat/sunshine-pilot-build` → phát hành agent mới → thử cài đè Sunshine trên host pilot (`pc-agent/sunshine/README.md`).
 2. Deploy Nest lên staging trên EC2 (`.env` từ `.env.example`), chạy `migrate-go-db` với bản sao DB Go, test agent/tray/client thật theo `pc-server-nest/README.md` → cutover.
 3. Cài agent + tray bản mới lên host qua `install-release.ps1`/`install-agent.bat` (host cũ chỉ có tray khi chạy lại bộ cài — auto-update chỉ thay `pc-agent.exe`).
 4. Nghiệm thu pilot V02–V05 (`docs/pilot-windows-run.md`).
