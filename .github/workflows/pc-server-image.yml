@@ -1,0 +1,112 @@
+name: pc-server-nest image
+
+# CD server chính: chạy test rồi build image Docker pc-server-nest, đẩy lên GHCR
+# (ghcr.io/<owner>/pc-server-nest). Chỉ build + publish, KHÔNG tự deploy lên EC2 —
+# production vẫn là server Go tới khi cutover (pc-server-nest/README.md).
+#
+# Tag image:
+#   push main            → :main, :sha-<7 ký tự>
+#   tag pc-server-vX.Y.Z → :X.Y.Z, :latest, :sha-<7 ký tự>
+#   workflow_dispatch    → :sha-<7 ký tự> (+ :main nếu chạy trên main)
+# EC2 là t3.small (amd64) nên chỉ build linux/amd64.
+
+on:
+  push:
+    branches: [main]
+    tags: ['pc-server-v*']
+    paths:
+      - 'pc-server-nest/**'
+      - '!pc-server-nest/**/*.md'
+      - '.github/workflows/pc-server-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pc-server-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Lặp lại test của PC Cloud CI vì push tag không kích hoạt CI — không publish image chưa test.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: pc-server-nest/package-lock.json
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: pc-simulator/go.mod
+          cache-dependency-path: pc-simulator/go.sum
+      - name: Build the Go simulator
+        working-directory: pc-simulator
+        run: go build -o "$RUNNER_TEMP/pc-simulator" .
+      - name: Run NestJS tests with simulator
+        working-directory: pc-server-nest
+        run: |
+          npm ci
+          PC_SIMULATOR_BIN="$RUNNER_TEMP/pc-simulator" npm test
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Validate tag and image name
+        id: name
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]] && ! [[ "$GITHUB_REF_NAME" =~ ^pc-server-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Tag phải có dạng pc-server-vX.Y.Z"
+            exit 1
+          fi
+          # Tên image trên GHCR phải viết thường (owner repo có chữ hoa).
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pc-server-nest" >> "$GITHUB_OUTPUT"
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.name.outputs.image }}
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=main,enable={{is_default_branch}}
+            type=match,pattern=pc-server-v(.*),group=1
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/pc-server-v') }}
+          labels: |
+            org.opencontainers.image.title=pc-server-nest
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: pc-server-nest
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=pc-server-nest
+          cache-to: type=gha,scope=pc-server-nest,mode=max
+
+      - name: Summary
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### Image pc-server-nest"
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
