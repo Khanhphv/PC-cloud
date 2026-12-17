@@ -58,6 +58,7 @@ inline bool permits(std::string_view client) {
     std::chrono::system_clock::now().time_since_epoch()).count();
   return valid(std::string_view(bytes, static_cast<std::size_t>(file.gcount())), client, now);
 #else
+  (void) client;  // Pilot chỉ chạy host Windows; tránh -Werror=unused-parameter khi build nơi khác.
   return false;
 #endif
 }

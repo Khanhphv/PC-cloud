@@ -24,6 +24,19 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual((result["go"], result["client"], result["server"], result["release"]),
                                  (bool(modules), client, server, release))
 
+    def test_sunshine_patch(self):
+        # (paths, chạy job sunshine-pilot)
+        cases = [
+            (["pc-agent/sunshine/apply-pilot.py"], True),
+            (["pc-agent/sunshine/README.md"], False),
+            (["pc-agent/main.go"], False),
+            (["pc-server-nest/src/main.ts"], False),
+            ([".github/workflows/pc-cloud-ci.yml"], True),
+        ]
+        for paths, sunshine in cases:
+            with self.subTest(paths=paths):
+                self.assertEqual(select(paths, False)["sunshine"], sunshine)
+
 
 if __name__ == "__main__":
     unittest.main()

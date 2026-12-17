@@ -30,4 +30,5 @@ build windows amd64 pc-cloud-tray.exe ./cmd/pc-cloud-tray "-H windowsgui"
 build darwin  arm64 pc-agent-mac-arm64
 build darwin  amd64 pc-agent-mac-amd64
 cp scripts/install-agent.bat dist/
-cp installers/Sunshine-Windows-AMD64-installer.msi dist/
+# MSI Sunshine bản vá pilot: tải + kiểm SHA256 theo hằng số ghim trong internal/hostsetup/hostsetup.go
+go run . -download-sunshine dist >/dev/null

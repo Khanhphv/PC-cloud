@@ -56,32 +56,42 @@ func (m *Manager) Health(ctx context.Context) Health {
 		return Health{}
 	}
 	defer m.mu.Unlock()
-	if m.creds == nil {
+	uuid, gate, port, ok := m.serverInfo(ctx)
+	if !ok {
 		return Health{}
 	}
+	appStatus, apps, appErr := m.api(ctx, "GET", "/api/apps", nil)
+	return Health{UUID: uuid, PilotLeaseGate: gate, Port: port, APIOK: true, Desktop: appErr == nil && appStatus == 200 && hasUniqueDesktop(apps)}
+}
+
+// serverInfo: API quản trị Sunshine đăng nhập được (ok) + uuid/cổng kiểm hạn từ /serverinfo
+// (cổng HTTP GameStream). Gọi khi đã giữ m.mu.
+func (m *Manager) serverInfo(ctx context.Context) (uuid string, gate bool, port int, ok bool) {
+	if m.creds == nil {
+		return "", false, 0, false
+	}
 	base := m.baseURL()
-	port, err := strconv.Atoi(strings.TrimPrefix(base, "https://127.0.0.1:"))
-	if err != nil || port <= 1 || port > 65535 {
-		return Health{}
+	web, err := strconv.Atoi(strings.TrimPrefix(base, "https://127.0.0.1:"))
+	if err != nil || web <= 1 || web > 65535 {
+		return "", false, 0, false
 	}
 	status, _, err := m.api(ctx, "GET", "/api/config", nil)
 	if err != nil || status != 200 {
-		return Health{}
+		return "", false, 0, false
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:"+strconv.Itoa(port-1)+"/serverinfo", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:"+strconv.Itoa(web-1)+"/serverinfo", nil)
 	if err != nil {
-		return Health{}
+		return "", false, 0, false
 	}
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
-		return Health{}
+		return "", false, 0, false
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return Health{}
+		return "", false, 0, false
 	}
-	uuid, gate := sunshineIdentity(res.Body)
-	appStatus, apps, appErr := m.api(ctx, "GET", "/api/apps", nil)
-	return Health{UUID: uuid, PilotLeaseGate: gate, Port: port - 1, APIOK: true, Desktop: appErr == nil && appStatus == 200 && hasUniqueDesktop(apps)}
+	uuid, gate = sunshineIdentity(res.Body)
+	return uuid, gate, web - 1, true
 }

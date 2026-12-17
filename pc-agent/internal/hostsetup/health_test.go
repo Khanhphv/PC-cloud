@@ -15,9 +15,9 @@ func TestSunshineUUID(t *testing.T) {
 
 func TestDefaultSunshineInstaller(t *testing.T) {
 	cfg := New(Config{}).cfg
-	const url = "https://github.com/SunshineStream/Sunshine/releases/download/v2026.1210.14002/Sunshine-Windows-AMD64-installer.msi"
-	const digest = "1181d3dd96c885dbeb29e93fde6a33686767c159ae8bcebdaf8073bb36a9caca"
-	if cfg.SunshineMSI != url || cfg.SunshineSHA256 != digest {
+	// Bản vá pilot tự build, phát hành ở Release của repo này (không phải MSI chính hãng).
+	const url = "https://github.com/Khanhphv/PC-cloud/releases/download/sunshine-pilot-v2026.1216.54335-pc1/Sunshine-pc-cloud-pilot-Windows-AMD64.msi"
+	if cfg.SunshineMSI != url || cfg.SunshineSHA256 != DefaultSunshineSHA256 {
 		t.Errorf("unexpected Sunshine installer: %s (SHA-256 %s)", cfg.SunshineMSI, cfg.SunshineSHA256)
 	}
 }
