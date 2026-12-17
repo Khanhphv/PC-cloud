@@ -126,6 +126,7 @@ func main() {
 		log.Printf("tray: %v (tray vẫn hiện trạng thái, không có link đăng nhập/quản lý)", err)
 	}
 	go tray.run(ctx)
+	go updateTray(dir)
 	enroll, err := newEnroller(dir, *serverURL, agentID, installKey, claim, tray)
 	if err != nil {
 		log.Fatal(err)

@@ -30,7 +30,9 @@ pc-agent.exe -once | Out-Host   # in toàn bộ số liệu + trạng thái Suns
 
 Agent ghi `state.json` ngay khi khởi động, mỗi khi trạng thái đổi và ít nhất 10 giây/lần, kể cả khi không ở chế độ pilot (khi đó không có link đăng nhập/quản lý).
 
-**Nâng cấp từ tray cũ (`pilot-tray.ps1`):** agent tự cập nhật chỉ thay `pc-agent.exe`, không thay tray. Tray PowerShell cũ vẫn đọc được `state.json` mới, nhưng muốn có tray mới thì chạy lại bộ cài.
+**Tray tự cập nhật cùng agent (từ v0.5.0):** bản release nhúng `pc-cloud-tray.exe` vào `pc-agent.exe` (build tag `embedtray`, chữ ký gói agent phủ cả tray); agent mới khởi động thấy tray đã cài khác bản nhúng thì dừng tray, thay file, chạy lại (`traysync.go`). Máy đang chạy agent ≤ v0.4.0 vẫn cần chạy lại bộ cài một lần.
+
+**Nâng cấp từ tray cũ (`pilot-tray.ps1`):** chạy lại bộ cài. Tray PowerShell cũ vẫn đọc được `state.json` mới, nhưng muốn có tray mới thì chạy lại bộ cài.
 
 ## Flag
 | Flag | Mặc định | |

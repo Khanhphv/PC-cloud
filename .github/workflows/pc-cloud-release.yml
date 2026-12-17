@@ -90,9 +90,12 @@ jobs:
           New-Item -ItemType Directory ../release
           go test ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go build -trimpath -ldflags "-s -w -X main.agentVersion=$env:PC_CLOUD_VERSION -X main.updatePublicKey=$env:PC_CLOUD_UPDATE_KEY -H windowsgui" -o ../release/pc-agent-windows-x64.exe .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go build -trimpath -ldflags "-s -w -X main.version=$env:PC_CLOUD_VERSION -H windowsgui" -o ../release/pc-cloud-tray.exe ./cmd/pc-cloud-tray
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Nhúng tray vào agent: agent tự cập nhật thì thay luôn tray (chữ ký gói agent phủ cả tray).
+          New-Item -ItemType Directory -Force traybin | Out-Null
+          Copy-Item ../release/pc-cloud-tray.exe traybin/pc-cloud-tray.exe
+          go build -trimpath -tags embedtray -ldflags "-s -w -X main.agentVersion=$env:PC_CLOUD_VERSION -X main.updatePublicKey=$env:PC_CLOUD_UPDATE_KEY -H windowsgui" -o ../release/pc-agent-windows-x64.exe .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item scripts/install-release.ps1 ../release/
           # Bộ cài 1 chạm cho chủ máy: tự tải 3 file trên từ đúng release này, kiểm SHA-256 ghim sẵn.
