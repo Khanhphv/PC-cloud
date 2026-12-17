@@ -50,5 +50,5 @@ def apply(root):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checkout", type=Path, help="Sunshine v2026.1210.14002 source")
+    parser.add_argument("checkout", type=Path, help="Sunshine source checked out at the commit pinned in upstream.env")
     apply(parser.parse_args().checkout)

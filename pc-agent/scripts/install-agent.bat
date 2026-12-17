@@ -19,7 +19,7 @@ REM Dung tray dang chay truoc khi chep de file khong bi khoa.
 schtasks /End /TN "pc-cloud-tray" >nul 2>&1
 taskkill /IM pc-cloud-tray.exe /F >nul 2>&1
 if exist "%~dp0pc-cloud-tray.exe" copy /Y "%~dp0pc-cloud-tray.exe" "%DIR%\pc-cloud-tray.exe" >nul
-if exist "%~dp0Sunshine-Windows-AMD64-installer.msi" copy /Y "%~dp0Sunshine-Windows-AMD64-installer.msi" "%DIR%\Sunshine-Windows-AMD64-installer.msi" >nul
+if exist "%~dp0Sunshine-pc-cloud-pilot-Windows-AMD64.msi" copy /Y "%~dp0Sunshine-pc-cloud-pilot-Windows-AMD64.msi" "%DIR%\Sunshine-pc-cloud-pilot-Windows-AMD64.msi" >nul
 
 schtasks /Create /F /TN "pc-agent" /SC ONLOGON /RL HIGHEST ^
   /TR "\"%DIR%\pc-agent.exe\" -server \"wss://server.pc-cloud.vsharp.net:8443/ws\""

@@ -10,18 +10,23 @@ MODULES = set(GO) | {"pc-client", SERVER}
 # pc-server/ (Go cũ) đã được thay bằng NestJS: không chạy CI cho nó nữa, đổi file trong đó
 # cũng không kéo theo chạy toàn bộ các job khác.
 IGNORED = {"pc-server"}
+# Patch Sunshine bản pilot (pc-agent/sunshine/): job Linux riêng kiểm patch + test C++ cổng hạn.
+SUNSHINE = "pc-agent/sunshine/"
 
 
 def select(paths, main):
     selected = set()
+    sunshine = False
     for path in paths:
         root = path.partition("/")[0]
         if path.endswith(".md") or root in IGNORED:
             continue
         if root not in MODULES:
             selected = MODULES.copy()
+            sunshine = True
             break
         selected.add(root)
+        sunshine = sunshine or path.startswith(SUNSHINE)
     if "pc-simulator" in selected:
         selected.add(SERVER)
     release = main and bool(selected & {"pc-client", "pc-agent"})
@@ -30,7 +35,7 @@ def select(paths, main):
     matrix = [{"module": m, "os": system} for m, system in GO.items() if m in selected]
     return {"matrix": {"include": matrix}, "go": bool(matrix),
             "client": "pc-client" in selected, "server": SERVER in selected,
-            "release": release}
+            "release": release, "sunshine": sunshine}
 
 
 def changed_paths():

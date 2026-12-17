@@ -38,7 +38,7 @@ Agent ghi `state.json` ngay khi khởi động, mỗi khi trạng thái đổi v
 | `-server` | `wss://server.pc-cloud.vsharp.net:8443/ws` | URL WebSocket của server (`wss://` nếu server đứng sau TLS/reverse proxy) |
 | `-token` | | Token agent |
 | `-sunshine` | `auto` | `auto` = tự cài + cấu hình, `check` = chỉ báo cáo, `off` = tắt |
-| `-sunshine-msi` | bản ghim `v2026.1210.14002` trên GitHub | URL file MSI Sunshine (cũng dùng để tự nâng cấp khi Sunshine đang có cũ hơn `2026.1202.204451`) |
+| `-sunshine-msi` | Sunshine **bản vá pilot** ghim ở Release của repo này (xem `sunshine/README.md`) | URL file MSI Sunshine (cũng dùng để tự nâng cấp khi Sunshine cũ hơn `2026.1202.204451` hoặc chưa có cổng kiểm hạn pilot) |
 | `-sunshine-sha256` | SHA đã ghim (khi dùng URL mặc định) | Kiểm tra SHA256 của file MSI |
 | `-tailscale-msi` | bản ghim `v1.106.3` trên `pkgs.tailscale.com` | URL file MSI Tailscale |
 | `-tailscale-sha256` | SHA đã ghim (khi dùng URL mặc định) | Kiểm tra SHA256 của file MSI Tailscale |
@@ -47,13 +47,13 @@ Agent ghi `state.json` ngay khi khởi động, mỗi khi trạng thái đổi v
 | `-nettest-interval` | `2h` | Chu kỳ test mạng |
 | `-speedtest` | `true` | `false` để không chạy speedtest |
 
-Để cài Sunshine offline, đặt `Sunshine-Windows-AMD64-installer.msi` cạnh `pc-agent.exe`. Khi dùng URL mặc định, agent ưu tiên file này và xác minh SHA-256 trước khi cài. Nếu thiếu file, agent tải từ URL đã ghim. Nếu file sai SHA-256, agent báo lỗi.
+Để cài Sunshine offline, đặt `Sunshine-pc-cloud-pilot-Windows-AMD64.msi` cạnh `pc-agent.exe` (`go run . -download-sunshine <dir>` tải và kiểm sẵn). Khi dùng URL mặc định, agent ưu tiên file này và xác minh SHA-256 trước khi cài. Nếu thiếu file, agent tải từ URL đã ghim. Nếu file sai SHA-256, agent báo lỗi.
 
 ## Agent làm gì với Sunshine
 | Bước | Chi tiết |
 |---|---|
 | Kiểm tra | `C:\Program Files\Sunshine\sunshine.exe` và service Sunshine |
-| Cài | Tải MSI → `msiexec /quiet /norestart` (log ở `sunshine-install.log`) |
+| Cài | Tải MSI bản vá pilot → `msiexec /quiet /norestart` (log ở `sunshine-install.log`). PC đã liên kết chủ máy pilot mà Sunshine đang chạy không có `PcCloudLeaseGate` (bản chính hãng) thì cài đè, 1 lần/giờ, tối đa 3 lần |
 | Tài khoản | Tạo user `pcagent` với mật khẩu ngẫu nhiên (`sunshine --creds`), lưu mã hóa DPAPI trong `sunshine_creds.dat`. Không gửi lên server |
 | Cấu hình | `upnp = enabled`. Chỉ đặt khi chưa có: `encoder = nvenc`, `origin_web_ui_allowed = pc`, `sunshine_name = <hostname>`. Bản gốc sao lưu ở `sunshine.conf.pcagent.bak` |
 | Firewall | Tạo 2 rule Allow inbound (group `pc-agent`) cho `sunshine.exe`: TCP 47984,47989,48010 + UDP 47998-48000,48002,48010 (tính theo `port` trong `sunshine.conf`). Không mở 47990 (web UI). Rule Block đang chặn `sunshine.exe` bị **tắt** (không xóa). Mode `check`/không có quyền admin thì chỉ báo cáo |

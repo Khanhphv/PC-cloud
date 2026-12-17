@@ -28,19 +28,27 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"pc-agent/internal/proto"
 )
 
 const (
-	// Ghim Sunshine theo 1 phiên bản cụ thể (kèm SHA256) thay vì "latest", để không vô tình
-	// kéo về bản lỗi. Đổi phiên bản thì cập nhật cả 3 hằng số dưới đây.
-	// Repo đã chuyển từ LizardByte/Sunshine sang SunshineStream/Sunshine (LizardByte/Sunshine
-	// giờ chỉ redirect 301) — dùng thẳng tên repo mới, không dựa vào redirect.
-	PinnedSunshineVersion = "2026.1210.14002"
-	DefaultSunshineMSI    = "https://github.com/SunshineStream/Sunshine/releases/download/v" + PinnedSunshineVersion + "/Sunshine-Windows-AMD64-installer.msi"
-	DefaultSunshineSHA256 = "1181d3dd96c885dbeb29e93fde6a33686767c159ae8bcebdaf8073bb36a9caca"
+	// Sunshine là bản vá pilot TỰ BUILD (cổng kiểm hạn PcCloudLeaseGate), không phải MSI chính
+	// hãng: upstream SunshineStream/Sunshine + pc-agent/sunshine/apply-pilot.py, build bởi
+	// .github/workflows/sunshine-pilot-build.yml và phát hành ở Release của repo này (upstream hay
+	// xóa tag prerelease cũ nên không tải thẳng từ upstream được). Nâng bản: sửa
+	// pc-agent/sunshine/upstream.env, push tag sunshine-pilot-v<ver>-pc<N>, rồi đổi
+	// SunshineReleaseTag + PinnedSunshineVersion + DefaultSunshineSHA256 (lấy từ file .sha256 của
+	// release). Xem pc-agent/sunshine/README.md.
+	PinnedSunshineVersion = "2026.1216.54335"
+	SunshineReleaseTag    = "sunshine-pilot-v" + PinnedSunshineVersion + "-pc1"
+	SunshineMSIName       = "Sunshine-pc-cloud-pilot-Windows-AMD64.msi"
+	DefaultSunshineMSI    = "https://github.com/Khanhphv/PC-cloud/releases/download/" + SunshineReleaseTag + "/" + SunshineMSIName
+	// TODO(sunshine-pilot): điền SHA256 từ release SunshineReleaseTag. Còn trống thì agent từ chối
+	// cài MSI mặc định (không cài file chưa kiểm được), xem sunshineInstaller.
+	DefaultSunshineSHA256 = ""
 	// MinSunshineVersion: bản thấp hơn sẽ bị agent tự nâng cấp. v2026.906/v2026.914 có lỗi: mỗi lần pair
 	// lại Sunshine thêm 1 bản ghi trùng cert, rồi từ chối client ("Client certificate identity is not
 	// enabled", Moonlight báo 401) -> pair mãi không xong. Sửa ở #5737, có từ v2026.1202.204451.
@@ -80,7 +88,16 @@ type Manager struct {
 	creds       *creds
 	credsLogged *creds    // creds đã in ra log gần nhất, để chỉ in lại khi đổi
 	upgradeAt   time.Time // lần gần nhất thử nâng cấp Sunshine, để không cài lại liên tục khi lỗi
+	// pilotLinked: server báo PC đã liên kết tài khoản chủ máy (pilot.status có account). Chỉ
+	// khi đó agent mới cài đè Sunshine bản vá: bản vá từ chối mọi client không có lease pilot,
+	// kể cả Moonlight của chính chủ máy. Atomic vì Ensure giữ m.mu lâu.
+	pilotLinked atomic.Bool
+	pilotTries  int   // số lần đã thử cài đè bản vá trong tiến trình này
+	pilotErr    error // lỗi lần cài đè gần nhất, báo lại tới lần thử sau
 }
+
+// SetPilotLinked: gọi khi nhận pilot.status từ server (account khác rỗng = đã liên kết chủ máy).
+func (m *Manager) SetPilotLinked(linked bool) { m.pilotLinked.Store(linked) }
 
 type creds struct {
 	User string `json:"user"`
@@ -152,6 +169,13 @@ func (m *Manager) Ensure(ctx context.Context) proto.HostStatus {
 		}
 	}
 
+	// Sau configure (cần tài khoản quản trị để biết API OK): đổi bản chưa vá sang bản vá pilot.
+	if fileExists(exe) && m.cfg.Mode == "auto" && st.Elevated && st.Stage == "" {
+		if err := m.upgradeIfUnpatched(ctx); err != nil {
+			st.Stage, st.Error = "error", "cài Sunshine bản vá pilot lỗi: "+err.Error()
+		}
+	}
+
 	st.Sunshine = m.sunshineStatus(ctx)
 	st.Tailscale = tailscaleStatus(ctx)
 	// Chỉ cảnh báo, agent không chặn/sửa được antivirus bên thứ 3 — lỗi đọc tiến trình thì bỏ qua,
@@ -193,7 +217,12 @@ func (m *Manager) Ensure(ctx context.Context) proto.HostStatus {
 
 func (m *Manager) sunshineInstaller(ctx context.Context) (string, error) {
 	if m.cfg.SunshineMSI == DefaultSunshineMSI {
-		path := filepath.Join(m.cfg.Dir, "Sunshine-Windows-AMD64-installer.msi")
+		if !validSHA256(m.cfg.SunshineSHA256) {
+			return "", errors.New("chưa ghim SHA256 cho MSI Sunshine bản vá pilot (DefaultSunshineSHA256)")
+		}
+		// File cục bộ do bộ cài (install-agent.bat) chép kèm. Tên riêng cho bản vá để MSI chính hãng
+		// cũ còn sót trong thư mục agent không bị dùng nhầm.
+		path := filepath.Join(m.cfg.Dir, SunshineMSIName)
 		file, err := os.Open(path)
 		if err == nil {
 			defer file.Close()
@@ -232,6 +261,95 @@ func (m *Manager) installSunshine(ctx context.Context) error {
 		return errors.New("cài xong nhưng không thấy sunshine.exe")
 	}
 	log.Println("sunshine: cài xong")
+	return nil
+}
+
+// DownloadPinnedSunshine tải MSI Sunshine bản vá đã ghim vào dir và kiểm SHA256 (dùng khi đóng
+// gói bundle: build.sh, CI), để bundle và agent dùng chung 1 nguồn hằng số.
+func DownloadPinnedSunshine(ctx context.Context, dir string) (string, error) {
+	if !validSHA256(DefaultSunshineSHA256) {
+		return "", errors.New("chưa ghim SHA256 cho MSI Sunshine bản vá pilot (DefaultSunshineSHA256)")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	return download(ctx, DefaultSunshineMSI, filepath.Join(dir, SunshineMSIName), DefaultSunshineSHA256)
+}
+
+func validSHA256(s string) bool {
+	b, err := hex.DecodeString(s)
+	return err == nil && len(b) == sha256.Size
+}
+
+// maxPilotTries: số lần tối đa cài đè bản vá trong 1 tiến trình agent. Hết lượt thì báo lỗi ổn
+// định (không cài lại mỗi giờ mãi mãi, vd khi antivirus chặn sunshine.exe chưa ký).
+const maxPilotTries = 3
+
+type pilotAction int
+
+const (
+	pilotNone     pilotAction = iota // không cần làm gì
+	pilotInstall                     // cài đè bản vá ngay
+	pilotWait                        // đã thử và lỗi, chờ đủ 1 giờ mới thử lại
+	pilotGiveUp                      // hết lượt thử
+	pilotNoDigest                    // chưa ghim SHA256 nên không cài được
+)
+
+// pilotUpgradeAction: Sunshine đang chạy (API OK) mà /serverinfo không quảng bá PcCloudLeaseGate
+// (bản chính hãng/chưa vá) trên PC đã liên kết chủ máy pilot -> cài đè bản vá. Thử lại tối đa
+// 1 lần/giờ (dùng chung mốc với upgradeIfOld) và tối đa maxPilotTries lần.
+func pilotUpgradeAction(apiOK, gate, linked, digestPinned bool, tries int, last, now time.Time) pilotAction {
+	switch {
+	case !apiOK || gate || !linked:
+		return pilotNone
+	case !digestPinned:
+		return pilotNoDigest
+	case tries >= maxPilotTries:
+		return pilotGiveUp
+	case now.Sub(last) < time.Hour:
+		if tries == 0 {
+			return pilotNone // upgradeIfOld vừa cài trong giờ này, lần Ensure sau mới xét
+		}
+		return pilotWait
+	default:
+		return pilotInstall
+	}
+}
+
+// upgradeIfUnpatched cài đè Sunshine bản vá pilot khi bản đang chạy không có cổng kiểm hạn.
+// Không có cổng thì server không cấp lượt pilot cho máy này (PilotLeaseGate=false). Cài đè
+// restart service nên stream đang chạy (nếu có) bị ngắt.
+func (m *Manager) upgradeIfUnpatched(ctx context.Context) error {
+	_, gate, _, ok := m.serverInfo(ctx)
+	switch pilotUpgradeAction(ok, gate, m.pilotLinked.Load(), m.cfg.SunshineMSI != DefaultSunshineMSI || validSHA256(m.cfg.SunshineSHA256),
+		m.pilotTries, m.upgradeAt, time.Now()) {
+	case pilotNone:
+		if ok && gate {
+			m.pilotTries, m.pilotErr = 0, nil
+		}
+		return nil
+	case pilotNoDigest:
+		return errors.New("Sunshine chưa có cổng kiểm hạn pilot và agent chưa ghim SHA256 MSI bản vá (DefaultSunshineSHA256)")
+	case pilotGiveUp:
+		return fmt.Errorf("đã thử cài Sunshine bản vá %d lần không thành công, cần xử lý tay (lỗi cuối: %v)", m.pilotTries, m.pilotErr)
+	case pilotWait:
+		return fmt.Errorf("sẽ thử lại sau (lỗi lần trước: %v)", m.pilotErr)
+	}
+	m.upgradeAt = time.Now()
+	m.pilotTries++
+	log.Printf("sunshine: bản đang chạy không có cổng kiểm hạn pilot (PcCloudLeaseGate), cài đè bản vá %s (lần %d/%d)", PinnedSunshineVersion, m.pilotTries, maxPilotTries)
+	m.pilotErr = m.installSunshine(ctx)
+	if m.pilotErr == nil {
+		m.waitAPI(ctx, 40*time.Second)
+		if _, gate, _, ok := m.serverInfo(ctx); !ok || !gate {
+			m.pilotErr = errors.New("cài xong nhưng Sunshine vẫn chưa quảng bá PcCloudLeaseGate, xem sunshine-install.log")
+		}
+	}
+	if m.pilotErr != nil {
+		return m.pilotErr
+	}
+	m.pilotTries = 0
+	log.Println("sunshine: đã cài bản vá pilot, cổng kiểm hạn hoạt động")
 	return nil
 }
 
