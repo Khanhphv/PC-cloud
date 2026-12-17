@@ -69,6 +69,7 @@ export class Settings {
     return this.options.discord ?? {};
   }
 
+  // ID quản trị cấu hình (admin mặc định). Vai trò admin thật đọc từ bảng pilot_admins.
   isAdmin(discordId: string): boolean {
     return !!discordId && (this.options.adminDiscordIds ?? []).includes(discordId);
   }
