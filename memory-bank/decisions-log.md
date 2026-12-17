@@ -4,6 +4,7 @@
 
 ## 2026-12-18
 
+- **Review Opus nhánh agent-enroll → sửa trước khi phát hành:** dọn rác enroll không xoá PC đã từng kết nối (chống chiếm `agent_id`), claim đổi khi gia hạn token/gỡ máy, rate limit enroll 300/phút theo IP (IPv6 theo /64) + agent theo `Retry-After`. Còn để sau: ký `PCCloudAgentSetup.cmd` (hiện chỉ GitHub bảo đảm file này, 3 file bên trong ghim SHA-256).
 - **Server tự đọc GitHub Releases (`PC_CLOUD_RELEASE_REPO`, mặc định `Khanhphv/PC-cloud`, 10 phút/lần), chỉ nhận descriptor ký đúng khóa và đúng phiên bản tag; `RELEASE_CATALOG` vẫn ghi đè.** Khóa công khai mặc định nằm trong `main.ts`. Link tải cố định `/download/agent-setup`, `/download/client`.
 - **Tray tự cập nhật bằng cách nhúng `pc-cloud-tray.exe` vào gói agent (build tag `embedtray`)** thay vì thêm tray vào descriptor ký: không đổi định dạng chữ ký/server, chữ ký agent phủ luôn tray.
 - **Client: "Tự động" ngôn ngữ = tiếng Việt; đăng nhập app nhớ 30 ngày trượt (token DPAPI); cập nhật không bắt buộc tải ngầm, cài khi mở app lần sau; overlay nhắc giờ dùng chữ không dấu (font ModeSeven không có glyph tiếng Việt).**
