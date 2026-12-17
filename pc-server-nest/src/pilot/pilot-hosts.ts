@@ -94,10 +94,13 @@ export class PilotHosts {
 
   // Đăng ký + cho biết PC đã có chủ chưa (có chủ thì được cấp token). Dọn luôn PC đăng ký quá
   // 7 ngày mà chưa ai kích hoạt (endpoint enroll mở công khai nên có thể có bản ghi rác).
+  // Chỉ dọn PC chưa từng kết nối (không có dòng agents): PC đã gỡ máy vẫn giữ install_hash,
+  // nếu không ai biết agent_id cũng đăng ký lại được bằng khóa cài đặt của mình và nhận PC.
   enroll(agent: string, installation: string, claim: string): 'active' | 'pending' | 'denied' {
     return transaction(this.db, () => {
       const stale = this.db.prepare(`DELETE FROM pilot_pcs WHERE owner IS NULL AND created<unixepoch()-7*86400
-        AND agent NOT IN (SELECT agent FROM pilot_leases) RETURNING claim`).all();
+        AND agent NOT IN (SELECT agent FROM pilot_leases) AND agent NOT IN (SELECT agent_id FROM agents)
+        RETURNING claim`).all();
       for (const row of stale) this.db.prepare('DELETE FROM pilot_tray_login WHERE claim=?').run(row.claim as Uint8Array);
       if (!this.register(agent, installation, claim)) return 'denied';
       const row = this.db.prepare('SELECT owner FROM pilot_pcs WHERE agent=?').get(agent);
@@ -112,9 +115,12 @@ export class PilotHosts {
       if (this.db.prepare('SELECT 1 FROM pilot_leases WHERE agent=?').get(agent)) {
         throw new PilotError(409, 'PC đang có phiên thuê hoặc chờ xác nhận sạch');
       }
-      const row = this.db.prepare(`UPDATE pilot_pcs SET owner=NULL,enabled=0
-        WHERE agent=?1 AND owner IS NOT NULL AND (?2 IS NULL OR owner=?2) RETURNING claim`).get(agent, owner ?? null);
+      // Đổi claim ngẫu nhiên: claim cũ (đọc được trên desktop PC) không dùng để nhận lại PC được.
+      // Agent đổi claim mới khi bị từ chối token (pc-agent/enroll.go) rồi đăng ký lại.
+      const row = this.db.prepare('SELECT claim FROM pilot_pcs WHERE agent=?1 AND owner IS NOT NULL AND (?2 IS NULL OR owner=?2)')
+        .get(agent, owner ?? null);
       if (!row) throw new PilotError(owner ? 403 : 404, 'PC unavailable');
+      this.db.prepare('UPDATE pilot_pcs SET owner=NULL,enabled=0,claim=randomblob(32) WHERE agent=?').run(agent);
       this.db.prepare('DELETE FROM pilot_tray_login WHERE claim=?').run(row.claim as Uint8Array);
     });
   }

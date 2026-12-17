@@ -5,6 +5,8 @@
 #include <QMap>
 #include <QSemaphore>
 #include <QQuickWindow>
+#include <atomic>
+#include <mutex>
 
 #include <Limelight.h>
 #include <opus_multistream.h>
@@ -161,6 +163,12 @@ private:
     PilotClock m_PilotClock;
     PilotReminder m_PilotReminder;
     std::atomic_bool m_PilotShowTime{false};
+    // Overlay trạng thái ghép nhắc giờ pilot + cảnh báo mạng (cảnh báo mạng đến từ thread của
+    // moonlight-common-c): hai nguồn không tắt/ghi đè lẫn nhau.
+    void refreshStatusOverlay();
+    std::mutex m_StatusOverlayLock;
+    QByteArray m_PilotOverlayText;            // bảo vệ bởi m_StatusOverlayLock
+    std::atomic_int m_NetworkWarning{0};      // 0: không, 1: mạng kém, 2: mạng chậm (giảm bitrate)
     QString m_PilotToken, m_PilotAttempt;
     std::atomic_bool m_FrameSubmitted{false};
     std::shared_ptr<std::atomic<qint64>> m_FrameResult = std::make_shared<std::atomic<qint64>>(0);

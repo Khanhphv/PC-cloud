@@ -47,7 +47,7 @@ Kế hoạch tính năng: [`docs/web-plan.md`](../docs/web-plan.md). Đăng nh�
 
 - SPA React + Vite ở `web/`, build vào `dist/web-app` (`npm run build` build cả server lẫn web), server phục vụ tại `/app/`. `/admin/*` vẫn là các trang render từ server; quản trị đã đăng nhập Discord vào được không cần Basic auth.
 - API JSON cho SPA ở `/api/web/*` (`src/web/web-api.controller.ts`): yêu cầu HTTPS (TLS trực tiếp hoặc qua Caddy với `PC_CLOUD_PROXY_SECRET`), cookie phiên `__Host-pc-web` (8 giờ), chặn request ghi khác origin, kiểm tra vai trò ở mỗi request.
-- Luồng pilot chuyển từ server Go, **giữ nguyên đường dẫn và mã HTTP** để `pc-client`/`pc-agent` hiện tại không phải sửa: `/api/v1/pilot/discord|session|pair|hosts/:id/headscale-key`, `/pilot/login|callback|connect`, `/owner` (chuyển sang `/app/host`), WebSocket `X-PC-Install`/`X-PC-Claim`, `pilot.status`, `pilot.lease`, `pilot.lease-ack`. Mã ở `src/pilot/`.
+- Luồng pilot chuyển từ server Go, **giữ nguyên đường dẫn và mã HTTP** để `pc-client`/`pc-agent` hiện tại không phải sửa: `/api/v1/pilot/discord|session|pair|hosts/:id/headscale-key`, `/pilot/login|callback|connect`, `/owner` (chuyển sang `/app/host`), `pilot.status`, `pilot.lease`, `pilot.lease-ack`. Mã ở `src/pilot/`. Riêng xác thực agent đã đổi (2026-12-18): không còn `AGENT_TOKEN`/header `X-PC-Install`/`X-PC-Claim` trên WebSocket, agent xin token riêng qua `POST /api/v1/agents/enroll`.
 - Bảng `attempt_events` ghi timeline mỗi lần kết nối (giữ máy, host xác nhận, ghép nối, hình đầu, hết hạn, ngắt, dọn), giữ 90 ngày.
 
 Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_WEB_REDIRECT_URI` (https, path `/pilot/callback`).

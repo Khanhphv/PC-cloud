@@ -27,8 +27,10 @@ function fakeGitHub() {
   const requests: string[] = [];
   const fetch: Fetch = async (url) => {
     requests.push(url);
-    if (url === `https://api.github.com/repos/${repo}/releases?per_page=50`) {
-      return { ok: true, status: 200, text: async () => JSON.stringify(releases) };
+    const page = new RegExp(`^https://api\\.github\\.com/repos/${repo}/releases\\?per_page=100&page=(\\d+)$`).exec(url);
+    if (page) {
+      const start = (Number(page[1]) - 1) * 100;
+      return { ok: true, status: 200, text: async () => JSON.stringify(releases.slice(start, start + 100)) };
     }
     const body = files.get(url);
     return { ok: body !== undefined, status: body === undefined ? 404 : 200, text: async () => body ?? '' };
@@ -85,6 +87,15 @@ test('release catalog follows the newest signed GitHub release of each component
   github.publish('agent', '0.12.0', { descriptor: { agent: signed('agent', '0.11.5', assetBase('pc-agent-v0.12.0') + 'x.exe') } });
   await catalog.refresh();
   assert.equal(catalog.lookup('agent')?.version, '0.10.0');
+
+  // Nhiều prerelease main-build đẩy tag pc-* sang trang sau: catalog mới (sau restart) vẫn thấy.
+  for (let i = 0; i < 150; i++) github.releases.unshift({ tag_name: `main-build-${i}`, draft: false, prerelease: true, assets: [] });
+  const restarted = new ReleaseCatalog(new Settings('api', ':memory:', '', {}, false, {
+    updateKey, releaseRepo: repo, releaseFetch: github.fetch,
+  }));
+  await restarted.refresh();
+  assert.equal(restarted.lookup('agent')?.version, '0.10.0');
+  assert.equal(restarted.lookup('client')?.version, '0.5.0');
 
   // GitHub lỗi/trả rác: giữ nguyên.
   const broken = new ReleaseCatalog(new Settings('api', ':memory:', '', {}, false, {

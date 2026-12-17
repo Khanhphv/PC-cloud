@@ -19,6 +19,10 @@ export type Fetch = (url: string, init?: { headers?: Record<string, string>; sig
 
 const tagPattern = /^pc-(agent|client)-v((?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5}))$/;
 const downloadAsset: Record<Component, string> = { agent: 'PCCloudAgentSetup.cmd', client: 'pc-client-windows-x64.msi' };
+const releasesPerPage = 100;
+const releasePages = 5;
+// Số tag thử tối đa mỗi component khi tag mới hơn lỗi.
+const maxCandidates = 3;
 export const repoPattern = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 
 interface GitHubAsset { name?: unknown; browser_download_url?: unknown }
@@ -33,46 +37,56 @@ export async function latestReleases(
   verify: (component: Component, value: unknown) => Release,
   previous: Published = {},
 ): Promise<{ published: Published; errors: string[] }> {
-  const list = JSON.parse(await get(fetch, `https://api.github.com/repos/${repo}/releases?per_page=50`, 1 << 20)) as unknown;
-  if (!Array.isArray(list)) throw new Error('GitHub trả danh sách release không hợp lệ');
-  const best: Partial<Record<Component, { version: string; tag: string; assets: GitHubAsset[] }>> = {};
-  for (const item of list as GitHubRelease[]) {
+  // CI tạo prerelease main-build-* mỗi lần push lên main nên tag pc-* có thể nằm sau trang đầu:
+  // đọc thêm trang tới khi thấy đủ 2 component (tối đa releasePages trang).
+  const list: GitHubRelease[] = [];
+  for (let page = 1; page <= releasePages; page++) {
+    const items = JSON.parse(await get(fetch,
+      `https://api.github.com/repos/${repo}/releases?per_page=${releasesPerPage}&page=${page}`, 4 << 20)) as unknown;
+    if (!Array.isArray(items)) throw new Error('GitHub trả danh sách release không hợp lệ');
+    list.push(...(items as GitHubRelease[]));
+    const tags = new Set(list.map((item) => (typeof item?.tag_name === 'string' && !item.draft && !item.prerelease
+      ? tagPattern.exec(item.tag_name)?.[1] : undefined)));
+    if (items.length < releasesPerPage || (tags.has('agent') && tags.has('client'))) break;
+  }
+  // Mỗi component: các tag theo phiên bản giảm dần. Tag mới nhất lỗi (chưa upload xong, sai chữ
+  // ký...) thì lùi về tag kế tiếp, kể cả khi server vừa khởi động lại (chưa có bản đã biết).
+  const candidates: Record<Component, { version: string; tag: string; assets: GitHubAsset[] }[]> = { agent: [], client: [] };
+  for (const item of list) {
     if (!item || item.draft || item.prerelease || typeof item.tag_name !== 'string') continue;
     const match = tagPattern.exec(item.tag_name);
     if (!match) continue;
-    const component = match[1] as Component;
-    const current = best[component];
-    if (current && compareRelease(match[2], current.version) <= 0) continue;
-    best[component] = { version: match[2], tag: item.tag_name, assets: Array.isArray(item.assets) ? item.assets : [] };
+    candidates[match[1] as Component].push({
+      version: match[2], tag: item.tag_name, assets: Array.isArray(item.assets) ? item.assets : [],
+    });
   }
   const result: Published = {};
   const errors: string[] = [];
   for (const component of ['agent', 'client'] as Component[]) {
-    const found = best[component];
-    if (!found) {
-      if (previous[component]) result[component] = previous[component];
-      continue;
+    const ordered = candidates[component].sort((a, b) => compareRelease(b.version, a.version)).slice(0, maxCandidates);
+    for (const found of ordered) {
+      if (previous[component]?.tag === found.tag) {
+        result[component] = previous[component];
+        break;
+      }
+      const asset = (name: string) => {
+        const url = found.assets.find((item) => item?.name === name)?.browser_download_url;
+        return typeof url === 'string' && safeDownload(url, repo) ? url : undefined;
+      };
+      const descriptor = asset(`${component}-release.json`);
+      try {
+        if (!descriptor) throw new Error('thiếu descriptor');
+        const data = JSON.parse(await get(fetch, descriptor, 65536)) as Record<string, unknown>;
+        const release = verify(component, data?.[component]);
+        if (release.version !== found.version) throw new Error('descriptor khác phiên bản của tag');
+        result[component] = { tag: found.tag, release, download: asset(downloadAsset[component]) };
+        break;
+      } catch (error) {
+        errors.push(`${found.tag}: ${(error as Error).message}`);
+      }
     }
-    if (previous[component]?.tag === found.tag) {
-      result[component] = previous[component];
-      continue;
-    }
-    const asset = (name: string) => {
-      const url = found.assets.find((item) => item?.name === name)?.browser_download_url;
-      return typeof url === 'string' && safeDownload(url, repo) ? url : undefined;
-    };
-    const descriptor = asset(`${component}-release.json`);
-    try {
-      if (!descriptor) throw new Error('thiếu descriptor');
-      const data = JSON.parse(await get(fetch, descriptor, 65536)) as Record<string, unknown>;
-      const release = verify(component, data?.[component]);
-      if (release.version !== found.version) throw new Error('descriptor khác phiên bản của tag');
-      result[component] = { tag: found.tag, release, download: asset(downloadAsset[component]) };
-    } catch (error) {
-      // Bản mới lỗi (chưa upload xong, sai chữ ký...): giữ bản cũ, lần sau thử lại.
-      if (previous[component]) result[component] = previous[component];
-      errors.push(`${found.tag}: ${(error as Error).message}`);
-    }
+    // Không tag nào dùng được (GitHub lỗi/chưa có bản): giữ bản đã biết.
+    if (!result[component] && previous[component]) result[component] = previous[component];
   }
   return { published: result, errors };
 }

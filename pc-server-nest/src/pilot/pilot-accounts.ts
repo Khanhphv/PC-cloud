@@ -220,7 +220,9 @@ export class PilotAccounts {
       if (busy) throw new PilotError(409, 'PC của chủ máy này đang có phiên hoặc chờ xác nhận sạch');
       if (this.db.prepare('DELETE FROM pilot_owners WHERE discord=?').run(discord).changes !== 1) return undefined;
       this.db.prepare('INSERT INTO pilot_owner_blocked VALUES(?) ON CONFLICT DO NOTHING').run(discord);
-      const pcs = this.db.prepare('UPDATE pilot_pcs SET owner=NULL,enabled=0 WHERE owner=? RETURNING agent,claim').all(discord);
+      // Claim cũ đổi ngẫu nhiên (xem PilotHosts.release); đọc trước vì RETURNING trả giá trị mới.
+      const pcs = this.db.prepare('SELECT agent,claim FROM pilot_pcs WHERE owner=?').all(discord);
+      this.db.prepare('UPDATE pilot_pcs SET owner=NULL,enabled=0,claim=randomblob(32) WHERE owner=?').run(discord);
       for (const pc of pcs) this.db.prepare('DELETE FROM pilot_tray_login WHERE claim=?').run(pc.claim as Uint8Array);
       return pcs.map((pc) => String(pc.agent));
     });

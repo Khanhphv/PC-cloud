@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,6 +29,20 @@ import (
 
 // errUnauthorized: server từ chối token khi mở WebSocket.
 var errUnauthorized = errors.New("server từ chối token agent")
+
+// errRetryAfter: server giới hạn tần suất (429), chờ đúng Retry-After thay vì lùi theo cấp số nhân.
+type errRetryAfter struct{ wait time.Duration }
+
+func (e errRetryAfter) Error() string { return "server bận, thử lại sau " + e.wait.String() }
+
+// retryAfter đọc Retry-After dạng số giây, giới hạn 1 giây – 10 phút.
+func retryAfter(value string) time.Duration {
+	seconds, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || seconds < 1 {
+		return time.Minute
+	}
+	return min(time.Duration(seconds)*time.Second, 10*time.Minute)
+}
 
 const (
 	tokenRenewBefore = 12 * time.Hour
@@ -61,6 +76,7 @@ type enroller struct {
 	tray       *trayPublisher
 	now        func() time.Time
 	sleep      func(context.Context, time.Duration) error
+	rotate     func() (string, error) // đổi claim mới (rotateClaim)
 
 	mu     sync.Mutex
 	cached agentToken
@@ -98,6 +114,7 @@ func newEnroller(dir, server, agentID, installKey, claim string, tray *trayPubli
 		path:   filepath.Join(dir, "pilot-private", "agent-token"),
 		client: &http.Client{Timeout: 20 * time.Second},
 		tray:   tray, now: time.Now, sleep: sleepCtx,
+		rotate: func() (string, error) { return rotateClaim(dir) },
 	}
 	if data, err := os.ReadFile(e.path); err == nil {
 		_ = json.Unmarshal(data, &e.cached)
@@ -121,12 +138,18 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 func (e *enroller) Token(ctx context.Context, force bool) (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	// Đã từng có token (đang gia hạn, hoặc vừa bị gỡ máy/thu hồi): đổi claim trước khi hỏi server.
+	// PC chưa kích hoạt lần nào giữ claim cũ để link kích hoạt trên trình duyệt vẫn đúng.
+	hadToken := e.cached.Token != ""
 	if force {
 		e.cached = agentToken{}
 		_ = os.Remove(e.path)
 	}
 	if e.cached.Token != "" && time.Unix(e.cached.Expires, 0).Sub(e.now()) > tokenRenewBefore {
 		return e.cached.Token, nil
+	}
+	if hadToken {
+		e.rotateClaim()
 	}
 	pendingSince := time.Time{}
 	retry := 5 * time.Second
@@ -142,12 +165,18 @@ func (e *enroller) Token(ctx context.Context, force bool) (string, error) {
 				log.Printf("chưa gia hạn được token agent: %v (dùng token hiện tại)", err)
 				return e.cached.Token, nil
 			}
-			log.Printf("kích hoạt agent: %v (thử lại sau %s)", err, retry)
+			wait := retry
+			var limited errRetryAfter
+			if errors.As(err, &limited) {
+				wait = limited.wait
+			} else {
+				retry = min(retry*2, enrollRetryLimit)
+			}
+			log.Printf("kích hoạt agent: %v (thử lại sau %s)", err, wait)
 			e.tray.SetConn(traystate.ConnDisconnected, err)
-			if err := e.sleep(ctx, retry); err != nil {
+			if err := e.sleep(ctx, wait); err != nil {
 				return "", err
 			}
-			retry = min(retry*2, enrollRetryLimit)
 			continue
 		case reply.Status == "active":
 			e.cached = agentToken{Token: reply.Token, Expires: reply.Expires}
@@ -178,6 +207,19 @@ func (e *enroller) Token(ctx context.Context, force bool) (string, error) {
 	}
 }
 
+func (e *enroller) rotateClaim() {
+	if e.rotate == nil {
+		return
+	}
+	proof, err := e.rotate()
+	if err != nil {
+		log.Printf("không đổi được claim: %v", err)
+		return
+	}
+	e.claim = claimDigest(proof)
+	e.tray.SetClaim(proof)
+}
+
 func (e *enroller) request(ctx context.Context) (enrollReply, error) {
 	body, _ := json.Marshal(map[string]string{"agent_id": e.agentID, "install": e.installKey, "claim": e.claim})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint, bytes.NewReader(body))
@@ -192,11 +234,15 @@ func (e *enroller) request(ctx context.Context) (enrollReply, error) {
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != http.StatusOK {
-		msg := "server trả " + strconv.Itoa(resp.StatusCode)
-		if resp.StatusCode == http.StatusForbidden {
-			msg = "server từ chối định danh máy này (agent_id đã thuộc máy khác)"
+		switch {
+		case resp.StatusCode == http.StatusTooManyRequests:
+			return enrollReply{}, errRetryAfter{retryAfter(resp.Header.Get("Retry-After"))}
+		case resp.StatusCode == http.StatusForbidden && bytes.Contains(data, []byte("HTTPS")):
+			return enrollReply{}, errors.New("server đòi HTTPS: kiểm tra reverse proxy (Caddy) trước server")
+		case resp.StatusCode == http.StatusForbidden:
+			return enrollReply{}, errors.New("server từ chối định danh máy này (agent_id đã thuộc máy khác)")
 		}
-		return enrollReply{}, errors.New(msg)
+		return enrollReply{}, errors.New("server trả " + strconv.Itoa(resp.StatusCode))
 	}
 	var reply enrollReply
 	if err := json.Unmarshal(data, &reply); err != nil {

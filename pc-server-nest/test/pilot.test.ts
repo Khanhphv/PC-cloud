@@ -10,6 +10,7 @@ import { test, TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createApp } from '../src/app';
+import { peerKey } from '../src/hosts/agent-enroll.controller';
 import { migrateGoDatabase } from '../src/migrate-go-db';
 import { resetFromCli } from '../src/reset-admin-password';
 import { pairingSchemaV1, pilotSchema } from '../src/schema';
@@ -270,6 +271,7 @@ test('agent activates through a Discord login on the tray, renews its own token 
   const closed = once(second.socket, 'close');
   assert.equal((await owner('/host/pcs/host-9', 'DELETE')).status, 200);
   await closed;
+  assert.equal((await webLogin(url, 'stranger-code', claimProof)).status, 409, 'gỡ máy làm claim cũ hết hiệu lực');
   const refused = await new Promise<number | undefined>((resolve) => {
     const socket = new WebSocket(ws, { headers: { ...secure, Authorization: 'Bearer ' + renewed.body.token, 'X-Agent-ID': 'host-9' } });
     socket.on('unexpected-response', (_req, res) => resolve(res.statusCode));
@@ -295,6 +297,12 @@ test('agent activates through a Discord login on the tray, renews its own token 
   assert.equal((await admin('/admin/pcs/host-9', 'DELETE')).status, 200, 'quản trị gỡ máy');
   assert.equal((await admin('/admin/pcs/host-9', 'DELETE')).status, 404);
 
+  // PC đã gỡ (từng kết nối) không bị dọn dù quá 7 ngày: máy khác không chiếm được agent_id.
+  db.prepare("UPDATE pilot_pcs SET created=unixepoch()-30*86400 WHERE agent='host-9'").run();
+  assert.equal((await enroll(url, 'junk-2', hex('e'), hex('2'))).status, 200);
+  assert.equal((await enroll(url, 'host-9', hex('e'), hex('3'))).status, 403, 'khóa cài đặt khác không chiếm được PC đã gỡ');
+  assert.equal((await enroll(url, 'host-9', hex('a'), claimDigest)).body.status, 'pending');
+
   // PC đăng ký quá 7 ngày mà chưa ai kích hoạt thì bị dọn.
   assert.equal((await enroll(url, 'junk', hex('f'), hex('1'))).status, 200);
   db.prepare("UPDATE pilot_pcs SET created=unixepoch()-8*86400 WHERE agent='junk'").run();
@@ -305,10 +313,10 @@ test('agent activates through a Discord login on the tray, renews its own token 
   assert.equal((await enroll(url, 'bad id', hex('a'), claimDigest)).status, 400);
   assert.equal((await enroll(url, 'host-x', 'zz', claimDigest)).status, 403);
   let limited = 0;
-  for (let i = 0; i < 130 && !limited; i++) {
+  for (let i = 0; i < 320 && !limited; i++) {
     if ((await enroll(url, 'host-9', hex('a'), claimDigest)).status === 429) limited = i;
   }
-  assert.ok(limited > 0, 'quá 60 request/phút từ một IP bị chặn');
+  assert.ok(limited > 0, 'quá 300 request/phút từ một IP bị chặn');
 });
 
 test('pilot PC registers by installation key, links to its owner from the tray and is configured on the web', async (t) => {
@@ -826,4 +834,13 @@ test('Go database migrates to Nest with pilot owners, PCs, grants and leases int
   legacyGrants.exec('CREATE TABLE pilot_grants(renter TEXT PRIMARY KEY, agent TEXT, minutes INTEGER)');
   legacyGrants.close();
   assert.throws(() => migrateGoDatabase(old, join(dir, 'old-nest.db')), /khóa cũ/);
+});
+
+test('enroll rate limit groups IPv6 by /64', () => {
+  assert.equal(peerKey('203.0.113.7'), '203.0.113.7');
+  assert.equal(peerKey('::ffff:203.0.113.7'), '203.0.113.7');
+  assert.equal(peerKey('2001:db8:aa:bb:1:2:3:4'), '2001:db8:aa:bb::/64');
+  assert.equal(peerKey('2001:db8:aa:bb::99'), '2001:db8:aa:bb::/64');
+  assert.equal(peerKey('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(peerKey('::1'), '0:0:0:0::/64');
 });

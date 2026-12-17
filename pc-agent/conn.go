@@ -159,14 +159,14 @@ func envelope(agentID, typ string, data any) proto.Envelope {
 }
 
 type cmdHandler struct {
-	installKey, claim, server string
-	agentID                   string
-	ob                        *outbox
-	mgr                       *hostsetup.Manager
-	netTrigger                chan<- string
-	hostRefresh               chan<- struct{}
-	updater                   *agentUpdater
-	tray                      *trayPublisher
+	installKey  string
+	agentID     string
+	ob          *outbox
+	mgr         *hostsetup.Manager
+	netTrigger  chan<- string
+	hostRefresh chan<- struct{}
+	updater     *agentUpdater
+	tray        *trayPublisher
 }
 
 func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {

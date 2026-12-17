@@ -49,6 +49,7 @@ private:
     QNetworkAccessManager m_Network;
     QString m_AvailableVersion;
     QString m_Hash;
+    QString m_Signature;
     QUrl m_URL;
     QString m_Status;
     bool m_Required = false;

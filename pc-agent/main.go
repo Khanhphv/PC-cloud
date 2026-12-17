@@ -168,7 +168,7 @@ func main() {
 	}
 	hostRefresh := make(chan struct{}, 1)
 	go hostLoop(ctx, agentID, ob, mgr, *hostEvery, hostRefresh, tray)
-	cmds := &cmdHandler{installKey: installKey, claim: claim, server: *serverURL, agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater, tray: tray}
+	cmds := &cmdHandler{installKey: installKey, agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater, tray: tray}
 
 	go metricsLoop(ctx, agentID, ob, pings, *metricsEvery)
 	go netLoop(ctx, agentID, ob, *netEvery, stunServers, *doSpeedtest, netTrigger)

@@ -42,7 +42,7 @@ func fakeEnrollServer(t *testing.T, pendingFor int32, status int) (*httptest.Ser
 		}
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body["agent_id"] != "pc-1" || len(body["install"]) != 64 || body["claim"] != claimDigest(strings.Repeat("cd", 32)) {
+		if body["agent_id"] != "pc-1" || len(body["install"]) != 64 || len(body["claim"]) != 64 {
 			t.Errorf("body kích hoạt sai: %v", body)
 		}
 		if status != http.StatusOK {
@@ -164,5 +164,55 @@ func TestTrayAutoOpensActivationOnce(t *testing.T) {
 	}
 	if other.AutoLogin(&traystate.State{NeedsLogin: false, Login: st.Login, Updated: now.Unix()}, now) {
 		t.Fatal("PC đã kích hoạt thì không tự mở")
+	}
+}
+
+func TestEnrollerRotatesClaimOnceItHadToken(t *testing.T) {
+	srv, _ := fakeEnrollServer(t, 0, http.StatusOK)
+	e, dir := testEnroller(t, srv)
+	install, proof, err := installationSecrets(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.rotate = func() (string, error) { return rotateClaim(dir) }
+	e.claim = claimDigest(proof)
+	e.tray, _ = newTrayPublisher(dir, "wss://pc.example/ws", proof, "pc-1")
+
+	// Chưa từng có token (đang chờ kích hoạt): giữ claim để link trên trình duyệt còn đúng.
+	if _, err := e.Token(t.Context(), false); err != nil || e.claim != claimDigest(proof) {
+		t.Fatalf("lần kích hoạt đầu không được đổi claim: %v", err)
+	}
+	// Bị từ chối token (gỡ máy/thu hồi): đổi claim, giữ khóa cài đặt; tray nhận link mới.
+	if _, err := e.Token(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	install2, proof2, err := installationSecrets(dir)
+	if err != nil || install2 != install || proof2 == proof || e.claim != claimDigest(proof2) {
+		t.Fatalf("phải đổi claim, giữ install: %v", err)
+	}
+	if st := readState(t, dir); !strings.HasSuffix(st.Login, "#"+proof2) {
+		t.Fatalf("tray phải có link claim mới: %q", st.Login)
+	}
+}
+
+func TestEnrollerHonoursRetryAfter(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.Header().Set("Retry-After", "42")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "active", "token": strings.Repeat("a", 64), "expires": time.Now().Add(24 * time.Hour).Unix()})
+	}))
+	t.Cleanup(srv.Close)
+	e, _ := testEnroller(t, srv)
+	var waits []time.Duration
+	e.sleep = func(ctx context.Context, d time.Duration) error { waits = append(waits, d); return ctx.Err() }
+	if _, err := e.Token(t.Context(), false); err != nil || len(waits) != 1 || waits[0] != 42*time.Second {
+		t.Fatalf("phải chờ đúng Retry-After: %v %v", waits, err)
+	}
+	if retryAfter("") != time.Minute || retryAfter("99999") != 10*time.Minute {
+		t.Fatal("Retry-After thiếu/quá lớn phải về mặc định/giới hạn")
 	}
 }

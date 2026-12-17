@@ -168,6 +168,7 @@ void AutoUpdateChecker::start()
             m_AvailableVersion = latest;
             m_URL = QUrl(release.value("url").toString());
             m_Hash = release.value("sha256").toString();
+            m_Signature = release.value("signature").toString();
             finish(m_Required ? tr("Cập nhật bắt buộc lên bản %1.").arg(latest) :
                                 tr("Có bản cập nhật %1.").arg(latest));
             if (!m_Required)
@@ -234,6 +235,8 @@ void AutoUpdateChecker::install()
 static const char* pendingVersionKey = "pccloud/pendingUpdateVersion";
 static const char* pendingPathKey = "pccloud/pendingUpdatePath";
 static const char* pendingHashKey = "pccloud/pendingUpdateSha256";
+static const char* pendingUrlKey = "pccloud/pendingUpdateUrl";
+static const char* pendingSignatureKey = "pccloud/pendingUpdateSignature";
 
 static QByteArray fileSha256(const QString& path)
 {
@@ -265,6 +268,8 @@ void AutoUpdateChecker::prefetch()
     auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
     const QString version = m_AvailableVersion;
     const QByteArray expected = m_Hash.toLatin1();
+    const QString url = m_URL.toString();
+    const QString signature = m_Signature;
     QNetworkRequest request(m_URL);
     request.setTransferTimeout(60000);
     auto reply = m_Network.get(request);
@@ -279,7 +284,7 @@ void AutoUpdateChecker::prefetch()
         if (!save())
             reply->abort();
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, file, hash, expected, version, save]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, file, hash, expected, version, url, signature, save]() {
         reply->deleteLater();
         m_Prefetching = false;
         if (reply->error() != QNetworkReply::NoError || !save() || hash->result().toHex() != expected || !file->commit()) {
@@ -290,6 +295,9 @@ void AutoUpdateChecker::prefetch()
         settings.setValue(pendingVersionKey, version);
         settings.setValue(pendingPathKey, file->fileName());
         settings.setValue(pendingHashKey, QString::fromLatin1(expected));
+        // Lưu cả descriptor đã ký: lúc cài kiểm lại chữ ký (QSettings ở HKCU, user nào cũng sửa được).
+        settings.setValue(pendingUrlKey, url);
+        settings.setValue(pendingSignatureKey, signature);
         if (!m_Busy && version == m_AvailableVersion) {
             m_Status = tr("Bản %1 đã tải sẵn, sẽ cài khi mở lại PC Cloud.").arg(version);
             emit changed();
@@ -305,15 +313,20 @@ bool AutoUpdateChecker::installPendingUpdate()
     const auto pending = settings.value(pendingVersionKey).toString();
     const auto path = settings.value(pendingPathKey).toString();
     const auto expected = settings.value(pendingHashKey).toString().toLatin1();
+    QJsonObject release;
+    release.insert("version", pending);
+    release.insert("url", settings.value(pendingUrlKey).toString());
+    release.insert("sha256", QString::fromLatin1(expected));
+    release.insert("signature", settings.value(pendingSignatureKey).toString());
     if (pending.isEmpty())
         return false;
     // Xoá ghi chú trước khi cài: cài lỗi thì lần mở sau không lặp lại mãi.
-    settings.remove(pendingVersionKey);
-    settings.remove(pendingPathKey);
-    settings.remove(pendingHashKey);
+    for (const char* key : {pendingVersionKey, pendingPathKey, pendingHashKey, pendingUrlKey, pendingSignatureKey})
+        settings.remove(key);
     settings.sync();
+    // Chữ ký Ed25519 phủ phiên bản + sha256: file khác hoặc ghi chú bị sửa thì không cài.
     if (!supported() || !isVersion(pending) || !pendingIsNewer(pending, version()) ||
-        expected.size() != 64 || fileSha256(path) != expected) {
+        expected.size() != 64 || !verifiesRelease(release) || fileSha256(path) != expected) {
         QFile::remove(path);
         return false;
     }

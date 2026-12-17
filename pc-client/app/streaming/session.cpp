@@ -193,22 +193,40 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
         return;
     }
 
-    if (s_ActiveSession->m_MouseEmulationRefCount > 0) {
-        // Don't display the overlay if mouse emulation is already using it
-        return;
-    }
-
+    // Lưu trạng thái cả khi chế độ chuột tay cầm đang dùng overlay (refreshStatusOverlay tự nhường)
     switch (connectionStatus)
     {
     case CONN_STATUS_POOR:
-        s_ActiveSession->m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
-                                                            s_ActiveSession->m_StreamConfig.bitrate > 5000 ?
-                                                                "Slow connection to PC\nReduce your bitrate" : "Poor connection to PC");
-        s_ActiveSession->m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
+        s_ActiveSession->m_NetworkWarning = s_ActiveSession->m_StreamConfig.bitrate > 5000 ? 2 : 1;
         break;
     case CONN_STATUS_OKAY:
-        s_ActiveSession->m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+        s_ActiveSession->m_NetworkWarning = 0;
         break;
+    }
+    s_ActiveSession->refreshStatusOverlay();
+}
+
+void Session::refreshStatusOverlay()
+{
+    std::lock_guard<std::mutex> lock(m_StatusOverlayLock);
+    if (m_MouseEmulationRefCount > 0) {
+        // Chế độ chuột tay cầm đang dùng overlay này
+        return;
+    }
+    QByteArray text = m_PilotOverlayText;
+    const int warning = m_NetworkWarning;
+    if (warning != 0) {
+        if (!text.isEmpty()) {
+            text += '\n';
+        }
+        text += warning == 2 ? "Slow connection to PC\nReduce your bitrate" : "Poor connection to PC";
+    }
+    if (text.isEmpty()) {
+        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+    }
+    else {
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
+        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
     }
 }
 
@@ -1613,7 +1631,8 @@ void Session::notifyMouseEmulationMode(bool enabled)
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
     }
     else {
-        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+        // Trả overlay cho nhắc giờ / cảnh báo mạng nếu đang có
+        refreshStatusOverlay();
     }
 }
 
@@ -2047,16 +2066,13 @@ void Session::exec()
                 m_PilotClock.confirmDeadline(confirmed);
             if (confirmed < 0 || m_PilotClock.expired(QDateTime::currentMSecsSinceEpoch()))
                 goto DispatchDeferredCleanup;
-            // Nhắc giờ bằng overlay trạng thái; nhường khi chế độ chuột tay cầm đang dùng overlay đó.
-            if (m_MouseEmulationRefCount == 0 &&
-                m_PilotReminder.update(m_PilotClock.deadline(), QDateTime::currentMSecsSinceEpoch(), m_PilotShowTime.exchange(false))) {
-                if (m_PilotReminder.text().isEmpty()) {
-                    m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+            // Nhắc giờ bằng overlay trạng thái (ghép với cảnh báo mạng, xem refreshStatusOverlay).
+            if (m_PilotReminder.update(m_PilotClock.deadline(), QDateTime::currentMSecsSinceEpoch(), m_PilotShowTime.exchange(false))) {
+                {
+                    std::lock_guard<std::mutex> lock(m_StatusOverlayLock);
+                    m_PilotOverlayText = m_PilotReminder.text();
                 }
-                else {
-                    m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, m_PilotReminder.text().constData());
-                    m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
-                }
+                refreshStatusOverlay();
             }
         }
 #if SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
