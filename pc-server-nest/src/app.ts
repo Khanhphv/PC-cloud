@@ -12,6 +12,7 @@ import { ListClientHosts } from './hosts/host-directory.use-case';
 import { PairHost } from './hosts/pair-host.use-case';
 import { ManageUpdates } from './updates/manage-updates.use-case';
 import { ReleaseCatalog } from './updates/release-catalog';
+import { DownloadsController } from './updates/downloads.controller';
 import { UpdatesSqlite } from './updates/updates-sqlite';
 import { UpdatesController } from './updates/updates.controller';
 import { VersionPolicy } from './updates/version-policy';
@@ -70,6 +71,7 @@ class AgentsController {
   controllers: [
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
     PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, SpaController,
+    DownloadsController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,

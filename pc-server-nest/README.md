@@ -100,7 +100,7 @@ Khi tìm đường public, NestJS ưu tiên IP public quan sát được ở ser
 
 - API client v1 có đăng ký thiết bị, danh sách host, tìm theo IP và cổng, sự kiện SSE, key Headscale, relay PIN, báo kết quả Moonlight và gửi log. Các route này yêu cầu HTTPS. PIN chỉ được relay tới agent kết nối qua WSS.
 - API quản trị có danh sách, trạng thái, metrics, thông tin mạng, báo cáo, lệnh kiểm tra mạng và làm mới Sunshine. Dashboard ở `/admin/devices`, `/admin/clients`, `/admin/logs`, `/admin/logs/devices` và `/admin/updates`.
-- Đặt `RELEASE_CATALOG` tới file danh mục đã ký và `PC_CLOUD_UPDATE_KEY` thành khóa công khai Ed25519 base64 đang dùng cho bản Go. Đặt `TZ_OFFSET` để đổi múi giờ báo cáo mặc định UTC+7.
+- **Bản phát hành:** server tự đọc GitHub Releases của `PC_CLOUD_RELEASE_REPO` (mặc định `Khanhphv/PC-cloud`, rỗng = tắt) 10 phút/lần, lấy tag `pc-agent-v*`/`pc-client-v*` cao nhất và chỉ nhận descriptor `*-release.json` có chữ ký Ed25519 hợp lệ (khóa mặc định là khóa công khai của repo, đổi bằng `PC_CLOUD_UPDATE_KEY`) và đúng phiên bản của tag; bản lỗi bị bỏ qua, giữ bản đã biết. `RELEASE_CATALOG` (file danh mục đã ký) vẫn ghi đè từng component. Link tải cố định: `/download/agent-setup` (bộ cài 1 chạm của chủ máy) và `/download/client` (MSI app PC Cloud). Đặt `TZ_OFFSET` để đổi múi giờ báo cáo mặc định UTC+7.
 - Route `/api/public/hosts*` của client thử nghiệm cũ mặc định tắt. Đặt `PC_CLOUD_LEGACY_PUBLIC=1` trong môi trường thử nghiệm cần hỗ trợ route cũ. API tải thông tin phát hành `/api/public/updates/:component` dùng riêng và luôn khả dụng.
 
 ## Chạy container và chuẩn bị chuyển lưu lượng

@@ -19,6 +19,9 @@ export interface ServerOptions {
   legacyPublic?: boolean;
   releaseCatalog?: string;
   updateKey?: string;
+  // "owner/repo" để tự đọc GitHub Releases (rỗng = tắt). Chỉ test đổi releaseFetch.
+  releaseRepo?: string;
+  releaseFetch?: import('./updates/github-releases').Fetch;
   discord?: DiscordSettings;
   // Ai đăng nhập Discord cũng thành người thuê và có 1 lượt thử tự động (PC_CLOUD_OPEN_SIGNUP=1).
   openSignup?: boolean;
