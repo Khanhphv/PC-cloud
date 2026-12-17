@@ -10,15 +10,17 @@ import { test, TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createApp } from '../src/app';
+import { peerKey } from '../src/hosts/agent-enroll.controller';
 import { migrateGoDatabase } from '../src/migrate-go-db';
 import { resetFromCli } from '../src/reset-admin-password';
 import { pairingSchemaV1, pilotSchema } from '../src/schema';
 import { Settings } from '../src/settings';
+import { issueAgentToken } from './agent-auth';
 
 const proxy = 'proxy-secret';
 const secure = { 'X-PC-Cloud-Proxy': proxy };
 const identities: Record<string, string> = {
-  'admin-code': '100', 'owner-code': '200', 'other-owner-code': '201', 'renter-code': '300', 'renter2-code': '301', 'stranger-code': '999',
+  'admin-code': '100', 'owner-code': '200', 'other-owner-code': '201', 'renter-code': '300', 'renter2-code': '301', 'stranger-code': '999', 'newcomer-code': '998',
 };
 
 // Discord giả: mã OAuth → access token → user ID.
@@ -48,7 +50,7 @@ async function pilotServer(t: TestContext, options: { openSignup?: boolean } = {
   const dir = mkdtempSync(join(tmpdir(), 'pc-pilot-'));
   const database = join(dir, 'pilot.db');
   const apiBase = await fakeDiscord(t);
-  const settings = new Settings('test-agent', 'test-api', database, proxy, {}, false, {
+  const settings = new Settings('test-api', database, proxy, {}, false, {
     discord: { clientId: 'client', secret: 'secret', webRedirect: 'https://pc.test/pilot/callback', apiBase },
     openSignup: options.openSignup,
   });
@@ -66,7 +68,22 @@ async function pilotServer(t: TestContext, options: { openSignup?: boolean } = {
     await app.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { url, ws: url.replace('http:', 'ws:') + '/ws', db };
+  const ws = url.replace('http:', 'ws:') + '/ws';
+  databases.set(ws, db);
+  return { url, ws, db };
+}
+
+// ws URL → DB của server đó, để connectAgent cấp token agent.
+const databases = new Map<string, DatabaseSync>();
+
+// Agent gọi POST /api/v1/agents/enroll bằng khóa cài đặt + sha256(claim).
+async function enroll(url: string, agent: string, install: string, claim: string, headers: Record<string, string> = secure) {
+  const response = await fetch(url + '/api/v1/agents/enroll', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ agent_id: agent, install, claim }),
+  });
+  const text = await response.text();
+  return { status: response.status, body: response.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text };
 }
 
 function cookieFrom(response: Response, name: string): string | undefined {
@@ -127,9 +144,13 @@ function client(url: string, token: string) {
 
 interface Agent { socket: WebSocket; messages: Array<{ type: string; data: Record<string, unknown> }> }
 
-async function connectAgent(ws: string, id: string, install: string, claim: string): Promise<Agent> {
+// Đăng ký PC như agent thật rồi kết nối WebSocket. PC chưa có chủ chưa được cấp token qua API nên
+// test cấp thẳng trong DB để kiểm tra trạng thái tray lúc chưa kích hoạt; luồng thật: test kích hoạt bên dưới.
+async function connectAgent(ws: string, id: string, install: string, claim: string, token?: string): Promise<Agent> {
+  const url = ws.replace('ws:', 'http:').replace(/\/ws$/, '');
+  assert.equal((await enroll(url, id, install, claim)).status, 200);
   const socket = new WebSocket(ws, { headers: {
-    ...secure, Authorization: 'Bearer test-agent', 'X-Agent-ID': id, 'X-PC-Install': install, 'X-PC-Claim': claim,
+    ...secure, Authorization: 'Bearer ' + (token ?? issueAgentToken(databases.get(ws)!, id)), 'X-Agent-ID': id,
   } });
   const messages: Agent['messages'] = [];
   socket.on('message', (data) => messages.push(JSON.parse(data.toString())));
@@ -181,7 +202,16 @@ test('web login gives each Discord account its roles and rejects uninvited or cr
   const api = web(url, admin.session!);
   assert.deepEqual((await api('/me')).body, { discord_id: '100', roles: ['admin'], kind: 'discord', username: null, must_change: false });
 
-  assert.equal((await webLogin(url, 'stranger-code')).status, 403);
+  // Chưa có vai trò: vào được web để tự nhận vai trò chủ máy, các khu khác vẫn chặn.
+  const newcomer = await webLogin(url, 'newcomer-code');
+  assert.equal(newcomer.status, 303);
+  const newcomerApi = web(url, newcomer.session!);
+  assert.deepEqual((await newcomerApi('/me')).body.roles, []);
+  assert.equal((await newcomerApi('/host/pcs')).status, 403);
+  assert.equal((await newcomerApi('/renter/overview')).status, 403);
+  assert.equal((await newcomerApi('/host/join', 'POST')).status, 200);
+  assert.deepEqual((await newcomerApi('/me')).body.roles, ['owner']);
+  assert.deepEqual((await newcomerApi('/host/pcs')).body, []);
   assert.equal((await api('/admin/invites', 'POST', { discord: '300', role: 'renter' })).status, 200);
   assert.equal((await api('/admin/invites', 'POST', { discord: '300', role: 'renter' })).status, 200, 'mời lại không lỗi');
   assert.equal((await api('/admin/invites', 'POST', { discord: 'abc', role: 'renter' })).status, 400);
@@ -210,6 +240,85 @@ test('web login gives each Discord account its roles and rejects uninvited or cr
   assert.equal((await api('/me')).status, 401);
 });
 
+test('agent activates through a Discord login on the tray, renews its own token and loses it when released', async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const { url, ws, db } = await pilotServer(t);
+  const pending = await enroll(url, 'host-9', hex('a'), claimDigest);
+  assert.equal(pending.status, 200);
+  assert.deepEqual(pending.body, { status: 'pending', login_result: '', login_updated: 0 }, 'chưa có chủ thì chưa có token');
+
+  // Tài khoản Discord chưa được mời vẫn kích hoạt được PC của mình (tự nhận vai trò chủ máy).
+  const linked = await webLogin(url, 'stranger-code', claimProof);
+  assert.equal(linked.status, 303);
+  assert.equal(linked.location, '/app/host?new=host-9');
+  const owner = web(url, linked.session!);
+  assert.deepEqual((await owner('/me')).body.roles, ['owner']);
+
+  const active = await enroll(url, 'host-9', hex('a'), claimDigest);
+  assert.equal(active.body.status, 'active');
+  assert.match(active.body.token, /^[0-9a-f]{64}$/);
+  assert.ok(active.body.expires > Date.now() / 1000 + 23 * 3600);
+  const renewed = await enroll(url, 'host-9', hex('a'), claimDigest);
+  assert.notEqual(renewed.body.token, active.body.token);
+  assert.equal((await enroll(url, 'host-9', hex('b'), claimDigest)).status, 403, 'khóa cài đặt khác không lấy được token');
+
+  const agent = await connectAgent(ws, 'host-9', hex('a'), claimDigest, active.body.token);
+  health(agent);
+  await eventually(() => assert.equal(agent.messages.filter((m) => m.type === 'pilot.status').at(-1)?.data.account, '999'));
+  const second = await connectAgent(ws, 'host-9', hex('a'), claimDigest, renewed.body.token);
+
+  // Gỡ máy: ngắt agent, token cũ hết dùng được, PC về chờ kích hoạt.
+  const closed = once(second.socket, 'close');
+  assert.equal((await owner('/host/pcs/host-9', 'DELETE')).status, 200);
+  await closed;
+  assert.equal((await webLogin(url, 'stranger-code', claimProof)).status, 409, 'gỡ máy làm claim cũ hết hiệu lực');
+  const refused = await new Promise<number | undefined>((resolve) => {
+    const socket = new WebSocket(ws, { headers: { ...secure, Authorization: 'Bearer ' + renewed.body.token, 'X-Agent-ID': 'host-9' } });
+    socket.on('unexpected-response', (_req, res) => resolve(res.statusCode));
+    socket.on('open', () => { socket.terminate(); resolve(101); });
+  });
+  assert.equal(refused, 401);
+  assert.deepEqual((await enroll(url, 'host-9', hex('a'), claimDigest)).body, { status: 'pending', login_result: '', login_updated: 0 });
+  assert.deepEqual((await owner('/host/pcs')).body, []);
+  assert.equal((await owner('/host/pcs/host-9', 'DELETE')).status, 403, 'gỡ lại PC không còn của mình');
+
+  // Quản trị bỏ vai trò chủ máy: PC bị gỡ và tài khoản không tự kích hoạt lại được tới khi được mời lại.
+  assert.equal((await webLogin(url, 'stranger-code', claimProof)).status, 303);
+  assert.equal((await enroll(url, 'host-9', hex('a'), claimDigest)).body.status, 'active');
+  const admin = web(url, (await webLogin(url, 'admin-code')).session!);
+  assert.deepEqual((await admin('/admin/owners/999', 'DELETE')).body, { ok: true, released: 1 });
+  assert.equal((await enroll(url, 'host-9', hex('a'), claimDigest)).body.status, 'pending');
+  assert.equal((await webLogin(url, 'stranger-code', claimProof)).status, 403);
+  const blocked = web(url, (await webLogin(url, 'stranger-code')).session!);
+  assert.equal((await blocked('/host/join', 'POST')).status, 403, 'bị thu hồi thì không tự nhận lại vai trò chủ máy');
+  assert.equal((await enroll(url, 'host-9', hex('a'), claimDigest)).body.login_result, 'denied', 'tray thấy lý do bị từ chối');
+  assert.equal((await admin('/admin/invites', 'POST', { discord: '999', role: 'owner' })).status, 200);
+  assert.equal((await webLogin(url, 'stranger-code', claimProof)).status, 303);
+  assert.equal((await admin('/admin/pcs/host-9', 'DELETE')).status, 200, 'quản trị gỡ máy');
+  assert.equal((await admin('/admin/pcs/host-9', 'DELETE')).status, 404);
+
+  // PC đã gỡ (từng kết nối) không bị dọn dù quá 7 ngày: máy khác không chiếm được agent_id.
+  db.prepare("UPDATE pilot_pcs SET created=unixepoch()-30*86400 WHERE agent='host-9'").run();
+  assert.equal((await enroll(url, 'junk-2', hex('e'), hex('2'))).status, 200);
+  assert.equal((await enroll(url, 'host-9', hex('e'), hex('3'))).status, 403, 'khóa cài đặt khác không chiếm được PC đã gỡ');
+  assert.equal((await enroll(url, 'host-9', hex('a'), claimDigest)).body.status, 'pending');
+
+  // PC đăng ký quá 7 ngày mà chưa ai kích hoạt thì bị dọn.
+  assert.equal((await enroll(url, 'junk', hex('f'), hex('1'))).status, 200);
+  db.prepare("UPDATE pilot_pcs SET created=unixepoch()-8*86400 WHERE agent='junk'").run();
+  await enroll(url, 'host-9', hex('a'), claimDigest);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM pilot_pcs WHERE agent='junk'").get()?.n, 0);
+
+  // Request sai định dạng và giới hạn tần suất theo IP.
+  assert.equal((await enroll(url, 'bad id', hex('a'), claimDigest)).status, 400);
+  assert.equal((await enroll(url, 'host-x', 'zz', claimDigest)).status, 403);
+  let limited = 0;
+  for (let i = 0; i < 320 && !limited; i++) {
+    if ((await enroll(url, 'host-9', hex('a'), claimDigest)).status === 429) limited = i;
+  }
+  assert.ok(limited > 0, 'quá 300 request/phút từ một IP bị chặn');
+});
+
 test('pilot PC registers by installation key, links to its owner from the tray and is configured on the web', async (t) => {
   t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
   const { url, ws } = await pilotServer(t);
@@ -221,18 +330,13 @@ test('pilot PC registers by installation key, links to its owner from the tray a
   health(agent);
   await eventually(() => assert.equal(agent.messages.find((m) => m.type === 'pilot.status')?.data.account, ''));
 
-  const reject = (headers: Record<string, string>) => new Promise<number | undefined>((resolve) => {
-    const socket = new WebSocket(ws, { headers: { Authorization: 'Bearer test-agent', 'X-Agent-ID': 'host-1', ...headers } });
-    socket.on('unexpected-response', (_req, res) => resolve(res.statusCode));
-    socket.on('open', () => { socket.terminate(); resolve(101); });
-  });
-  assert.equal(await reject({ ...secure, 'X-PC-Install': hex('b'), 'X-PC-Claim': claimDigest }), 403, 'khóa cài đặt khác');
-  assert.equal(await reject({ ...secure }), 403, 'PC pilot thiếu định danh');
-  assert.equal(await reject({ 'X-PC-Install': hex('a'), 'X-PC-Claim': claimDigest }), 403, 'không TLS');
+  assert.equal((await enroll(url, 'host-1', hex('b'), claimDigest)).status, 403, 'khóa cài đặt khác');
+  assert.equal((await enroll(url, 'host-2', hex('b'), claimDigest)).status, 403, 'claim đã thuộc PC khác');
+  assert.equal((await enroll(url, 'host-1', hex('a'), claimDigest, {})).status, 403, 'không TLS');
 
   const linked = await webLogin(url, 'owner-code', claimProof);
   assert.equal(linked.status, 303);
-  assert.equal(linked.location, '/app/host');
+  assert.equal(linked.location, '/app/host?new=host-1');
   assert.equal((await webLogin(url, 'other-owner-code', claimProof)).status, 409, 'PC đã thuộc chủ khác');
   health(agent);
   await eventually(() => {
@@ -293,7 +397,7 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
 
   const catalog = await renter('/session?catalog=1');
   assert.equal(catalog.status, 200);
-  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000 }]);
+  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000, gpu: '', rtt_ms: null }]);
   assert.equal(catalog.body.status, 'available');
   assert.equal((await admin('/admin/grants', 'POST', { discord: '300', agent: 'host-1', request: 'request-again-00000' })).status, 409);
 
@@ -359,6 +463,37 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
 
   const timeline = (await admin(`/admin/attempts/${attempt}/events`)).body.map((e: { kind: string }) => e.kind);
   for (const kind of ['reserve', 'armed', 'pair', 'frame', 'running', 'stop', 'dirty', 'clean']) assert.ok(timeline.includes(kind), kind);
+});
+
+test('renter ends the session early, client login slides for 30 days and logout revokes it', async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const { url, db, agent, renter } = await rentablePc(t);
+  const expiry = () => Number(db.prepare("SELECT max(expires) AS e FROM pilot_logins WHERE discord_id='300'").get()?.e);
+  assert.ok(expiry() > Date.now() / 1000 + 29 * 86400, 'đăng nhập app nhớ 30 ngày');
+  db.prepare("UPDATE pilot_logins SET expires=unixepoch()+3600 WHERE discord_id='300'").run();
+  assert.equal((await renter('/session')).status, 200);
+  assert.ok(expiry() > Date.now() / 1000 + 29 * 86400, 'dùng app thì gia hạn lại');
+
+  db.prepare("INSERT INTO metrics(agent_id,ts,rtt_avg_ms) VALUES('host-1',1,12.6),('host-1',2,8.4)").run();
+  db.prepare("UPDATE agents SET gpu_name='NVIDIA GeForce RTX 3060' WHERE agent_id='host-1'").run();
+  const offer = (await renter('/session?catalog=1')).body.offers[0];
+  assert.equal(offer.gpu, 'NVIDIA GeForce RTX 3060');
+  assert.equal(offer.rtt_ms, 8);
+
+  const reserved = await renter('/session/reserve', 'POST');
+  assert.equal(reserved.status, 200);
+  await lastLease(agent, 'arming');
+  assert.equal((await renter('/session/end?attempt=stale', 'POST')).status, 409);
+  const ended = await renter('/session/end?attempt=' + reserved.body.attempt, 'POST');
+  assert.equal(ended.status, 200);
+  assert.equal(ended.body.status, 'cleanup');
+  assert.equal((await lastLease(agent, 'cleanup')).attempt, reserved.body.attempt);
+  assert.equal((await renter('/session/end?attempt=' + reserved.body.attempt, 'POST')).status, 409, 'kết thúc rồi thì thôi');
+
+  assert.equal((await renter('/logout', 'POST')).status, 200);
+  assert.equal((await renter('/session')).status, 401, 'đăng xuất thì token hết hiệu lực');
+  const anonymous = await fetch(url + '/api/v1/pilot/logout', { method: 'POST', headers: secure });
+  assert.equal(anonymous.status, 200);
 });
 
 test('revoking a renter stops the running lease and invalidates the client login', async (t) => {
@@ -480,7 +615,8 @@ test('open signup gives any Discord account one free trial on any PC and keeps r
   // Thu hồi: không tự đăng ký lại được. Quản trị mời lại thì vào được nhưng không có lượt mới.
   assert.equal((await admin('/admin/revoke', 'POST', { discord: '999' })).status, 200);
   assert.equal((await clientToken(url, 'stranger-code')).status, 403);
-  assert.equal((await webLogin(url, 'stranger-code')).status, 403);
+  const revoked = await webLogin(url, 'stranger-code');
+  assert.deepEqual((await web(url, revoked.session!)('/me')).body.roles, [], 'web vẫn vào được nhưng không còn vai trò người thuê');
   assert.equal((await admin('/admin/invites', 'POST', { discord: '999', role: 'renter' })).status, 200);
   const again = await clientToken(url, 'stranger-code');
   assert.equal(again.status, 200);
@@ -518,7 +654,7 @@ test('SPA is served under /app with a strict CSP and asset paths cannot escape t
 async function startWithLog(t: TestContext, database: string, apiBase: string) {
   const warnings: string[] = [];
   const warn = t.mock.method(console, 'warn', (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });
-  const app = await createApp(new Settings('test-agent', 'test-api', database, proxy, {}, false, {
+  const app = await createApp(new Settings('test-api', database, proxy, {}, false, {
     discord: { clientId: 'client', secret: 'secret', webRedirect: 'https://pc.test/pilot/callback', apiBase },
   }), false);
   await app.listen(0, '127.0.0.1');
@@ -582,7 +718,9 @@ test('default admin account is created once with a logged password that must be 
   assert.deepEqual((await localLogin(server.url, 'admin', 'new-password-123')).body, { must_change: false });
 
   // Quản trị local thêm/bỏ quản trị Discord; không còn chặn "quản trị cuối cùng".
-  assert.equal((await webLogin(server.url, 'admin-code')).status, 403, 'chưa là admin');
+  const notYet = await webLogin(server.url, 'admin-code');
+  assert.deepEqual((await web(server.url, notYet.session!)('/me')).body.roles, [], 'chưa là admin');
+  assert.equal((await web(server.url, notYet.session!)('/admin/users')).status, 403);
   assert.equal((await api('/admin/admins', 'POST', { discord: 'abc' })).status, 400);
   assert.equal((await api('/admin/admins', 'POST', { discord: '100' })).status, 200);
   const discordAdmin = web(server.url, (await webLogin(server.url, 'admin-code')).session!);
@@ -654,8 +792,8 @@ test('reset script gives the admin a new password that must be changed and ends 
 });
 
 test('settings reject invalid web redirect URLs', () => {
-  assert.throws(() => new Settings('a', 'b', ':memory:', '', {}, false, { discord: { webRedirect: 'http://pc.test/pilot/callback' } }));
-  assert.throws(() => new Settings('a', 'b', ':memory:', '', {}, false, { discord: { webRedirect: 'https://pc.test/other' } }));
+  assert.throws(() => new Settings('b', ':memory:', '', {}, false, { discord: { webRedirect: 'http://pc.test/pilot/callback' } }));
+  assert.throws(() => new Settings('b', ':memory:', '', {}, false, { discord: { webRedirect: 'https://pc.test/other' } }));
 });
 
 test('Go database migrates to Nest with pilot owners, PCs, grants and leases intact', async (t) => {
@@ -696,4 +834,13 @@ test('Go database migrates to Nest with pilot owners, PCs, grants and leases int
   legacyGrants.exec('CREATE TABLE pilot_grants(renter TEXT PRIMARY KEY, agent TEXT, minutes INTEGER)');
   legacyGrants.close();
   assert.throws(() => migrateGoDatabase(old, join(dir, 'old-nest.db')), /khóa cũ/);
+});
+
+test('enroll rate limit groups IPv6 by /64', () => {
+  assert.equal(peerKey('203.0.113.7'), '203.0.113.7');
+  assert.equal(peerKey('::ffff:203.0.113.7'), '203.0.113.7');
+  assert.equal(peerKey('2001:db8:aa:bb:1:2:3:4'), '2001:db8:aa:bb::/64');
+  assert.equal(peerKey('2001:db8:aa:bb::99'), '2001:db8:aa:bb::/64');
+  assert.equal(peerKey('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(peerKey('::1'), '0:0:0:0::/64');
 });

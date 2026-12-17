@@ -6,9 +6,10 @@ import { Database } from '../database';
 import { Settings } from '../settings';
 import { AttemptEvents } from './attempt-events';
 import { PilotHosts } from './pilot-hosts';
+import { endSessions } from './pilot-leases';
 import { PilotError, transaction } from './transaction';
 
-export type SessionAction = '' | 'reserve' | 'cancel' | 'frame' | 'resume';
+export type SessionAction = '' | 'reserve' | 'cancel' | 'frame' | 'resume' | 'end';
 
 // Lượt thử tự động khi bật đăng ký tự do: closed = tắt hoặc không phải tài khoản Discord;
 // available = còn lượt (chưa nhận, hoặc đã giữ máy mà chưa lên hình và máy đã dọn xong);
@@ -92,7 +93,8 @@ export class PilotSessions {
         CASE WHEN EXISTS(SELECT 1 FROM pilot_sessions used WHERE used.renter=g.renter AND used.agent=g.agent AND used.deadline>0)
           THEN 0 ELSE coalesce(g.minutes,0) END AS minutes,
         g.renter IS NULL AS ungranted, p.minutes AS pc_minutes,
-        coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name, p.price
+        coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name, p.price, coalesce(a.gpu_name,'') AS gpu,
+        (SELECT m.rtt_avg_ms FROM metrics m WHERE m.agent_id=a.agent_id ORDER BY m.ts DESC LIMIT 1) AS rtt
       FROM agents a JOIN pilot_pcs p ON p.agent=a.agent_id LEFT JOIN pilot_grants g ON g.renter=? AND g.agent=a.agent_id
       WHERE p.enabled=1 AND p.owner IS NOT NULL
         AND NOT EXISTS(SELECT 1 FROM pilot_leases l WHERE l.agent=a.agent_id)
@@ -100,7 +102,9 @@ export class PilotSessions {
       ORDER BY a.agent_id`).all(renter, now, now);
     return rows.filter((row) => this.isReady(String(row.agent_id))).map((row) => ({
       agent: String(row.agent_id), minutes: trial && Number(row.ungranted) ? Number(row.pc_minutes) : Number(row.minutes),
-      name: String(row.name), price: Number(row.price),
+      name: String(row.name), price: Number(row.price), gpu: String(row.gpu),
+      // RTT host → server: thẻ PC của app ước tính độ trễ theo số này (chưa đo khách ↔ host).
+      rtt_ms: row.rtt == null ? null : Math.round(Number(row.rtt)),
     }));
   }
 
@@ -201,6 +205,17 @@ export class PilotSessions {
         this.db.prepare("UPDATE pilot_leases SET phase='cleanup' WHERE attempt=?").run(s.attempt);
         this.events.record(s.attempt, agent, 'client', 'cancel', 'người thuê hủy trước khi có hình');
         s.status = 'cleanup';
+        leaseChanged = agent;
+        break;
+      case 'end':
+        // Người thuê bấm "Kết thúc phiên": trả PC ngay như khi hết hạn (đã có hình thì lượt tính là đã dùng).
+        if (!s.attempt || s.attempt !== queryAttempt || lease.attempt !== s.attempt ||
+            !['arming', 'armed', 'committing', 'running'].includes(lease.phase)) throw new PilotError(409, 'stale attempt');
+        endSessions(this.db, [s.attempt]);
+        this.db.prepare("UPDATE pilot_leases SET phase='cleanup' WHERE attempt=?").run(s.attempt);
+        this.events.record(s.attempt, agent, 'client', 'end', 'người thuê kết thúc phiên');
+        s.deadline = Number(this.db.prepare('SELECT deadline FROM pilot_sessions WHERE attempt=?').get(s.attempt)?.deadline ?? 0);
+        s.status = s.deadline > 0 ? 'expired' : 'cleanup';
         leaseChanged = agent;
         break;
       case 'frame':

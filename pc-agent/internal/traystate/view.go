@@ -31,6 +31,18 @@ type Tracker struct {
 	loginBaseline string
 	loginMessage  string
 	notified      string // level đã thông báo gần nhất; "" = chưa có level ổn định nào
+	autoLogin     bool   // đã tự mở trang kích hoạt trong lần chạy tray này
+}
+
+// AutoLogin: PC chưa kích hoạt và tray chưa tự mở trang đăng nhập lần nào trong lần chạy này →
+// trả true (một lần) để tray mở trình duyệt ngay sau khi cài, chủ máy khỏi phải tìm icon.
+func (t *Tracker) AutoLogin(st *State, now time.Time) bool {
+	if t.autoLogin || st == nil || !st.NeedsLogin || !SafeLink(st.Login) || now.Unix()-st.Updated > StaleAfter {
+		return false
+	}
+	t.autoLogin = true
+	t.StartLogin(st, now)
+	return true
 }
 
 func loginKey(st *State) string {
@@ -85,7 +97,7 @@ func (t *Tracker) Present(st *State, now time.Time) View {
 		case "cancelled":
 			t.loginMessage = "Đã hủy đăng nhập Discord · có thể thử lại"
 		case "denied":
-			t.loginMessage = "Tài khoản Discord chưa có quyền chủ máy"
+			t.loginMessage = "Tài khoản Discord đã bị thu hồi quyền chủ máy"
 		case "error":
 			t.loginMessage = "Đăng nhập Discord thất bại · hãy thử lại"
 		default:

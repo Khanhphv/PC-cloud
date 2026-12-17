@@ -109,7 +109,19 @@ bool PcCloudClient::tailscaleSetupAvailable() const
 #endif
 }
 
-void PcCloudClient::setupTailscale(const QString& agentId, const QString& token, const QString& attempt)
+static QString tailscaleExecutable()
+{
+    const QString programFiles = qEnvironmentVariable("ProgramFiles");
+    return programFiles.isEmpty() ? QString() : QDir(programFiles).filePath("Tailscale/tailscale.exe");
+}
+
+bool PcCloudClient::tailscaleInstalled() const
+{
+    const auto executable = tailscaleExecutable();
+    return !executable.isEmpty() && QFileInfo(executable).isFile();
+}
+
+void PcCloudClient::setupTailscale(const QString& agentId, const QString& token, const QString& attempt, bool allowSwitch)
 {
 #ifdef PC_CLOUD_HEADSCALE_URL
     if (m_TailscaleSetupRunning) {
@@ -130,6 +142,7 @@ void PcCloudClient::setupTailscale(const QString& agentId, const QString& token,
     const QString executable = QDir(programFiles).filePath("Tailscale/tailscale.exe");
     m_TailscalePilotToken = token;
     m_TailscalePilotAttempt = attempt;
+    m_TailscaleAllowSwitch = allowSwitch;
     m_TailscaleSetupRunning = true;
     if (QFileInfo(executable).isFile()) {
         resumeOrJoinHeadscale(agentId, executable);
@@ -183,9 +196,11 @@ void PcCloudClient::setupTailscale(const QString& agentId, const QString& token,
             finishTailscaleSetup(agentId, code == 3010 ? tr("Hãy khởi động lại Windows rồi thiết lập Tailscale.")
                                      : tr("Cài Tailscale chưa hoàn tất (mã %1).").arg(code));
         });
-        logActivity(tr("Đang cài Tailscale. Hãy xác nhận trong Windows Installer."));
+        // /passive: chỉ thanh tiến trình, không trình hướng dẫn; Windows vẫn hỏi quyền (UAC) vì
+        // MSI cài cho cả máy (app đã báo trước bằng hộp thoại tiếng Việt).
+        logActivity(tr("Đang cài Tailscale. Hãy bấm Yes khi Windows hỏi quyền."));
         installer->start(QDir(windows).filePath("System32/msiexec.exe"),
-                         {"/i", QDir::toNativeSeparators(file->fileName()), "/norestart"});
+                         {"/i", QDir::toNativeSeparators(file->fileName()), "/passive", "/norestart"});
     });
 #else
     finishTailscaleSetup(agentId, tr("Bản PC Cloud này chưa hỗ trợ tự kết nối Headscale."));
@@ -205,9 +220,15 @@ void PcCloudClient::resumeOrJoinHeadscale(const QString& agentId, const QString&
     });
     connect(prefs, &QProcess::finished, this, [this, prefs, agentId, executable, server](int code, QProcess::ExitStatus status) {
         prefs->deleteLater();
-        if (status == QProcess::NormalExit && code == 0 &&
-            pcCloudTailscaleProfileMatches(prefs->readAllStandardOutput(), server)) {
+        const auto output = status == QProcess::NormalExit && code == 0 ? prefs->readAllStandardOutput() : QByteArray();
+        if (pcCloudTailscaleProfileMatches(output, server)) {
             runHeadscaleLogin(agentId, executable, {});
+        } else if (!m_TailscaleAllowSwitch && pcCloudTailscaleOtherNetwork(output, server)) {
+            m_TailscaleSetupRunning = false;
+            m_TailscalePilotToken.clear();
+            m_TailscalePilotAttempt.clear();
+            logActivity(tr("Tailscale đang dùng mạng khác, chờ người dùng đồng ý chuyển."));
+            emit tailscaleSwitchNeeded(agentId);
         } else {
             requestHeadscaleKey(agentId, executable);
         }

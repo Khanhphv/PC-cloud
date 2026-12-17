@@ -315,7 +315,8 @@ QString StreamingPreferences::getSuffixFromLanguage(StreamingPreferences::Langua
         return "ta";
     case LANG_AUTO:
     default:
-        return QLocale::system().name();
+        // PC Cloud phục vụ người dùng Việt Nam: "Tự động" luôn là tiếng Việt, đổi được trong Cài đặt.
+        return "vi";
     }
 }
 

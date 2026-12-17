@@ -4,7 +4,7 @@ import QtQuick.Layouts 1.15
 
 Page {
     id: pilot
-    objectName: qsTr("PC Cloud · Pilot giả lập")
+    objectName: qsTr("PC Cloud")
     property string catalog: "signedOut"
     property string session: "none"
     property bool available: true
@@ -22,6 +22,23 @@ Page {
     signal discordCancelled()
     signal lookupRequested()
     signal desktopRequested()
+    signal logoutRequested()
+    signal endRequested()
+
+    // Hiển thị thẻ PC (hàm thuần để test).
+    function pingText(rtt) {
+        return rtt === null || rtt === undefined || rtt < 0 ? "" : qsTr("Độ trễ ~%1 ms").arg(Math.round(rtt))
+    }
+    function priceText(price) {
+        return price > 0 ? qsTr("%1 đ/giờ").arg(Number(price).toLocaleString(Qt.locale("vi_VN"), "f", 0)) : qsTr("Miễn phí")
+    }
+    function trialText(minutes) {
+        return minutes > 0 ? qsTr("Lượt thử %1 phút").arg(minutes) : qsTr("Đã dùng hết lượt thử")
+    }
+    function canPlay(index) {
+        return catalog === "ready" && index >= 0 && index < offers.length && offers[index].minutes > 0 &&
+               (session === "none" || session === "expired")
+    }
 
     function applyRemote(state, now) {
         if (state.offers !== undefined)
@@ -95,6 +112,10 @@ Page {
         session = "connecting"
         desktopRequested()
     }
+    function remainingText(seconds) {
+        var m = Math.floor(seconds / 60), s = seconds % 60
+        return m > 0 ? qsTr("%1 phút %2 giây").arg(m).arg(s) : qsTr("%1 giây").arg(s)
+    }
     function tick(now) {
         remaining = Math.max(0, Math.ceil((deadline - now) / 1000))
         if (remaining === 0) {
@@ -132,6 +153,15 @@ Page {
     }
 
     Timer { id: loadTimer; interval: 450; onTriggered: pilot.finishLoad() }
+    // Danh sách PC tự làm mới khi đang chọn máy.
+    Timer {
+        interval: 15000
+        repeat: true
+        running: pilot.serverBacked && pilot.visible && pilot.catalog === "ready" &&
+                 (pilot.session === "none" || pilot.session === "expired" || pilot.session === "cleanup")
+        // Làm mới ngầm (không về "Đang tải…") để thẻ PC không nháy.
+        onTriggered: pilot.lookupRequested()
+    }
     Timer {
         interval: 250
         repeat: true
@@ -144,23 +174,34 @@ Page {
         spacing: 12
         Button {
             visible: pilot.catalog === "signedOut"
-            text: qsTr("Đăng nhập Discord")
+            text: qsTr("Đăng nhập bằng Discord")
+            highlighted: true
+            Layout.alignment: Qt.AlignHCenter
             onClicked: pilot.serverBacked ? pilot.discordRequested() : pilot.login()
         }
         Button {
             visible: pilot.catalog === "authenticating"
-            text: qsTr("Đang chờ Discord · Hủy")
+            text: qsTr("Đang chờ đăng nhập trên trình duyệt · Hủy")
+            Layout.alignment: Qt.AlignHCenter
             onClicked: pilot.discordCancelled()
         }
         Label {
-            visible: pilot.catalog !== "signedOut"
-            text: qsTr("PC đang cho thuê")
+            visible: pilot.catalog === "signedOut" || pilot.catalog === "authenticating"
+            text: qsTr("Thuê PC chơi game từ xa")
+            font.pointSize: 18
+            font.bold: true
+            Layout.alignment: Qt.AlignHCenter
+        }
+        Label {
+            visible: pilot.catalog !== "signedOut" && pilot.catalog !== "authenticating"
+            text: qsTr("Chọn PC để chơi")
+            font.pointSize: 16
             font.bold: true
         }
         Label {
             visible: pilot.catalog === "loading" || pilot.catalog === "empty" || pilot.catalog === "error"
             text: pilot.catalog === "loading" ? qsTr("Đang tải…") :
-                  pilot.catalog === "error" ? qsTr("Không tải được danh sách PC.") : qsTr("Chưa có PC trống.")
+                  pilot.catalog === "error" ? qsTr("Không tải được danh sách PC. Kiểm tra mạng rồi thử lại.") : qsTr("Hiện chưa có PC trống.")
         }
         Button { visible: pilot.catalog === "error"; text: qsTr("Thử lại"); onClicked: pilot.reload() }
         RowLayout {
@@ -168,52 +209,92 @@ Page {
             Label { text: pilot.serverBacked ? pilot.pcName : pilot.pcName + qsTr(" · Lượt thử 10 phút") }
             Button { text: qsTr("Thử ngay"); enabled: pilot.hasGrant; onClicked: pilot.startTrial() }
         }
-        RowLayout {
+        Flow {
+            id: offerCards
             visible: pilot.serverBacked && pilot.catalog === "ready" && pilot.offers.length > 0
-            ComboBox {
-                id: offerPicker
+            Layout.maximumWidth: Math.min(pilot.width - 40, 3 * 280 + 2 * spacing)
+            Layout.preferredWidth: Layout.maximumWidth
+            spacing: 12
+            Repeater {
                 model: pilot.offers
-                textRole: "name"
-                Accessible.name: qsTr("PC được cấp lượt")
-            }
-            Label { text: offerPicker.currentIndex >= 0 && offerPicker.currentIndex < pilot.offers.length ?
-                              qsTr("%1 VND/giờ").arg(pilot.offers[offerPicker.currentIndex].price) : "" }
-            Label { text: offerPicker.currentIndex >= 0 && offerPicker.currentIndex < pilot.offers.length ?
-                              (pilot.offers[offerPicker.currentIndex].minutes > 0 ? qsTr("%1 phút").arg(pilot.offers[offerPicker.currentIndex].minutes) : qsTr("Chưa có lượt thử")) : "" }
-            Button {
-                text: qsTr("Thử ngay")
-                enabled: offerPicker.currentIndex >= 0 && offerPicker.currentIndex < pilot.offers.length && pilot.offers[offerPicker.currentIndex].minutes > 0 && (pilot.session === "none" || pilot.session === "expired")
-                onClicked: pilot.reserveOffer(offerPicker.currentIndex)
+                delegate: Frame {
+                    required property var modelData
+                    required property int index
+                    width: 280
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: 6
+                        Label { text: modelData.name; font.bold: true; font.pointSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
+                        Label { text: modelData.gpu || qsTr("GPU chưa rõ"); opacity: 0.8; elide: Text.ElideRight; Layout.fillWidth: true }
+                        Label { visible: text.length > 0; text: pilot.pingText(modelData.rtt_ms); opacity: 0.8 }
+                        Label { text: pilot.priceText(modelData.price) + " · " + pilot.trialText(modelData.minutes) }
+                        Button {
+                            Layout.fillWidth: true
+                            highlighted: true
+                            text: qsTr("Chơi ngay")
+                            enabled: pilot.canPlay(index)
+                            onClicked: pilot.reserveOffer(index)
+                        }
+                    }
+                }
             }
         }
         Label {
             visible: pilot.serverBacked && pilot.catalog === "ready" && pilot.offers.length === 0 && pilot.session === "none"
-            text: qsTr("Chưa có PC trống với lượt thử khả dụng.")
+            text: qsTr("Hiện chưa có PC trống. Danh sách tự làm mới mỗi 15 giây.")
         }
-        Button {
-            visible: pilot.serverBacked && (pilot.catalog === "ready" || pilot.catalog === "empty")
-            text: qsTr("Làm mới")
-            onClicked: pilot.reload()
+        RowLayout {
+            visible: pilot.serverBacked && pilot.catalog !== "signedOut" && pilot.catalog !== "authenticating"
+            Button {
+                visible: pilot.catalog === "ready" || pilot.catalog === "empty"
+                text: qsTr("Làm mới")
+                onClicked: pilot.reload()
+            }
+            Button {
+                text: qsTr("Đăng xuất")
+                flat: true
+                onClicked: pilot.logoutRequested()
+            }
         }
         Label { visible: !pilot.serverBacked && pilot.catalog === "ready"; text: qsTr("PC Studio 02 · Bạn chưa được cấp lượt thử.") }
-        Label { visible: pilot.notice.length > 0; text: pilot.notice }
+        Label { visible: pilot.notice.length > 0; text: pilot.notice; wrapMode: Text.Wrap; Layout.maximumWidth: 560 }
         Label { visible: pilot.session !== "none"; text: qsTr("Phiên của bạn") + " · " + pilot.pcName; font.bold: true }
         Label {
             visible: pilot.session !== "none"
             text: {
                 switch (pilot.session) {
-                case "arming": return qsTr("Host đang cài hạn chờ kết nối…")
-                case "committing": return qsTr("Host đang xác nhận hạn phiên…")
-                case "cleanup": return qsTr("PC đang chờ bàn giao.")
-                case "pending": return qsTr("Đang chờ khung hình đầu.")
-                case "connecting": return qsTr("Đang kết nối Desktop…")
-                case "expired": return qsTr("Phiên đã hết hạn.")
-                case "failed": return qsTr("Mở Desktop thất bại. Lượt thử được giữ lại, PC đang chờ dọn.")
-                case "disconnected": return qsTr("Mất kết nối · Còn %1 giây").arg(pilot.remaining)
+                case "arming": return qsTr("Đang chuẩn bị PC…")
+                case "committing": return qsTr("Đang bắt đầu tính giờ…")
+                case "cleanup": return qsTr("Phiên đã kết thúc. PC đang được dọn cho người sau.")
+                case "pending": return qsTr("PC đã sẵn sàng, đang chờ hình đầu tiên.")
+                case "connecting": return qsTr("Đang kết nối tới PC…")
+                case "expired": return qsTr("Hết giờ thuê. Cảm ơn bạn đã dùng PC Cloud!")
+                case "failed": return qsTr("Không mở được màn hình PC. Lượt thử vẫn được giữ, hãy thử lại sau ít phút.")
+                case "disconnected": return qsTr("Đã thoát stream · Còn %1").arg(pilot.remainingText(pilot.remaining))
                 default: return ""
                 }
             }
         }
-        Button { visible: pilot.catalog === "ready" && (pilot.session === "disconnected" || pilot.session === "pending"); text: qsTr("Kết nối lại"); onClicked: pilot.reconnect(Date.now()) }
+        RowLayout {
+            visible: pilot.catalog === "ready" && (pilot.session === "disconnected" || pilot.session === "pending")
+            Button { text: qsTr("Tiếp tục chơi"); highlighted: true; onClicked: pilot.reconnect(Date.now()) }
+            Button { visible: pilot.serverBacked; text: qsTr("Kết thúc phiên"); onClicked: endDialog.open() }
+        }
+        Label {
+            visible: pilot.serverBacked && pilot.session !== "none"
+            text: qsTr("Trong lúc chơi: Ctrl+Alt+Shift+T xem giờ còn lại, Ctrl+Alt+Shift+Q thoát stream.")
+            opacity: 0.7
+            font.pointSize: 9
+        }
+    }
+
+    Dialog {
+        id: endDialog
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Kết thúc phiên?")
+        standardButtons: Dialog.Yes | Dialog.No
+        Label { text: qsTr("PC sẽ được trả ngay, thời gian còn lại không giữ được.") }
+        onAccepted: pilot.endRequested()
     }
 }

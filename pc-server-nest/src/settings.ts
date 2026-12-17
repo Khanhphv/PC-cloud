@@ -19,6 +19,9 @@ export interface ServerOptions {
   legacyPublic?: boolean;
   releaseCatalog?: string;
   updateKey?: string;
+  // "owner/repo" để tự đọc GitHub Releases (rỗng = tắt). Chỉ test đổi releaseFetch.
+  releaseRepo?: string;
+  releaseFetch?: import('./updates/github-releases').Fetch;
   discord?: DiscordSettings;
   // Ai đăng nhập Discord cũng thành người thuê và có 1 lượt thử tự động (PC_CLOUD_OPEN_SIGNUP=1).
   openSignup?: boolean;
@@ -30,7 +33,6 @@ export class Settings {
   readonly headscale: HeadscaleSettings;
 
   constructor(
-    readonly agentToken: string,
     readonly apiToken: string,
     readonly databasePath: string,
     readonly proxySecret = '',
@@ -38,8 +40,9 @@ export class Settings {
     readonly autoGrantHosts = false,
     readonly options: ServerOptions = {},
   ) {
-    if (!agentToken || !apiToken) {
-      throw new Error('AGENT_TOKEN and API_TOKEN are required');
+    // Agent dùng token riêng từng máy (src/hosts/agent-tokens.ts), không còn AGENT_TOKEN.
+    if (!apiToken) {
+      throw new Error('API_TOKEN is required');
     }
     if (options.timezone !== undefined &&
         (!Number.isInteger(options.timezone) || options.timezone < -23 || options.timezone > 23)) {

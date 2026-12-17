@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  allowedSection, formatRemaining, homePath, phaseLabel, requestId, sessionLabel, validDiscordId,
+  allowedSection, formatRemaining, homePath, phaseLabel, readiness, requestId, sessionLabel, validDiscordId,
 } from '../web/src/lib/format';
 
 test('SPA opens the main area of the strongest role and guards other areas', () => {
@@ -35,4 +35,16 @@ test('formatting and input helpers', () => {
   const id = requestId();
   assert.ok(id.length >= 24 && id.length <= 80, 'đủ dài cho kiểm tra 16–80 ký tự của server');
   assert.notEqual(requestId(), id);
+});
+
+test('owner readiness checklist explains what is missing', () => {
+  const ready = readiness({ online: true, sunshine_version: '2026.1', gpu: 'NVIDIA GeForce RTX 3060', connect_mode: 'tailscale', enabled: true });
+  assert.ok(ready.every((check) => check.ok));
+  const fresh = readiness({ online: true, sunshine_version: '', gpu: 'Intel UHD', connect_mode: '', enabled: false });
+  assert.deepEqual(fresh.map((check) => [check.ok, !!check.pending]), [[true, false], [false, true], [false, false], [false, true], [false, false]]);
+  assert.equal(fresh[1].text, 'Đang cài…');
+  const offline = readiness({ online: false, sunshine_version: '', gpu: '', connect_mode: 'none', enabled: false });
+  assert.equal(offline[0].text, 'PC đang tắt hoặc mất mạng');
+  assert.equal(offline[1].pending, false);
+  assert.equal(offline[3].text, 'Chưa có');
 });

@@ -1,4 +1,6 @@
 import QtQuick 2.15
+import QtQuick.Controls 2.15
+import QtQuick.Window 2.15
 import PilotApi 1.0
 import ComputerManager 1.0
 import ComputerModel 1.0
@@ -12,6 +14,28 @@ PilotView {
         api.loginDiscord()
     }
     onDiscordCancelled: api.cancelDiscord()
+    onLogoutRequested: {
+        api.logout(credential)
+        credential = ""
+        offers = []
+        session = "none"
+        attempt = ""
+        deadline = 0
+        catalog = "signedOut"
+        notice = ""
+    }
+    onEndRequested: {
+        catalog = "loading"
+        api.request("end", credential, attempt, pcName)
+    }
+    // Mở app: dùng lại đăng nhập đã nhớ (server giữ 30 ngày), khỏi bấm Discord mỗi lần.
+    Component.onCompleted: {
+        var saved = api.savedLogin()
+        if (saved) {
+            credential = saved
+            login()
+        }
+    }
     onLookupRequested: api.request("", credential, "")
     onDesktopRequested: {
         launchError = ""
@@ -31,6 +55,14 @@ PilotView {
                 page.catalog = "signedOut"
                 page.notice = error
             } else {
+                api.rememberLogin(token)
+                // Đăng nhập xong trên trình duyệt: kéo app lên trước.
+                var w = page.Window.window
+                if (w) {
+                    w.show()
+                    w.raise()
+                    w.requestActivate()
+                }
                 page.login()
             }
         }
@@ -44,9 +76,20 @@ PilotView {
                 page.session = "none"
                 page.deadline = 0
                 page.attempt = ""
-                page.notice = status === 401 || status === 403 ? qsTr("Tài khoản hoặc lượt thử không hợp lệ.") :
-                              status === 410 ? qsTr("Phiên đã hết hạn.") : qsTr("Không truy cập được phiên. Hãy tải lại.")
+                if (status === 401) {
+                    // Token hết hạn/bị thu hồi: quên bản lưu, mời đăng nhập lại.
+                    api.forgetLogin()
+                    page.credential = ""
+                }
+                page.notice = status === 401 ? qsTr("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.") :
+                              status === 403 ? qsTr("Tài khoản chưa được cấp lượt thuê. Liên hệ quản trị PC Cloud.") :
+                              status === 410 ? qsTr("Hết giờ thuê.") : qsTr("Không kết nối được tới PC Cloud. Kiểm tra mạng rồi bấm Thử lại.")
                 page.catalog = status === 401 || status === 403 ? "signedOut" : "error"
+                return
+            }
+            if (action === "end") {
+                page.notice = qsTr("Đã kết thúc phiên và trả PC. Cảm ơn bạn!")
+                page.reload()
                 return
             }
             if (!page.launchError)
@@ -58,6 +101,11 @@ PilotView {
     property var networkHost: null
     Connections {
         target: ComputerManager
+        function onCloudTailscaleSwitchNeeded(agent) {
+            if (!page.networkHost || agent !== page.networkHost.agent_id)
+                return
+            switchDialog.open()
+        }
         function onCloudTailscaleSetupFinished(agent, error) {
             if (!page.networkHost || agent !== page.networkHost.agent_id)
                 return
@@ -78,12 +126,53 @@ PilotView {
         if (host.connect_mode === "tailscale" && networkReadyFor !== attempt &&
                 ComputerManager.cloudTailscaleSetupAvailable) {
             networkHost = host
-            notice = qsTr("Đang thiết lập Tailscale cho PC này…")
-            ComputerManager.setupPilotTailscale(pcName, credential, attempt)
+            if (!ComputerManager.cloudTailscaleInstalled()) {
+                // Báo trước hộp UAC của Windows thay vì để người thuê bất ngờ.
+                installDialog.open()
+                return
+            }
+            startNetworkSetup(false)
             return
         }
         ComputerManager.loadPilotHost(host)
         openDesktop()
+    }
+
+    function startNetworkSetup(allowSwitch) {
+        notice = qsTr("Đang thiết lập kết nối riêng tới PC này…")
+        ComputerManager.setupPilotTailscale(pcName, credential, attempt, allowSwitch)
+    }
+    function cancelNetworkSetup(message) {
+        networkHost = null
+        failLaunch(message)
+    }
+    Dialog {
+        id: installDialog
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Cài thành phần kết nối")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label {
+            width: 420
+            wrapMode: Text.Wrap
+            text: qsTr("PC này cần Tailscale để kết nối trực tiếp. PC Cloud sẽ tự tải và cài (khoảng 1 phút). Khi Windows hỏi quyền, hãy bấm Yes.")
+        }
+        onAccepted: page.startNetworkSetup(false)
+        onRejected: page.cancelNetworkSetup(qsTr("Chưa cài Tailscale nên chưa kết nối được PC này."))
+    }
+    Dialog {
+        id: switchDialog
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Chuyển mạng Tailscale?")
+        standardButtons: Dialog.Yes | Dialog.No
+        Label {
+            width: 420
+            wrapMode: Text.Wrap
+            text: qsTr("Tailscale trên máy bạn đang đăng nhập một mạng khác. Để chơi, PC Cloud cần chuyển Tailscale sang mạng PC Cloud. Chơi xong, mở Tailscale để chuyển lại mạng cũ.")
+        }
+        onAccepted: page.startNetworkSetup(true)
+        onRejected: page.cancelNetworkSetup(qsTr("Đã giữ nguyên mạng Tailscale hiện tại nên chưa kết nối được PC này."))
     }
 
     property double discoveryLimit: 0
@@ -119,7 +208,7 @@ PilotView {
             if (!discoveryLimit) discoveryLimit = Date.now() + 15000
             if (Date.now() < discoveryLimit) { discovery.restart(); return }
             discoveryLimit = 0
-            notice = qsTr("Không tìm thấy host qua đường kết nối đã đăng ký.")
+            notice = qsTr("Không kết nối được tới PC. Hãy thử lại sau ít phút.")
             failLaunch()
             return
         }
@@ -132,7 +221,7 @@ PilotView {
                 return
             }
             ComputerManager.setPilotPair("", "")
-            notice = qsTr("Chưa bắt đầu được ghép nối với PC.")
+            notice = qsTr("Chưa kết nối được với PC. Hãy thử lại.")
             failLaunch()
             return
         }
@@ -148,7 +237,7 @@ PilotView {
     function launchDesktop() {
         var desktop = computers.createPilotDesktop(pcName, deadline)
         if (!desktop) {
-            notice = qsTr("Kiểm tra ID agent, kết nối, ghép nối và mục Desktop duy nhất trên host.")
+            notice = qsTr("Không mở được màn hình của PC. Hãy thử lại hoặc chọn PC khác.")
             failLaunch()
             return
         }

@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, RawBodyRequest, Req, Res } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentSocket } from '../agent-socket';
+import { AgentTokens } from '../hosts/agent-tokens';
 import { AgentQueries } from '../operations/agent-queries';
 import { AttemptEvents } from '../pilot/attempt-events';
 import { PilotAccounts } from '../pilot/pilot-accounts';
@@ -35,6 +36,7 @@ export class WebApiController {
     private readonly sockets: AgentSocket,
     private readonly queries: AgentQueries,
     private readonly telemetry: Telemetry,
+    private readonly tokens: AgentTokens,
   ) {}
 
   @Get('me')
@@ -70,6 +72,28 @@ export class WebApiController {
     return replyAsync(response, async () => {
       const user = this.auth.require(request, 'owner');
       return this.hosts.ownerPcs(user.discord, this.live);
+    });
+  }
+
+  // "Cho thuê máy của tôi": tài khoản Discord tự nhận vai trò chủ máy (không cần quản trị duyệt).
+  @Post('host/join')
+  join(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request);
+      if (user.kind !== 'discord') throw new PilotError(403, 'Cần đăng nhập Discord');
+      this.accounts.becomeOwner(user.discord);
+      return { ok: true };
+    });
+  }
+
+  // Gỡ máy: PC về trạng thái chưa kích hoạt, agent bị ngắt tới khi có người đăng nhập lại trên tray.
+  @Delete('host/pcs/:agent')
+  release(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('agent') agent: string) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request, 'owner');
+      this.hosts.release(agent, user.discord);
+      this.revokeAgent(agent);
+      return { ok: true };
     });
   }
 
@@ -156,8 +180,10 @@ export class WebApiController {
   removeOwner(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('discord') discord: string) {
     return replyAsync(response, async () => {
       this.auth.require(request, 'admin');
-      if (!this.accounts.removeOwner(discord)) throw new PilotError(404, 'owner not found');
-      return { ok: true };
+      const released = this.accounts.removeOwner(discord);
+      if (!released) throw new PilotError(404, 'owner not found');
+      for (const agent of released) this.revokeAgent(agent);
+      return { ok: true, released: released.length };
     });
   }
 
@@ -216,6 +242,16 @@ export class WebApiController {
     });
   }
 
+  @Delete('admin/pcs/:agent')
+  adminRelease(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('agent') agent: string) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      this.hosts.release(agent);
+      this.revokeAgent(agent);
+      return { ok: true };
+    });
+  }
+
   @Post('admin/pcs/:agent/:command')
   adminCommand(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('agent') agent: string, @Param('command') command: string) {
     return replyAsync(response, async () => {
@@ -252,6 +288,11 @@ export class WebApiController {
   }
 
   private readonly live = (agent: string) => this.sockets.live(agent);
+
+  private revokeAgent(agent: string) {
+    this.tokens.revoke(agent);
+    this.sockets.disconnect(agent);
+  }
 
   private ownedPc(request: IncomingMessage, agent: string) {
     const user = this.auth.require(request, 'owner');

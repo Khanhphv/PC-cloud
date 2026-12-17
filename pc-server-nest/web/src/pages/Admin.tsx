@@ -109,7 +109,7 @@ function UsersTab({ local }: { local: boolean }) {
         { id: 'pcs', header: 'Số PC', cell: (o) => o.pcs, sortingField: 'pcs' },
         { id: 'act', header: '', cell: (o) => (
           <Button variant="inline-link" disabled={busy} onClick={() => void confirmed('Bỏ vai trò chủ máy',
-            `Bỏ vai trò chủ máy của ${o.discord_id}? PC đã liên kết vẫn giữ chủ cũ.`, 'Bỏ vai trò',
+            `Bỏ vai trò chủ máy của ${o.discord_id}? Mọi PC của người này bị gỡ (ngừng cho thuê, về chưa kích hoạt) và tài khoản không tự kích hoạt lại được cho tới khi được mời lại.`, 'Bỏ vai trò',
             () => api(`/admin/owners/${o.discord_id}`, 'DELETE'), 'Đã bỏ vai trò chủ máy')}>Bỏ vai trò</Button>
         ) },
       ]} />
@@ -135,14 +135,20 @@ function UsersTab({ local }: { local: boolean }) {
 }
 
 function FleetTab() {
-  const { data, error } = usePoll(() => api<Fleet>('/admin/pcs'), 10_000);
+  const { data, error, refresh } = usePoll(() => api<Fleet>('/admin/pcs'), 10_000);
   const { busy, message, run, clear } = useAction();
+  const { ask, modal } = useConfirm();
+  const release = async (agent: string, name: string) => {
+    if (!await ask('Gỡ máy', `Gỡ ${name} (${agent}) khỏi chủ máy hiện tại? PC ngừng cho thuê, agent bị ngắt tới khi có người kích hoạt lại trên tray.`, 'Gỡ máy')) return;
+    if (await run(() => api(`/admin/pcs/${encodeURIComponent(agent)}`, 'DELETE'), 'Đã gỡ ' + agent)) refresh();
+  };
   const command = (agent: string, name: 'network-test' | 'refresh') =>
     void run(() => api(`/admin/pcs/${encodeURIComponent(agent)}/${name}`, 'POST'), 'Đã gửi lệnh tới ' + agent);
   const others = data?.agents.filter((agent) => !agent.pilot);
 
   return (
     <SpaceBetween size="l">
+      {modal}
       <ErrorText>{error}</ErrorText>
       <Notice message={message} onDismiss={clear} />
       <DataTable title="PC pilot" items={data?.pcs} trackBy="agent" empty="Chưa có PC pilot nào đăng ký." columns={[
@@ -156,6 +162,7 @@ function FleetTab() {
           <SpaceBetween direction="horizontal" size="xs">
             <Button variant="inline-link" disabled={busy || !pc.online} onClick={() => command(pc.agent, 'network-test')}>Test mạng</Button>
             <Button variant="inline-link" disabled={busy || !pc.online} onClick={() => command(pc.agent, 'refresh')}>Kiểm tra Sunshine</Button>
+            {pc.owner && <Button variant="inline-link" disabled={busy || !!pc.lease} onClick={() => void release(pc.agent, pc.name)}>Gỡ máy</Button>}
           </SpaceBetween>
         ) },
       ]} />

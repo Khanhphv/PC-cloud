@@ -111,6 +111,16 @@ echo Detected target architecture: %ARCH%
 
 set BUILD_ROOT=%cd%\build
 set SOURCE_ROOT=%cd%
+
+rem PC Cloud: bien dich lai ban dich tieng Viet tu qml_vi.ts (file .ts la nguon, sua o do)
+where /q lrelease.exe
+if !ERRORLEVEL! EQU 0 (
+    echo Compiling Vietnamese translation
+    lrelease.exe -silent "%SOURCE_ROOT%\app\languages\qml_vi.ts" -qm "%SOURCE_ROOT%\app\languages\qml_vi.qm"
+    if !ERRORLEVEL! NEQ 0 goto Error
+) else (
+    echo lrelease.exe not found, using committed qml_vi.qm
+)
 set BUILD_FOLDER=%BUILD_ROOT%\build-%ARCH%-%BUILD_CONFIG%
 set DEPLOY_FOLDER=%BUILD_ROOT%\deploy-%ARCH%-%BUILD_CONFIG%
 set INSTALLER_FOLDER=%BUILD_ROOT%\installer-%ARCH%-%BUILD_CONFIG%

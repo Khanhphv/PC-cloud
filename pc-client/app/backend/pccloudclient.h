@@ -36,7 +36,9 @@ public:
     void resolveHost(QString ip, int port);
     void cancelResolve();
     bool tailscaleSetupAvailable() const;
-    void setupTailscale(const QString& agentId, const QString& token = {}, const QString& attempt = {});
+    // allowSwitch: người thuê đã đồng ý chuyển Tailscale từ mạng khác sang mạng PC Cloud.
+    void setupTailscale(const QString& agentId, const QString& token = {}, const QString& attempt = {}, bool allowSwitch = false);
+    bool tailscaleInstalled() const;
 
     PcCloudHost pilotHost;
     void setPilotPair(const QString& token,const QString& attempt) { m_PilotToken=token; m_PilotAttempt=attempt; }
@@ -51,6 +53,8 @@ public:
 signals:
     void activityLogChanged();
     void tailscaleSetupFinished(QString agentId, QString error);
+    // Tailscale đang ở mạng khác: chờ người thuê đồng ý (gọi lại setupTailscale với allowSwitch).
+    void tailscaleSwitchNeeded(QString agentId);
     void resolveFailed(QString message);
     void hostResolved(PcCloudHost host);
     void catalogReady(QVariantList hosts);
@@ -67,6 +71,7 @@ private:
     void runHeadscaleLogin(const QString& agentId, const QString& executable, const QByteArray& key);
     void finishTailscaleSetup(const QString& agentId, const QString& error);
     bool m_TailscaleSetupRunning = false;
+    bool m_TailscaleAllowSwitch = false;
     QString m_TailscalePilotToken, m_TailscalePilotAttempt;
     void logActivity(const QString& message);
     QStringList m_ActivityLog;

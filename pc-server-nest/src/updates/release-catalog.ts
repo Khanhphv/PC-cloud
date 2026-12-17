@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { createPublicKey, KeyObject, verify } from 'node:crypto';
 import { closeSync, openSync, readSync } from 'node:fs';
 import { Settings } from '../settings';
+import { Fetch, latestReleases, Published, repoPattern } from './github-releases';
 import { releaseVersion } from './version-policy';
 
 export type Component = 'client' | 'agent';
@@ -12,12 +13,21 @@ export interface ReleaseSource {
   verified(component: Component, value: unknown): Release;
 }
 
+export const releasePollMs = 10 * 60_000;
+
+// Nguồn bản phát hành: GitHub Releases của PC_CLOUD_RELEASE_REPO (đọc lại 10 phút/lần), file
+// RELEASE_CATALOG (nếu đặt) ghi đè từng component. Cả hai đều phải có chữ ký hợp lệ.
 @Injectable()
-export class ReleaseCatalog implements ReleaseSource {
+export class ReleaseCatalog implements ReleaseSource, OnModuleInit, OnModuleDestroy {
   private readonly key?: KeyObject;
+  private readonly logger = new Logger('ReleaseCatalog');
+  private published: Published = {};
+  private timer?: NodeJS.Timeout;
 
   constructor(private readonly settings: Settings) {
-    if (!settings.options.releaseCatalog) return;
+    const { releaseCatalog, releaseRepo } = settings.options;
+    if (releaseRepo && !repoPattern.test(releaseRepo)) throw new Error('PC_CLOUD_RELEASE_REPO must look like owner/repo');
+    if (!releaseCatalog && !releaseRepo) return;
     const key = base64(settings.options.updateKey ?? '');
     if (key.length !== 32) throw new Error('PC_CLOUD_UPDATE_KEY must contain an Ed25519 public key');
     this.key = createPublicKey({
@@ -26,7 +36,51 @@ export class ReleaseCatalog implements ReleaseSource {
     });
   }
 
+  onModuleInit() {
+    if (!this.settings.options.releaseRepo) return;
+    void this.refresh();
+    this.timer = setInterval(() => void this.refresh(), releasePollMs);
+    this.timer.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  // refresh: đọc GitHub một lần; lỗi chỉ ghi log, giữ bản đã biết.
+  async refresh(): Promise<void> {
+    const repo = this.settings.options.releaseRepo;
+    if (!repo) return;
+    const fetcher = this.settings.options.releaseFetch ?? (globalThis.fetch as unknown as Fetch);
+    try {
+      const { published, errors } = await latestReleases(repo, fetcher, (c, v) => this.verified(c, v), this.published);
+      for (const component of ['agent', 'client'] as Component[]) {
+        const next = published[component];
+        if (next && next.tag !== this.published[component]?.tag) this.logger.log(`bản phát hành mới: ${next.tag}`);
+      }
+      this.published = published;
+      for (const error of errors) this.logger.warn(`bỏ qua bản phát hành ${error}`);
+    } catch (error) {
+      this.logger.warn(`không đọc được GitHub Releases: ${(error as Error).message}`);
+    }
+  }
+
+  // download: link tải cho người dùng (bộ cài agent 1 chạm / MSI client) của bản mới nhất.
+  download(component: Component): string | undefined {
+    const published = this.published[component]?.download;
+    if (component === 'agent') return published;
+    try {
+      return this.fromFile(component)?.url ?? published;
+    } catch {
+      return published;
+    }
+  }
+
   lookup(component: Component): Release | undefined {
+    return this.fromFile(component) ?? this.published[component]?.release;
+  }
+
+  private fromFile(component: Component): Release | undefined {
     const path = this.settings.options.releaseCatalog;
     if (!path) return;
     const fd = openSync(path, 'r');

@@ -10,7 +10,8 @@ import { PilotError, transaction } from './transaction';
 export type Role = 'admin' | 'owner' | 'renter';
 
 export const webSessionSeconds = 8 * 3600;
-const clientLoginSeconds = 2 * 86400;
+// Đăng nhập app client nhớ 30 ngày, trượt theo lần dùng (gia hạn tối đa 1 lần/ngày để đỡ ghi DB).
+export const clientLoginSeconds = 30 * 86400;
 
 export function sha256(value: string | Buffer): Buffer {
   return createHash('sha256').update(value).digest();
@@ -60,22 +61,38 @@ export class PilotAccounts {
 
   // Tạo phiên web sau khi Discord xác nhận danh tính. Đăng nhập từ tray (có claim) chỉ
   // dành cho chủ máy và gắn PC vào tài khoản; đăng nhập thường nhận mọi vai trò.
-  completeWebLogin(discord: string, claim?: Buffer): { token: string; roles: Role[] } {
+  // claim: đăng nhập từ tray để kích hoạt PC. Ai đăng nhập Discord cũng được kích hoạt PC của mình
+  // (tự cấp vai trò chủ máy, không cần quản trị duyệt), trừ tài khoản quản trị đã bỏ vai trò chủ máy.
+  // agent: PC vừa liên kết (để web làm nổi bật).
+  completeWebLogin(discord: string, claim?: Buffer): { token: string; roles: Role[]; agent?: string } {
     return transaction(this.db, () => {
-      // Đăng nhập từ tray (có claim) chỉ dành cho chủ máy, không tự tạo người thuê.
       if (!claim) this.ensureRenter(discord);
-      const roles = this.roles(discord);
-      if (claim ? !roles.includes('owner') : roles.length === 0) {
-        throw new PilotError(403, 'Tài khoản chưa được cấp quyền.');
-      }
+      let agent: string | undefined;
       if (claim) {
+        if (this.db.prepare('SELECT 1 FROM pilot_owner_blocked WHERE discord=?').get(discord)) {
+          throw new PilotError(403, 'Tài khoản đã bị thu hồi quyền chủ máy.');
+        }
+        this.db.prepare('INSERT INTO pilot_owners VALUES(?) ON CONFLICT DO NOTHING').run(discord);
         const linked = this.db.prepare(
-          'UPDATE pilot_pcs SET owner=? WHERE claim=? AND (owner IS NULL OR owner=?)',
-        ).run(discord, claim, discord);
-        if (linked.changes !== 1) throw new PilotError(409, 'PC chưa kết nối hoặc đã thuộc tài khoản khác.');
+          'UPDATE pilot_pcs SET owner=? WHERE claim=? AND (owner IS NULL OR owner=?) RETURNING agent',
+        ).get(discord, claim, discord);
+        if (!linked) throw new PilotError(409, 'PC chưa kết nối hoặc đã thuộc tài khoản khác.');
+        agent = String(linked.agent);
       }
-      return { token: this.createWebSession(discord), roles };
+      // Chưa có vai trò vẫn được vào web để tự chọn "Cho thuê máy của tôi" (POST host/join);
+      // mọi API theo vai trò vẫn chặn.
+      const roles = this.roles(discord);
+      return { token: this.createWebSession(discord), roles, agent };
     });
+  }
+
+  // Tự nhận vai trò chủ máy từ web ("Cho thuê máy của tôi"), cùng quy tắc với đăng nhập từ tray.
+  becomeOwner(discord: string) {
+    if (!discordIdPattern.test(discord)) throw new PilotError(403, 'Cần đăng nhập Discord');
+    if (this.db.prepare('SELECT 1 FROM pilot_owner_blocked WHERE discord=?').get(discord)) {
+      throw new PilotError(403, 'Tài khoản đã bị thu hồi quyền chủ máy.');
+    }
+    this.db.prepare('INSERT INTO pilot_owners VALUES(?) ON CONFLICT DO NOTHING').run(discord);
   }
 
   // Phiên web 8 giờ cho một danh tính (Discord ID hoặc local:<username>). Trả token cho cookie.
@@ -124,7 +141,14 @@ export class PilotAccounts {
   renterForDevice(tokenHash: Buffer): string | undefined {
     const row = this.db.prepare(`SELECT a.renter FROM pilot_logins l JOIN pilot_discord_accounts a USING(discord_id,renter)
       WHERE l.token_hash=? AND l.expires>unixepoch()`).get(tokenHash);
-    return row ? String(row.renter) : undefined;
+    if (!row) return undefined;
+    this.db.prepare('UPDATE pilot_logins SET expires=unixepoch()+? WHERE token_hash=? AND expires<unixepoch()+?')
+      .run(clientLoginSeconds, tokenHash, clientLoginSeconds - 86400);
+    return String(row.renter);
+  }
+
+  endClientLogin(tokenHash: Buffer) {
+    this.db.prepare('DELETE FROM pilot_logins WHERE token_hash=?').run(tokenHash);
   }
 
   renterForDiscord(discord: string): string | undefined {
@@ -138,6 +162,7 @@ export class PilotAccounts {
     if (!discordIdPattern.test(discord)) throw new PilotError(400, 'Discord user ID không hợp lệ');
     transaction(this.db, () => {
       if (role === 'owner') {
+        this.db.prepare('DELETE FROM pilot_owner_blocked WHERE discord=?').run(discord);
         this.db.prepare('INSERT INTO pilot_owners VALUES(?) ON CONFLICT DO NOTHING').run(discord);
         return;
       }
@@ -186,15 +211,20 @@ export class PilotAccounts {
   }
 
   // Bỏ vai trò chủ máy. Chặn khi PC của người đó còn lease (đang thuê hoặc chờ xác nhận sạch),
-  // vì sau khi bỏ vai trò không ai xác nhận dọn máy được nữa. PC bị tắt cho thuê; mời lại thì
-  // chủ máy thấy lại PC và tự bật.
-  removeOwner(discord: string): boolean {
+  // vì sau khi bỏ vai trò không ai xác nhận dọn máy được nữa. PC của người đó bị gỡ (về chưa kích
+  // hoạt, tắt cho thuê) và tài khoản không tự nhận lại vai trò được cho tới khi quản trị mời lại.
+  // Trả về các PC bị gỡ để nơi gọi thu hồi token + ngắt kết nối; undefined nếu không phải chủ máy.
+  removeOwner(discord: string): string[] | undefined {
     return transaction(this.db, () => {
       const busy = this.db.prepare('SELECT 1 FROM pilot_pcs p JOIN pilot_leases l ON l.agent=p.agent WHERE p.owner=?').get(discord);
       if (busy) throw new PilotError(409, 'PC của chủ máy này đang có phiên hoặc chờ xác nhận sạch');
-      if (this.db.prepare('DELETE FROM pilot_owners WHERE discord=?').run(discord).changes !== 1) return false;
-      this.db.prepare('UPDATE pilot_pcs SET enabled=0 WHERE owner=?').run(discord);
-      return true;
+      if (this.db.prepare('DELETE FROM pilot_owners WHERE discord=?').run(discord).changes !== 1) return undefined;
+      this.db.prepare('INSERT INTO pilot_owner_blocked VALUES(?) ON CONFLICT DO NOTHING').run(discord);
+      // Claim cũ đổi ngẫu nhiên (xem PilotHosts.release); đọc trước vì RETURNING trả giá trị mới.
+      const pcs = this.db.prepare('SELECT agent,claim FROM pilot_pcs WHERE owner=?').all(discord);
+      this.db.prepare('UPDATE pilot_pcs SET owner=NULL,enabled=0,claim=randomblob(32) WHERE owner=?').run(discord);
+      for (const pc of pcs) this.db.prepare('DELETE FROM pilot_tray_login WHERE claim=?').run(pc.claim as Uint8Array);
+      return pcs.map((pc) => String(pc.agent));
     });
   }
 

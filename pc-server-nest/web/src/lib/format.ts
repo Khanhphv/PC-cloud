@@ -70,3 +70,21 @@ export function requestId(random: () => number = Math.random): string {
   while (id.length < 24) id += Math.floor(random() * 36).toString(36);
   return id;
 }
+
+export interface ReadinessCheck { label: string; ok: boolean; pending?: boolean; text: string }
+
+// Danh sách "sẵn sàng cho thuê" trên thẻ PC của chủ máy: từng điều kiện người thuê cần.
+export function readiness(pc: {
+  online: boolean; sunshine_version: string; gpu: string; connect_mode: string; enabled: boolean;
+}): ReadinessCheck[] {
+  return [
+    { label: 'Kết nối', ok: pc.online, text: pc.online ? 'Online' : 'PC đang tắt hoặc mất mạng' },
+    { label: 'Sunshine', ok: !!pc.sunshine_version, pending: pc.online && !pc.sunshine_version,
+      text: pc.sunshine_version ? 'Đã cài ' + pc.sunshine_version : pc.online ? 'Đang cài…' : 'Chưa cài' },
+    { label: 'GPU', ok: /nvidia|geforce|rtx|gtx/i.test(pc.gpu), text: pc.gpu || 'Chưa nhận' },
+    { label: 'Đường vào', ok: pc.connect_mode === 'public' || pc.connect_mode === 'tailscale',
+      pending: pc.online && !pc.connect_mode,
+      text: pc.connect_mode === 'public' ? 'IP public' : pc.connect_mode === 'tailscale' ? 'Tailscale' : pc.connect_mode ? 'Chưa có' : 'Đang kiểm tra…' },
+    { label: 'Cho thuê', ok: pc.enabled, text: pc.enabled ? 'Đang mở' : 'Chưa bật' },
+  ];
+}

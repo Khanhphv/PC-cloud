@@ -25,6 +25,7 @@ const trayStatusDir = "pilot-status"
 type trayPublisher struct {
 	path           string
 	login, manage  string // chỉ có ở chế độ pilot
+	loginBase      string
 	mu             sync.Mutex
 	in             traystate.Inputs
 	now            func() time.Time
@@ -48,6 +49,7 @@ func newTrayPublisher(dir, server, claim, agentID string) (*trayPublisher, error
 		}
 		base := "https://" + u.Host
 		p.login = base + "/pilot/connect#" + claim
+		p.loginBase = base + "/pilot/connect#"
 		p.manage = base + "/owner"
 	}
 	return p, nil
@@ -79,6 +81,28 @@ func (p *trayPublisher) SetConn(state string, err error) {
 
 func (p *trayPublisher) SetHost(st proto.HostStatus) {
 	p.update(func(in *traystate.Inputs) { in.Host = &st })
+}
+
+// SetClaim: agent vừa đổi claim mới (claim cũ có thể đã lộ: state.json, lịch sử trình duyệt).
+func (p *trayPublisher) SetClaim(claim string) {
+	if p == nil || p.loginBase == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.login = p.loginBase + claim
+	p.writeLocked()
+}
+
+// SetActivation: pending = server báo PC chưa có chủ. login: kết quả đăng nhập Discord gần
+// nhất từ tray (server trả kèm phản hồi kích hoạt) để tray báo hủy/bị từ chối.
+func (p *trayPublisher) SetActivation(pending bool, login *traystate.ServerStatus) {
+	p.update(func(in *traystate.Inputs) {
+		in.Pending = pending
+		if pending && login != nil {
+			in.Server = login
+		}
+	})
 }
 
 func (p *trayPublisher) SetServer(s traystate.ServerStatus) {

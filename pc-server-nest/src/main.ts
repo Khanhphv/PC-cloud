@@ -3,10 +3,11 @@ import { dirname } from 'node:path';
 import { createApp } from './app';
 import { Settings } from './settings';
 
+const defaultUpdateKey = 'qAfKPk6ev2GToN6kTMmeR1Won6D2545NIH/Kz0EqecI=';
+
 async function main() {
   const databasePath = process.env.PC_SERVER_DB ?? 'data/pc-server-nest.db';
   const settings = new Settings(
-    process.env.AGENT_TOKEN ?? '',
     process.env.API_TOKEN ?? '',
     databasePath,
     process.env.PC_CLOUD_PROXY_SECRET,
@@ -21,7 +22,9 @@ async function main() {
       timezone: Number(process.env.TZ_OFFSET ?? '7'),
       legacyPublic: process.env.PC_CLOUD_LEGACY_PUBLIC === '1',
       releaseCatalog: process.env.RELEASE_CATALOG,
-      updateKey: process.env.PC_CLOUD_UPDATE_KEY,
+      // Khóa công khai ký bản phát hành của repo (không bí mật); env đổi được khi xoay khóa.
+      updateKey: process.env.PC_CLOUD_UPDATE_KEY || defaultUpdateKey,
+      releaseRepo: process.env.PC_CLOUD_RELEASE_REPO ?? 'Khanhphv/PC-cloud',
       openSignup: process.env.PC_CLOUD_OPEN_SIGNUP === '1',
       discord: {
         clientId: process.env.DISCORD_CLIENT_ID,

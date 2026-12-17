@@ -226,12 +226,12 @@ func TestPresentAndLoginTracking(t *testing.T) {
 	st2 := *st
 	st2.LoginResult, st2.LoginUpdated = "denied", 6
 	st2.Updated = 1020
-	if v := tr.Present(&st2, now.Add(20*time.Second)); !strings.Contains(v.Detail, "chưa có quyền chủ máy") {
+	if v := tr.Present(&st2, now.Add(20*time.Second)); !strings.Contains(v.Detail, "thu hồi quyền chủ máy") {
 		t.Fatalf("bị từ chối: %+v", v)
 	}
 	// Thông báo đăng nhập còn giữ cho tới khi có tài khoản.
 	st2.Updated = 1030
-	if v := tr.Present(&st2, now.Add(30*time.Second)); !strings.Contains(v.Detail, "chưa có quyền chủ máy") {
+	if v := tr.Present(&st2, now.Add(30*time.Second)); !strings.Contains(v.Detail, "thu hồi quyền chủ máy") {
 		t.Fatalf("giữ thông báo: %+v", v)
 	}
 	st2.Account = "owner#1"
@@ -355,5 +355,19 @@ func TestRedactMoreCases(t *testing.T) {
 	d := Diagnostics(st, View{Detail: "Cần xử lý"}, nil, time.Unix(0, 0))
 	if strings.Contains(d, "hunter2") || !strings.Contains(d, "đã ẩn") {
 		t.Errorf("chi tiết check nhạy cảm phải bị ẩn:\n%s", d)
+	}
+}
+
+func TestComposePendingActivation(t *testing.T) {
+	st := Compose(Inputs{AgentID: "pc-1", Pilot: true, Conn: ConnConnecting, Pending: true,
+		Server: &ServerStatus{Account: "old", LoginResult: "cancelled", LoginUpdated: 3}})
+	if !st.NeedsLogin || st.Level != LevelAttention || st.Advice != ActivationAdvice || st.Account != "" {
+		t.Fatalf("PC chưa kích hoạt: %+v", st)
+	}
+	if st.LoginResult != "cancelled" || st.Checks[0].Level != CheckWarn || st.Checks[0].Detail != "Chờ kích hoạt" {
+		t.Fatalf("kết quả đăng nhập/mục server: %+v", st)
+	}
+	if st := Compose(Inputs{AgentID: "pc-1", Conn: ConnConnected}); st.NeedsLogin {
+		t.Fatalf("đã kích hoạt: %+v", st)
 	}
 }

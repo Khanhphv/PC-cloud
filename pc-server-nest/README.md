@@ -9,15 +9,18 @@ Dùng Node.js 24 và chạy từ thư mục `pc-server-nest`.
 ```sh
 npm ci
 npm run build
-AGENT_TOKEN=local-agent API_TOKEN=local-api npm start
+API_TOKEN=local-api npm start
 ```
 
-Server mặc định lắng nghe ở `127.0.0.1:8081` và tạo `data/pc-server-nest.db`. Có thể chỉnh qua `HOST`, `PORT` và `PC_SERVER_DB`. Dùng database riêng cho bản thử nghiệm. Hai biến token bắt buộc phải có giá trị. Các token trong ví dụ chỉ dùng cho kiểm tra cục bộ.
+Server mặc định lắng nghe ở `127.0.0.1:8081` và tạo `data/pc-server-nest.db`. Có thể chỉnh qua `HOST`, `PORT` và `PC_SERVER_DB`. Dùng database riêng cho bản thử nghiệm. `API_TOKEN` bắt buộc; token trong ví dụ chỉ dùng cho kiểm tra cục bộ.
 
-Từ thư mục gốc repo, gửi dữ liệu giả lập và kiểm tra danh sách máy:
+Agent không có token dùng chung. Mỗi agent gọi `POST /api/v1/agents/enroll` (HTTPS) bằng khóa cài đặt của máy; khi chủ máy đăng nhập Discord trên tray (`/pilot/connect`), PC được gắn chủ và agent nhận token riêng 24h, tự gia hạn. Gỡ máy trên web (chủ máy hoặc quản trị) thu hồi token và ngắt agent.
+
+Máy giả lập không đăng nhập Discord được, nên cấp token trực tiếp. Từ thư mục gốc repo, gửi dữ liệu giả lập và kiểm tra danh sách máy:
 
 ```sh
-(cd pc-simulator && go run . -server ws://127.0.0.1:8081/ws -token local-agent \
+PC_SERVER_DB=pc-server-nest/data/pc-server-nest.db node pc-server-nest/dist/src/issue-agent-token.js sim-tiem1-pc01 > /tmp/sim-tokens.json
+(cd pc-simulator && go run . -server ws://127.0.0.1:8081/ws -tokens /tmp/sim-tokens.json \
   -venues 1 -machines 1 -backfill 10s -backfill-step 5s -interval 0)
 curl -H 'Authorization: Bearer local-api' http://127.0.0.1:8081/api/agents
 ```
@@ -44,7 +47,7 @@ Kế hoạch tính năng: [`docs/web-plan.md`](../docs/web-plan.md). Đăng nh�
 
 - SPA React + Vite ở `web/`, build vào `dist/web-app` (`npm run build` build cả server lẫn web), server phục vụ tại `/app/`. `/admin/*` vẫn là các trang render từ server; quản trị đã đăng nhập Discord vào được không cần Basic auth.
 - API JSON cho SPA ở `/api/web/*` (`src/web/web-api.controller.ts`): yêu cầu HTTPS (TLS trực tiếp hoặc qua Caddy với `PC_CLOUD_PROXY_SECRET`), cookie phiên `__Host-pc-web` (8 giờ), chặn request ghi khác origin, kiểm tra vai trò ở mỗi request.
-- Luồng pilot chuyển từ server Go, **giữ nguyên đường dẫn và mã HTTP** để `pc-client`/`pc-agent` hiện tại không phải sửa: `/api/v1/pilot/discord|session|pair|hosts/:id/headscale-key`, `/pilot/login|callback|connect`, `/owner` (chuyển sang `/app/host`), WebSocket `X-PC-Install`/`X-PC-Claim`, `pilot.status`, `pilot.lease`, `pilot.lease-ack`. Mã ở `src/pilot/`.
+- Luồng pilot chuyển từ server Go, **giữ nguyên đường dẫn và mã HTTP** để `pc-client`/`pc-agent` hiện tại không phải sửa: `/api/v1/pilot/discord|session|pair|hosts/:id/headscale-key`, `/pilot/login|callback|connect`, `/owner` (chuyển sang `/app/host`), `pilot.status`, `pilot.lease`, `pilot.lease-ack`. Mã ở `src/pilot/`. Riêng xác thực agent đã đổi (2026-12-18): không còn `AGENT_TOKEN`/header `X-PC-Install`/`X-PC-Claim` trên WebSocket, agent xin token riêng qua `POST /api/v1/agents/enroll`.
 - Bảng `attempt_events` ghi timeline mỗi lần kết nối (giữ máy, host xác nhận, ghép nối, hình đầu, hết hạn, ngắt, dọn), giữ 90 ngày.
 
 Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_WEB_REDIRECT_URI` (https, path `/pilot/callback`).
@@ -97,7 +100,7 @@ Khi tìm đường public, NestJS ưu tiên IP public quan sát được ở ser
 
 - API client v1 có đăng ký thiết bị, danh sách host, tìm theo IP và cổng, sự kiện SSE, key Headscale, relay PIN, báo kết quả Moonlight và gửi log. Các route này yêu cầu HTTPS. PIN chỉ được relay tới agent kết nối qua WSS.
 - API quản trị có danh sách, trạng thái, metrics, thông tin mạng, báo cáo, lệnh kiểm tra mạng và làm mới Sunshine. Dashboard ở `/admin/devices`, `/admin/clients`, `/admin/logs`, `/admin/logs/devices` và `/admin/updates`.
-- Đặt `RELEASE_CATALOG` tới file danh mục đã ký và `PC_CLOUD_UPDATE_KEY` thành khóa công khai Ed25519 base64 đang dùng cho bản Go. Đặt `TZ_OFFSET` để đổi múi giờ báo cáo mặc định UTC+7.
+- **Bản phát hành:** server tự đọc GitHub Releases của `PC_CLOUD_RELEASE_REPO` (mặc định `Khanhphv/PC-cloud`, rỗng = tắt) 10 phút/lần, lấy tag `pc-agent-v*`/`pc-client-v*` cao nhất và chỉ nhận descriptor `*-release.json` có chữ ký Ed25519 hợp lệ (khóa mặc định là khóa công khai của repo, đổi bằng `PC_CLOUD_UPDATE_KEY`) và đúng phiên bản của tag; bản lỗi bị bỏ qua, giữ bản đã biết. `RELEASE_CATALOG` (file danh mục đã ký) vẫn ghi đè từng component. Link tải cố định: `/download/agent-setup` (bộ cài 1 chạm của chủ máy) và `/download/client` (MSI app PC Cloud). Đặt `TZ_OFFSET` để đổi múi giờ báo cáo mặc định UTC+7.
 - Route `/api/public/hosts*` của client thử nghiệm cũ mặc định tắt. Đặt `PC_CLOUD_LEGACY_PUBLIC=1` trong môi trường thử nghiệm cần hỗ trợ route cũ. API tải thông tin phát hành `/api/public/updates/:component` dùng riêng và luôn khả dụng.
 
 ## Chạy container và chuẩn bị chuyển lưu lượng

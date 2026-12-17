@@ -192,6 +192,8 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 | `pilot.lease` | Hạn pilot (`arming` khi giữ máy, `committing` khi có hình đầu); gửi ngay khi đổi phase + đồng bộ theo `host.health` |
 | `pilot.status` | Trạng thái tài khoản/PC cho tray (agent ghi vào `pilot-status/state.json`) |
 
+Trước khi mở WebSocket, agent xin token riêng của máy qua `POST /api/v1/agents/enroll {agent_id, install, claim}` (`pc-agent/enroll.go` ↔ `src/hosts/agent-enroll.controller.ts`): `pending` tới khi chủ máy đăng nhập Discord trên tray, rồi `active` + token 24h (gia hạn khi còn dưới 12h, WS trả 401 thì xin lại). Không còn `AGENT_TOKEN` dùng chung.
+
 Chỉ 6 type agent→server đầu và 4 lệnh đầu có hằng số trong `proto.go`; các type còn lại là chuỗi literal ở server (Go + Nest) và agent — đổi tên phải sửa đủ các nơi.
 
 ### Pilot (luồng thuê thử)
@@ -202,9 +204,9 @@ Kế hoạch `docs/pc-cloud-pilot-plan.md`, checklist `docs/pc-cloud-pilot-tasks
 
 ```bash
 # Server chính NestJS (Node ≥ 24; máy dev Windows chỉ có Node 20 → build/test trong Docker node:24)
-cd pc-server-nest && cp .env.example .env   # AGENT_TOKEN, API_TOKEN, PC_CLOUD_PROXY_SECRET, DISCORD_*... (mật khẩu admin web đầu in ở log)
+cd pc-server-nest && cp .env.example .env   # API_TOKEN, PC_CLOUD_PROXY_SECRET, DISCORD_*... (mật khẩu admin web đầu in ở log)
 docker compose up -d --build                # cổng 8080, SQLite ./data/pcdata.db
-npm ci && npm run build && AGENT_TOKEN=a API_TOKEN=b npm start   # chạy tay: 127.0.0.1:8081
+npm ci && npm run build && API_TOKEN=b npm start   # chạy tay: 127.0.0.1:8081 (không còn AGENT_TOKEN: agent tự kích hoạt)
 # Test: xem bảng lệnh trong AGENTS.md (cần build pc-simulator trước)
 
 # Server Go cũ (production hiện tại, tới khi cutover)
@@ -214,10 +216,10 @@ docker compose logs -f server
 # Agent
 cd pc-agent && ./build.sh                # dist/pc-agent.exe + pc-cloud-tray.exe (đều -H windowsgui) + bản Mac
 go run . -once                           # in số liệu + trạng thái Sunshine, không cài/sửa gì
-go run . -server ws://127.0.0.1:8080/ws -token abc
+go run . -server wss://<server>/ws        # không có token: agent tự xin qua POST /api/v1/agents/enroll, chủ máy kích hoạt bằng Discord trên tray (server đòi HTTPS)
 
 # Simulator
-cd pc-simulator && go run . -token abc -venues 3 -machines 10
+cd pc-simulator && go run . -tokens sim-tokens.json -venues 3 -machines 10   # token từng máy cấp bằng pc-server-nest issue-agent-token.js (xem pc-server-nest/README.md)
 
 # Kiểm tra trước khi xong việc (chạy ở từng project)
 gofmt -l . && go vet ./...

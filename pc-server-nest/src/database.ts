@@ -22,6 +22,9 @@ export class Database implements OnApplicationShutdown {
         for (const [name, type] of additions) {
           if (!columns.has(name)) this.connection.exec(`ALTER TABLE agents ADD COLUMN ${name} ${type}`);
         }
+        // pilot_pcs.created: lúc agent đăng ký (giây), để dọn PC chưa ai kích hoạt.
+        const pcColumns = new Set(this.connection.prepare('PRAGMA table_info(pilot_pcs)').all().map((column) => column.name));
+        if (!pcColumns.has('created')) this.connection.exec('ALTER TABLE pilot_pcs ADD COLUMN created INTEGER NOT NULL DEFAULT 0');
         this.connection.exec('COMMIT');
       } catch (error) {
         this.connection.exec('ROLLBACK');

@@ -9,7 +9,8 @@ import { Telemetry } from './telemetry';
 import type { HostHealth, LiveHost } from './hosts/host-directory.use-case';
 import type { PairCommand, PairRelay } from './hosts/pair-host.use-case';
 import { UpdateHostStatus } from './hosts/update-host-status.use-case';
-import { fromTLSProxy, isSecure, matchingToken } from './request-security';
+import { fromTLSProxy, isSecure } from './request-security';
+import { agentIdPattern, AgentTokens } from './hosts/agent-tokens';
 import { PilotHosts } from './pilot/pilot-hosts';
 import { PilotLeases } from './pilot/pilot-leases';
 
@@ -29,8 +30,6 @@ interface Connection extends LiveHost {
   socket: WebSocket;
   status?: AbortController;
   setupSent: boolean;
-  // Agent pilot (kết nối kèm X-PC-Install): nhận pilot.status cho tray.
-  pilot: boolean;
   pairs: Map<string, (reply: PairReply) => void>;
 }
 
@@ -48,11 +47,17 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
     private readonly updates: ManageUpdates,
     private readonly pilotHosts: PilotHosts,
     private readonly leases: PilotLeases,
+    private readonly tokens: AgentTokens,
   ) {}
 
   attach(server: Server) {
     this.httpServer = server;
     server.on('upgrade', this.upgrade);
+  }
+
+  // Ngắt agent ngay (token vừa bị thu hồi: gỡ máy, bỏ vai trò chủ máy).
+  disconnect(agentId: string) {
+    this.connections.get(agentId)?.socket.terminate();
   }
 
   isOnline(agentId: string): boolean {
@@ -133,29 +138,23 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
     const agentId = request.headers['x-agent-id'];
 
     if (path !== '/ws') return this.reject(transport, '404 Not Found');
-    if (!matchingToken(request.headers.authorization, 'Bearer ' + this.settings.agentToken)) {
-      return this.reject(transport, '401 Unauthorized');
-    }
-    if (typeof agentId !== 'string' || !agentId) {
+    if (typeof agentId !== 'string' || !agentIdPattern.test(agentId)) {
       return this.reject(transport, '400 Bad Request');
     }
-    if (!validOrigin(request)) return this.reject(transport, '403 Forbidden');
-    const secure = isSecure(request, this.settings.proxySecret);
-    // Agent pilot chứng minh định danh cài đặt; PC đã đăng ký pilot không được kết nối thiếu nó.
-    const installation = request.headers['x-pc-install'];
-    const claim = request.headers['x-pc-claim'];
-    const pilot = typeof installation === 'string' && installation !== '';
+    // Token riêng của agent (cấp qua POST /api/v1/agents/enroll), không còn token dùng chung.
+    let authorized = false;
     try {
-      if (pilot && !secure) return this.reject(transport, '403 Forbidden');
-      if (pilot ? !this.pilotHosts.register(agentId, installation, typeof claim === 'string' ? claim : '')
-        : this.pilotHosts.pinned(agentId)) return this.reject(transport, '403 Forbidden');
+      authorized = this.tokens.verify(request.headers.authorization, agentId);
     } catch {
       return this.reject(transport, '503 Service Unavailable');
     }
+    if (!authorized) return this.reject(transport, '401 Unauthorized');
+    if (!validOrigin(request)) return this.reject(transport, '403 Forbidden');
+    const secure = isSecure(request, this.settings.proxySecret);
 
     this.server.handleUpgrade(request, transport, head, (socket) => {
       const previous = this.connections.get(agentId);
-      const connection: Connection = { socket, setupSent: false, secure, pilot, pairs: new Map() };
+      const connection: Connection = { socket, setupSent: false, secure, pairs: new Map() };
       this.connections.set(agentId, connection);
       previous?.status?.abort();
       previous?.socket.terminate();
@@ -218,10 +217,8 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
             };
             this.telemetry.touch(agentId);
           }
-          if (connection.pilot) {
-            const status = this.pilotHosts.trayStatus(agentId, this.live(agentId));
-            if (status) void this.sendOn(connection, 'pilot.status', status);
-          }
+          const status = this.pilotHosts.trayStatus(agentId, this.live(agentId));
+          if (status) void this.sendOn(connection, 'pilot.status', status);
           this.syncLease(agentId, connection);
         } else if (message?.type === 'pilot.lease-ack') {
           if (connection.secure) this.leases.confirm(agentId, message.data);

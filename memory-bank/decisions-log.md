@@ -4,6 +4,11 @@
 
 ## 2026-12-18
 
+- **Server tự đọc GitHub Releases (`PC_CLOUD_RELEASE_REPO`, mặc định `Khanhphv/PC-cloud`, 10 phút/lần), chỉ nhận descriptor ký đúng khóa và đúng phiên bản tag; `RELEASE_CATALOG` vẫn ghi đè.** Khóa công khai mặc định nằm trong `main.ts`. Link tải cố định `/download/agent-setup`, `/download/client`.
+- **Tray tự cập nhật bằng cách nhúng `pc-cloud-tray.exe` vào gói agent (build tag `embedtray`)** thay vì thêm tray vào descriptor ký: không đổi định dạng chữ ký/server, chữ ký agent phủ luôn tray.
+- **Client: "Tự động" ngôn ngữ = tiếng Việt; đăng nhập app nhớ 30 ngày trượt (token DPAPI); cập nhật không bắt buộc tải ngầm, cài khi mở app lần sau; overlay nhắc giờ dùng chữ không dấu (font ModeSeven không có glyph tiếng Việt).**
+- **Bỏ token agent dùng chung; agent tự kích hoạt bằng đăng nhập Discord của chủ máy, ai có Discord cũng kích hoạt được, không cần duyệt; token máy 24h tự gia hạn, Gỡ máy thu hồi** (người dùng chốt; chi tiết `docs/design-decisions.md`). Token hard-code trong `pc-agent/main.go` (repo public, có trong release v0.4.0) đã bỏ.
+- **Release chính thức đầu tiên: `pc-agent-v0.4.0` + `pc-client-v0.2.0`** (tag trên `main` `15651e8`, workflow `pc-cloud-release.yml`). Khoá ký Ed25519 mới: khoá riêng ở máy dev `~/.pc-cloud/release-signing.pem` (phải sao lưu), secret `PC_CLOUD_SIGNING_KEY` (env `pc-cloud-release`); biến repo `PC_CLOUD_UPDATE_KEY=qAfKPk6ev2GToN6kTMmeR1Won6D2545NIH/Kz0EqecI=`, `PC_CLOUD_SERVER_URL=https://server.pc-cloud.vsharp.net:8443`. Server chưa đặt `PC_CLOUD_UPDATE_KEY`/`RELEASE_CATALOG` nên chưa phát cập nhật tự động.
 - **Đăng ký tự do cho người thuê, tùy chọn `PC_CLOUD_OPEN_SIGNUP` (mặc định tắt)** (người dùng chọn: tự đăng ký + lượt tự động, 1 lượt/tài khoản Discord, làm trên nhánh `feat/web-cloudscape`). Ai đăng nhập Discord cũng thành người thuê; giữ PC chưa cấp thì tự tạo lượt; chưa lên hình thì chuyển PC được sau khi dọn; thu hồi thì chặn tự đăng ký lại. Chi tiết `docs/design-decisions.md`. `npm test` 32 pass trong Docker `node:24`.
 
 ## 2026-12-17

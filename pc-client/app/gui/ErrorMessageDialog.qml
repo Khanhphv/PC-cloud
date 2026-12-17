@@ -4,5 +4,6 @@ import QtQuick.Controls 2.2
 import SystemProperties 1.0
 
 NavigableMessageDialog {
-    standardButtons: Dialog.Ok | (SystemProperties.hasBrowser ? Dialog.Help : 0)
+    // PC Cloud: bỏ nút Help (trỏ wiki Moonlight, không dành cho người thuê).
+    standardButtons: Dialog.Ok
 }

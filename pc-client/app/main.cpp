@@ -899,6 +899,12 @@ int main(int argc, char *argv[])
     // Apply the initial translation based on user preference
     StreamingPreferences::get()->retranslate();
 
+    // PC Cloud: bản cập nhật đã tải ngầm ở lần chạy trước thì cài ngay (trình cài tự mở lại app).
+    if (commandLineParserResult == GlobalCommandLineParser::NormalStartRequested &&
+            AutoUpdateChecker::installPendingUpdate()) {
+        return 0;
+    }
+
     // Trickily declare the translation for dialog buttons
     QCoreApplication::translate("QPlatformTheme", "&Yes");
     QCoreApplication::translate("QPlatformTheme", "&No");

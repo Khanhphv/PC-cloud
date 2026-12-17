@@ -12,7 +12,6 @@ services:
     container_name: pc-server-nest
     restart: unless-stopped
     environment:
-      AGENT_TOKEN: ${AGENT_TOKEN:?cần AGENT_TOKEN trong .env}
       API_TOKEN: ${API_TOKEN:?cần API_TOKEN trong .env}
       PC_CLOUD_PROXY_SECRET: ${PC_CLOUD_PROXY_SECRET:-}
       TS_AUTHKEY: ${TS_AUTHKEY:-}
@@ -23,6 +22,7 @@ services:
       PC_CLOUD_OPEN_SIGNUP: ${PC_CLOUD_OPEN_SIGNUP:-0}
       RELEASE_CATALOG: ${RELEASE_CATALOG:-}
       PC_CLOUD_UPDATE_KEY: ${PC_CLOUD_UPDATE_KEY:-}
+      PC_CLOUD_RELEASE_REPO: ${PC_CLOUD_RELEASE_REPO-Khanhphv/PC-cloud}
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
       DISCORD_WEB_REDIRECT_URI: ${DISCORD_WEB_REDIRECT_URI:-}

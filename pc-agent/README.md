@@ -6,13 +6,13 @@ Agent chạy trên máy host (Windows + GPU NVIDIA). Agent tự kết nối ra s
 2. **Quản lý Sunshine:** tự cài, tự cấu hình (UPnP, NVENC), giữ tài khoản quản trị, nhận lệnh ghép nối PIN Moonlight từ server. Khi server yêu cầu thì tự cài Tailscale.
 
 ## Cài lên PC Windows
-1. Chép thư mục `dist/` sang PC.
-2. Chuột phải `install-agent.bat` → **Run as administrator**.
-   Agent được cài vào `C:\pc-agent`, tự chạy khi đăng nhập Windows với quyền cao nhất. Log ghi ở `C:\pc-agent\agent.log`.
+Chủ máy dùng `PCCloudAgentSetup.cmd` của release (README gốc § Tải và cài đặt). Bộ cài gọi `scripts/install-release.ps1`: cài vào `C:\Program Files\PC Cloud Agent`, tạo `pilot-private` (chỉ admin đọc: khóa cài đặt + token) và `pilot-status` (tray đọc), tạo task `pc-agent` + `pc-cloud-tray`. Log ở `agent.log` trong thư mục cài.
+
+**Kích hoạt (không còn token dùng chung, 2026-12-18):** agent gọi `POST /api/v1/agents/enroll` bằng khóa cài đặt. PC chưa có chủ thì tray hiện "Chưa kích hoạt" và tự mở `/pilot/connect` để chủ máy đăng nhập Discord; khi đã có chủ, server cấp token 24h, agent lưu ở `pilot-private/agent-token` và tự gia hạn (`enroll.go`). Server trả 401 (máy bị gỡ) thì agent quay về chờ kích hoạt.
 
 Chạy tay để test:
 ```
-pc-agent.exe -server ws://<dia-chi-server>/ws -token <AGENT_TOKEN>
+pc-agent.exe -server ws://127.0.0.1:8081/ws   # ws:// chỉ cho server local; server thật luôn wss://
 pc-agent.exe -once | Out-Host   # in toàn bộ số liệu + trạng thái Sunshine rồi thoát, không cài hay sửa gì
 ```
 `pc-agent.exe` bản Windows build dạng GUI (`-H windowsgui`) để chạy nền qua Task Scheduler không bật cửa sổ console. Chạy tay từ cmd/PowerShell thì agent tự gắn vào console của terminal, nhưng terminal không đợi agent chạy xong — thêm `| Out-Host` (PowerShell) hoặc `| more` (cmd) để terminal chờ và output không lẫn với dấu nhắc lệnh. Log đầy đủ luôn nằm trong `agent.log`.
@@ -25,18 +25,19 @@ pc-agent.exe -once | Out-Host   # in toàn bộ số liệu + trạng thái Suns
 | Icon | Màn hình + chấm màu: xanh lá **Sẵn sàng**, xanh dương **Đang kiểm tra**, vàng **Cần xử lý**, đỏ **Mất kết nối** (hoặc agent không ghi file quá 45 giây) |
 | Thông báo | Khi trạng thái đổi (bỏ qua "Đang kiểm tra"; lần đầu mở chỉ báo nếu đang lỗi) |
 | Click trái | Cửa sổ **Chi tiết**: từng mục kiểm tra (server, Sunshine, Windows Firewall, Tailscale, phần mềm bảo mật) kèm bước xử lý; tự cập nhật khi đang mở |
-| Menu chuột phải | Xem chi tiết, Đăng nhập Discord (pilot), Mở quản lý PC (pilot), Sao chép chẩn đoán, Mở thư mục agent, Thoát tray |
+| Menu chuột phải | Xem chi tiết, Kích hoạt PC / Đăng nhập Discord, Mở quản lý PC, Sao chép chẩn đoán, Mở thư mục agent, Thoát tray |
 | Sao chép chẩn đoán | Trạng thái + 40 dòng cuối `agent.log`; bỏ dòng có mật khẩu/token/auth key, che chuỗi hex dài và phần `#`/`?` của URL; không chứa link đăng nhập |
 
 Agent ghi `state.json` ngay khi khởi động, mỗi khi trạng thái đổi và ít nhất 10 giây/lần, kể cả khi không ở chế độ pilot (khi đó không có link đăng nhập/quản lý).
 
-**Nâng cấp từ tray cũ (`pilot-tray.ps1`):** agent tự cập nhật chỉ thay `pc-agent.exe`, không thay tray. Tray PowerShell cũ vẫn đọc được `state.json` mới, nhưng muốn có tray mới thì chạy lại `install-release.ps1` (hoặc `install-agent.bat`).
+**Tray tự cập nhật cùng agent (từ v0.5.0):** bản release nhúng `pc-cloud-tray.exe` vào `pc-agent.exe` (build tag `embedtray`, chữ ký gói agent phủ cả tray); agent mới khởi động thấy tray đã cài khác bản nhúng thì dừng tray, thay file, chạy lại (`traysync.go`). Máy đang chạy agent ≤ v0.4.0 vẫn cần chạy lại bộ cài một lần.
+
+**Nâng cấp từ tray cũ (`pilot-tray.ps1`):** chạy lại bộ cài. Tray PowerShell cũ vẫn đọc được `state.json` mới, nhưng muốn có tray mới thì chạy lại bộ cài.
 
 ## Flag
 | Flag | Mặc định | |
 |---|---|---|
 | `-server` | `wss://server.pc-cloud.vsharp.net:8443/ws` | URL WebSocket của server (`wss://` nếu server đứng sau TLS/reverse proxy) |
-| `-token` | | Token agent |
 | `-sunshine` | `auto` | `auto` = tự cài + cấu hình, `check` = chỉ báo cáo, `off` = tắt |
 | `-sunshine-msi` | Sunshine **bản vá pilot** ghim ở Release của repo này (xem `sunshine/README.md`) | URL file MSI Sunshine (cũng dùng để tự nâng cấp khi Sunshine cũ hơn `2026.1202.204451` hoặc chưa có cổng kiểm hạn pilot) |
 | `-sunshine-sha256` | SHA đã ghim (khi dùng URL mặc định) | Kiểm tra SHA256 của file MSI |

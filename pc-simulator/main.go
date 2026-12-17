@@ -10,6 +10,7 @@
 //   - main.go:  flag, tạo tiệm/máy, chạy song song.
 //   - model.go: dữ liệu mẫu (GPU/CPU/ISP) + type venue, machine.
 //   - sim.go:   vòng đời 1 máy (kết nối, backfill, realtime).
+//   - tokens.go: token riêng từng máy (-tokens).
 package main
 
 import (
@@ -26,7 +27,8 @@ import (
 
 func main() {
 	serverURL := flag.String("server", "ws://127.0.0.1:8080/ws", "WebSocket URL của server")
-	token := flag.String("token", "", "agent token")
+	token := flag.String("token", "", "token agent dùng cho máy không có trong -tokens")
+	tokensFile := flag.String("tokens", "", "file JSON {agent_id: token}, mỗi máy một token (pc-server-nest issue-agent-token.js)")
 	nVenues := flag.Int("venues", 3, "số tiệm giả lập")
 	perVenue := flag.Int("machines", 10, "số máy mỗi tiệm")
 	backfill := flag.Duration("backfill", 14*24*time.Hour, "sinh dữ liệu lịch sử bao lâu (0 = không)")
@@ -36,6 +38,10 @@ func main() {
 	seed := flag.Int64("seed", 42, "seed ngẫu nhiên (cùng seed = cùng bộ máy)")
 	flag.Parse()
 
+	tokens, err := loadTokens(*tokensFile)
+	if err != nil {
+		log.Fatal(err)
+	}
 	loc := time.FixedZone("local", *tz*3600)
 	rng := rand.New(rand.NewSource(*seed))
 
@@ -71,7 +77,7 @@ func main() {
 		wg.Add(1)
 		go func(m *machine) {
 			defer wg.Done()
-			if err := m.run(ctx, *serverURL, *token, *backfill, *backStep, *live, loc, sem); err != nil && ctx.Err() == nil {
+			if err := m.run(ctx, *serverURL, tokenFor(tokens, m.id, *token), *backfill, *backStep, *live, loc, sem); err != nil && ctx.Err() == nil {
 				log.Printf("[%s] lỗi: %v", m.id, err)
 			}
 		}(m)

@@ -14,6 +14,12 @@ public:
     Q_INVOKABLE void loginDiscord();
     Q_INVOKABLE void cancelDiscord();
     Q_INVOKABLE void request(QString action, QString token, QString attempt, QString agent = QString());
+    // Nhớ đăng nhập (server giữ 30 ngày, trượt): token lưu DPAPI trong QSettings.
+    Q_INVOKABLE QString savedLogin() const;
+    Q_INVOKABLE void rememberLogin(QString token);
+    Q_INVOKABLE void forgetLogin();
+    // Đăng xuất: báo server xoá token rồi quên bản lưu.
+    Q_INVOKABLE void logout(QString token);
     // SDL owns the UI thread during streaming. Submit the first frame on a worker.
     static void submitFrame(QString token, QString attempt,
                             std::shared_ptr<std::atomic<qint64>> result);

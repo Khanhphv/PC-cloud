@@ -1,14 +1,64 @@
 # PC Cloud
 
+Nền tảng cho thuê máy tính chơi game từ xa. Chủ máy cài **PC Cloud Agent** lên PC Windows có GPU NVIDIA; người thuê dùng app **PC Cloud** để stream máy đó về.
+
 | Project | Vai trò |
 |---|---|
-| `terraform/` | Dựng hạ tầng VPS Singapore (AWS) chạy `pc-server` + `pc-server/headscale/` |
-| `pc-server/` | Server điều phối, chạy bằng Docker trên VPS Singapore |
-| `pc-agent/` | Agent trên máy host Windows: thu thập số liệu, tự cài/cấu hình Sunshine |
+| `pc-server-nest/` | Server chính (NestJS): WebSocket agent, API client/admin, web `/app/`, pilot |
+| `pc-server/` | Server Go cũ (đã thay bằng `pc-server-nest`), chứa cấu hình `headscale/` |
+| `pc-agent/` | Agent trên máy host Windows: thu thập số liệu, tự cài/cấu hình Sunshine, tray cho chủ máy |
+| `pc-client/` | App PC Cloud cho người thuê (Qt/C++, fork moonlight-qt) |
 | `pc-simulator/` | Giả lập nhiều máy để test (không bắt buộc) |
+| `terraform/` | Hạ tầng AWS Singapore (EC2) |
 
-Thứ tự chạy: `terraform` (dựng VPS, xem README trong đó) → `pc-server` (xem README trong đó, chạy trên VPS vừa dựng) → cài `pc-agent` lên PC Windows với `ws://server.pc-cloud.vsharp.net/ws`.
+## Tải và cài đặt
 
-Xem [quy trình phát hành và cập nhật Windows](pc-server/README.md#phát-hành-và-cập-nhật-pc-cloud-windows-x64) để tạo phiên bản, cập nhật agent và đặt phiên bản tối thiểu cho PC Cloud.
+Mọi bản phát hành nằm ở [GitHub Releases](https://github.com/Khanhphv/PC-cloud/releases). Bản chính thức có tag `pc-agent-vX.Y.Z` và `pc-client-vX.Y.Z`. Các bản `main-build-*` chỉ để thử nghiệm.
 
-Khi sửa code, làm theo [quy trình unit test](AGENTS.md) trước khi đánh dấu hoàn tất.
+| Thành phần | Bản mới nhất | Dành cho |
+|---|---|---|
+| PC Cloud (app người thuê) | [`pc-client-v0.2.0`](https://github.com/Khanhphv/PC-cloud/releases/tag/pc-client-v0.2.0) | Máy của người thuê, Windows 10/11 x64 |
+| PC Cloud Agent | [`pc-agent-v0.4.0`](https://github.com/Khanhphv/PC-cloud/releases/tag/pc-agent-v0.4.0) | PC Windows 10/11 x64 có GPU NVIDIA cho thuê |
+
+Các file chưa ký Authenticode. Windows SmartScreen có thể cảnh báo khi chạy: chọn **More info → Run anyway**.
+
+### App PC Cloud (người thuê)
+
+1. Tải `pc-client-windows-x64.msi` từ release `pc-client-v…`.
+2. Chạy file `.msi` và làm theo trình cài đặt. Bản mới cài đè lên bản cũ, không cần gỡ trước.
+3. Mở **PC Cloud** từ Start Menu, đăng nhập Discord rồi chọn máy để thuê.
+
+Log khi cần gửi cho quản trị: `%TEMP%\PCCloud-*.log`.
+
+### PC Cloud Agent (chủ máy)
+
+Cần tài khoản Administrator trên máy và một tài khoản Discord. Không cần xin token hay chờ quản trị duyệt.
+
+1. Vào [trang Chủ máy](https://server.pc-cloud.vsharp.net:8443/app/host), đăng nhập Discord, bấm **Tải bộ cài** (hoặc tải `PCCloudAgentSetup.cmd` từ release `pc-agent-v…`).
+2. Nháy đúp `PCCloudAgentSetup.cmd`, bấm **Yes** ở hộp UAC.
+3. Trình duyệt tự mở trang kích hoạt → **Authorize** trên Discord. PC hiện ngay trên trang Chủ máy: đặt tên, giá rồi bật **Mở cho thuê**.
+
+Bộ cài tự tải agent và tray của đúng bản đó và kiểm SHA-256 trước khi cài. Sau đó nó:
+- Cài agent vào `C:\Program Files\PC Cloud Agent\`.
+- Tạo scheduled task `pc-agent` (quyền cao nhất) và `pc-cloud-tray` (quyền user), chạy khi đăng nhập Windows.
+- Khởi động ngay cả hai. Agent tự cài Sunshine bản vá pilot; icon PC Cloud hiện ở khay hệ thống.
+
+Lỡ đóng trình duyệt: bấm icon PC Cloud ở khay → **Kích hoạt PC (đăng nhập Discord)**.
+
+- **Nâng cấp hoặc cài lại:** tải `PCCloudAgentSetup.cmd` của bản mới và nháy đúp; máy đã kích hoạt thì không phải đăng nhập lại. Agent và tray cũng tự cập nhật khi có bản mới.
+- **Chuyển máy cho tài khoản khác / ngừng cho thuê hẳn:** trên trang Chủ máy bấm **Gỡ máy**. PC về trạng thái chưa kích hoạt; đăng nhập Discord trên tray để gắn lại.
+- **Đổi server:** tải `pc-agent-windows-x64.exe`, `pc-cloud-tray.exe`, `install-release.ps1` vào cùng thư mục, rồi trong PowerShell Admin chạy `powershell -ExecutionPolicy Bypass -File .\install-release.ps1 -Server wss://<server>/ws`.
+- **Log:** `C:\Program Files\PC Cloud Agent\agent.log`.
+- **Gỡ cài đặt** (PowerShell Admin):
+
+  ```powershell
+  Unregister-ScheduledTask pc-agent, pc-cloud-tray -Confirm:$false; Remove-Item "$env:ProgramFiles\PC Cloud Agent" -Recurse -Force
+  ```
+
+  Sunshine được cài riêng; gỡ trong Settings → Apps nếu không dùng nữa.
+
+## Dành cho người phát triển
+
+- Phát hành bản mới: đẩy tag `pc-agent-vX.Y.Z` hoặc `pc-client-vX.Y.Z` lên `main`. Workflow [`pc-cloud-release.yml`](.github/workflows/pc-cloud-release.yml) sẽ build, ký descriptor Ed25519 rồi tạo GitHub Release. Workflow cần biến repo `PC_CLOUD_UPDATE_KEY`, `PC_CLOUD_SERVER_URL` và secret `PC_CLOUD_SIGNING_KEY` (environment `pc-cloud-release`). Số phiên bản phải tăng so với bản đang chạy thì cập nhật tự động mới nhận.
+- Chạy server: xem [`pc-server-nest/README.md`](pc-server-nest/README.md). Cách phân phối cập nhật qua server: xem [`pc-server/README.md`](pc-server/README.md#phát-hành-và-cập-nhật-pc-cloud-windows-x64).
+- Khi sửa code, làm theo [quy trình unit test](AGENTS.md) trước khi đánh dấu hoàn tất.
