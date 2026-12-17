@@ -1,8 +1,8 @@
 name: pc-server-nest image
 
 # CD server chính: chạy test rồi build image Docker pc-server-nest, đẩy lên GHCR
-# (ghcr.io/<owner>/pc-server-nest). Chỉ build + publish, KHÔNG tự deploy lên EC2 —
-# production vẫn là server Go tới khi cutover (pc-server-nest/README.md).
+# (ghcr.io/<owner>/pc-server-nest). Workflow này không gọi vào EC2: production tự kéo
+# :main mỗi 5 phút và deploy (pc-server-nest/deploy/ec2/README.md) — merge main là lên production.
 #
 # Tag image:
 #   push main            → :main, :sha-<7 ký tự>
@@ -17,6 +17,8 @@ on:
     paths:
       - 'pc-server-nest/**'
       - '!pc-server-nest/**/*.md'
+      # Script deploy EC2 không nằm trong image.
+      - '!pc-server-nest/deploy/**'
       - '.github/workflows/pc-server-image.yml'
   workflow_dispatch:
 

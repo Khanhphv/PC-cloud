@@ -116,7 +116,7 @@ Bộ test tự động kiểm tra simulator Go và giao thức với agent giả
 
 ## Image từ CI (CD)
 
-Workflow [`.github/workflows/pc-server-image.yml`](../.github/workflows/pc-server-image.yml) chạy test rồi build image và đẩy lên `ghcr.io/khanhphv/pc-server-nest`. Workflow chỉ publish image, **không tự deploy**.
+Workflow [`.github/workflows/pc-server-image.yml`](../.github/workflows/pc-server-image.yml) chạy test rồi build image và đẩy lên `ghcr.io/khanhphv/pc-server-nest`. Workflow không gọi vào EC2; production tự kéo `:main` mỗi 5 phút và deploy (backup DB, smoke, tự quay lại khi lỗi) — xem [`deploy/ec2/README.md`](deploy/ec2/README.md). Merge `main` có đổi `pc-server-nest/` (trừ `deploy/` và `*.md`) là lên production.
 
 | Kích hoạt | Tag image |
 |---|---|
@@ -124,4 +124,4 @@ Workflow [`.github/workflows/pc-server-image.yml`](../.github/workflows/pc-serve
 | Tag `pc-server-vX.Y.Z` | `X.Y.Z`, `latest`, `sha-<7 ký tự>` |
 | Chạy tay (Actions → Run workflow) | `sha-<7 ký tự>` (thêm `main` nếu chạy trên `main`) |
 
-Dùng trên máy chủ: package GHCR mặc định private, nên đăng nhập một lần bằng PAT có quyền `read:packages` (`docker login ghcr.io -u <github-user>`). Đặt `PC_SERVER_IMAGE=ghcr.io/khanhphv/pc-server-nest:<tag>` trong `.env`, rồi chạy `docker compose pull && docker compose up -d --no-build`. Không đặt biến này thì compose vẫn build tại chỗ như cũ.
+Dùng trên máy chủ khác (ngoài EC2 production): package GHCR đang public nên kéo không cần đăng nhập. Đặt `PC_SERVER_IMAGE=ghcr.io/khanhphv/pc-server-nest:<tag>` trong `.env`, rồi chạy `docker compose pull && docker compose up -d --no-build`. Không đặt biến này thì compose vẫn build tại chỗ như cũ.

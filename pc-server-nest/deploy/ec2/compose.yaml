@@ -1,0 +1,20 @@
+# Production pc-server-nest trên EC2. Image do deploy.sh truyền qua PC_SERVER_IMAGE
+# (digest ghcr.io/khanhphv/pc-server-nest@sha256:...), không ghi cứng ở đây.
+# Cùng DB, cổng, UID với các bản chạy tay trước đó (nest-d6db80c, nest-main).
+name: pc-cloud-server
+services:
+  server:
+    image: ${PC_SERVER_IMAGE:?PC_SERVER_IMAGE chưa đặt - chạy qua deploy.sh}
+    container_name: pc-server-nest
+    restart: unless-stopped
+    user: "10001:10001"
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8080"
+      PC_SERVER_DB: /data/pcdata.db
+    ports:
+      - "8080:8080"
+    volumes:
+      - "${PC_SERVER_DATA_DIR:-/home/ubuntu/PC-cloud/pc-server/data}:/data"

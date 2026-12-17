@@ -1,0 +1,58 @@
+"""Sao lưu / khôi phục SQLite của pc-server-nest (chạy bằng sudo vì DB thuộc UID 10001).
+
+  backup.py backup  <db> <file-backup>   chép online bằng SQLite backup API, kiểm tra quick_check
+  backup.py restore <file-backup> <db>   ghi đè nội dung DB (container phải đang dừng)
+
+Dùng backup API thay vì cp vì DB chạy chế độ WAL: chép file thô có thể thiếu dữ liệu nằm
+trong -wal. Khôi phục giữ chủ sở hữu file DB để container (user 10001) còn ghi được.
+"""
+
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+
+def check(conn):
+    if conn.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
+        raise SystemExit('Kiểm tra toàn vẹn SQLite lỗi')
+
+
+def backup(source, destination):
+    os.umask(0o077)
+    if not source.is_file() or destination.exists():
+        raise SystemExit('Nguồn không tồn tại hoặc file backup đã có')
+    with sqlite3.connect(source.as_uri() + '?mode=ro', uri=True, timeout=10) as original:
+        with sqlite3.connect(destination) as copy:
+            original.backup(copy)
+            check(copy)
+            for table in ('agents', 'clients', 'client_host_access', 'pair_attempts'):
+                count = copy.execute('SELECT count(*) FROM ' + table).fetchone()[0]
+                print(f'{table}: {count}', flush=True)
+    print(f'Đã sao lưu SQLite: {destination}', flush=True)
+
+
+def restore(backup_file, target):
+    if not backup_file.is_file() or not target.is_file():
+        raise SystemExit('Thiếu file backup hoặc DB đích')
+    owner = target.stat()
+    with sqlite3.connect(backup_file.as_uri() + '?mode=ro', uri=True) as source:
+        with sqlite3.connect(target, timeout=10) as conn:
+            source.backup(conn)
+            check(conn)
+    # Lúc mở DB, SQLite (đang chạy root) có thể tạo -wal/-shm mới thuộc root.
+    for path in (target, Path(f'{target}-wal'), Path(f'{target}-shm')):
+        if path.exists():
+            os.chown(path, owner.st_uid, owner.st_gid)
+    print(f'Đã khôi phục {target} từ {backup_file}', flush=True)
+
+
+def main(argv):
+    if len(argv) != 4 or argv[1] not in ('backup', 'restore'):
+        raise SystemExit(__doc__)
+    action = backup if argv[1] == 'backup' else restore
+    action(Path(argv[2]), Path(argv[3]))
+
+
+if __name__ == '__main__':
+    main(sys.argv)
