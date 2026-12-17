@@ -9,15 +9,18 @@ Dùng Node.js 24 và chạy từ thư mục `pc-server-nest`.
 ```sh
 npm ci
 npm run build
-AGENT_TOKEN=local-agent API_TOKEN=local-api npm start
+API_TOKEN=local-api npm start
 ```
 
-Server mặc định lắng nghe ở `127.0.0.1:8081` và tạo `data/pc-server-nest.db`. Có thể chỉnh qua `HOST`, `PORT` và `PC_SERVER_DB`. Dùng database riêng cho bản thử nghiệm. Hai biến token bắt buộc phải có giá trị. Các token trong ví dụ chỉ dùng cho kiểm tra cục bộ.
+Server mặc định lắng nghe ở `127.0.0.1:8081` và tạo `data/pc-server-nest.db`. Có thể chỉnh qua `HOST`, `PORT` và `PC_SERVER_DB`. Dùng database riêng cho bản thử nghiệm. `API_TOKEN` bắt buộc; token trong ví dụ chỉ dùng cho kiểm tra cục bộ.
 
-Từ thư mục gốc repo, gửi dữ liệu giả lập và kiểm tra danh sách máy:
+Agent không có token dùng chung. Mỗi agent gọi `POST /api/v1/agents/enroll` (HTTPS) bằng khóa cài đặt của máy; khi chủ máy đăng nhập Discord trên tray (`/pilot/connect`), PC được gắn chủ và agent nhận token riêng 24h, tự gia hạn. Gỡ máy trên web (chủ máy hoặc quản trị) thu hồi token và ngắt agent.
+
+Máy giả lập không đăng nhập Discord được, nên cấp token trực tiếp. Từ thư mục gốc repo, gửi dữ liệu giả lập và kiểm tra danh sách máy:
 
 ```sh
-(cd pc-simulator && go run . -server ws://127.0.0.1:8081/ws -token local-agent \
+PC_SERVER_DB=pc-server-nest/data/pc-server-nest.db node pc-server-nest/dist/src/issue-agent-token.js sim-tiem1-pc01 > /tmp/sim-tokens.json
+(cd pc-simulator && go run . -server ws://127.0.0.1:8081/ws -tokens /tmp/sim-tokens.json \
   -venues 1 -machines 1 -backfill 10s -backfill-step 5s -interval 0)
 curl -H 'Authorization: Bearer local-api' http://127.0.0.1:8081/api/agents
 ```

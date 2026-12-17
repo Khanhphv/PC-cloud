@@ -12,9 +12,11 @@ import { readCookie, sameOrigin, sessionCookie, setCookie, stateCookie } from '.
 
 // Trang tray mở để liên kết PC: proof nằm sau dấu # (không gửi lên server qua URL/Referer),
 // script đọc rồi POST lên /pilot/login.
-const connectPage = '<!doctype html><meta charset="utf-8"><title>Liên kết PC · PC Cloud</title>' +
-  '<form method="post" action="/pilot/login"><input name="proof" type="hidden"><button>Đăng nhập Discord để liên kết PC</button></form>' +
-  '<script>const proof=location.hash.slice(1);history.replaceState(null,"",location.pathname);document.forms[0].proof.value=proof;</script>';
+const connectPage = '<!doctype html><meta charset="utf-8"><title>Kích hoạt PC · PC Cloud</title>' +
+  '<form method="post" action="/pilot/login"><input name="proof" type="hidden"><button>Đăng nhập Discord để kích hoạt PC</button></form>' +
+  '<script>const proof=location.hash.slice(1);history.replaceState(null,"",location.pathname);document.forms[0].proof.value=proof;' +
+  // Tray mở trang này ngay sau khi cài: tự chuyển sang Discord, khỏi phải bấm thêm.
+  'if(/^[0-9a-fA-F]{64}$/.test(proof))document.forms[0].submit();</script>';
 
 // Đăng nhập web bằng Discord (port từ pc-server/pilot_web.go), giữ nguyên đường dẫn
 // /pilot/login, /pilot/callback, /pilot/connect mà tray và cấu hình Discord đang dùng.
@@ -69,11 +71,11 @@ export class WebLoginController {
       } catch {
         return send(response, 401, 'Discord login failed');
       }
-      const { token } = this.accounts.completeWebLogin(discord, flow.claim);
+      const { token, agent } = this.accounts.completeWebLogin(discord, flow.claim);
       result = 'linked';
       setCookie(response, sessionCookie, token, webSessionSeconds);
       response.statusCode = 303;
-      response.setHeader('Location', flow.claim ? '/app/host' : '/app/');
+      response.setHeader('Location', agent ? '/app/host?new=' + encodeURIComponent(agent) : '/app/');
       response.end();
     } catch (error) {
       if (error instanceof PilotError) {

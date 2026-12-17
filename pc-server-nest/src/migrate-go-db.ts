@@ -28,7 +28,7 @@ export function migrateGoDatabase(source: string, target: string): Record<string
     legacy.prepare('VACUUM INTO ?').run(target);
 
     // Mở bằng đúng lớp của server để chạy migration (cột agents, bảng pilot, pairing v2).
-    const settings = new Settings('migration', 'migration', target);
+    const settings = new Settings('migration', target);
     const database = new Database(settings);
     try {
       new HostsSqlite(database, settings);

@@ -6,7 +6,6 @@ import { Settings } from './settings';
 async function main() {
   const databasePath = process.env.PC_SERVER_DB ?? 'data/pc-server-nest.db';
   const settings = new Settings(
-    process.env.AGENT_TOKEN ?? '',
     process.env.API_TOKEN ?? '',
     databasePath,
     process.env.PC_CLOUD_PROXY_SECRET,

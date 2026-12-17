@@ -14,6 +14,7 @@ import { createApp } from '../src/app';
 import { Database } from '../src/database';
 import { Settings } from '../src/settings';
 import { Telemetry } from '../src/telemetry';
+import { issueAgentToken } from './agent-auth';
 
 function databasePath(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'pc-server-nest-'));
@@ -21,9 +22,12 @@ function databasePath(t: TestContext) {
   return { database, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
+// ws URL → file DB của server đó, để connect() cấp token agent.
+const databases = new Map<string, string>();
+
 async function runningServer(
   t: TestContext,
-  settings = (database: string) => new Settings('test-agent', 'test-api', database),
+  settings = (database: string) => new Settings('test-api', database),
 ) {
   const file = databasePath(t);
   const app = await createApp(settings(file.database), false);
@@ -36,7 +40,9 @@ async function runningServer(
   await app.listen(0, '127.0.0.1');
   const url = await app.getUrl();
   db = new DatabaseSync(file.database, { readOnly: true });
-  return { url, ws: url.replace('http:', 'ws:') + '/ws', db, path: file.database };
+  const ws = url.replace('http:', 'ws:') + '/ws';
+  databases.set(ws, file.database);
+  return { url, ws, db, path: file.database };
 }
 
 function payload(type: string, data: object) {
@@ -57,7 +63,8 @@ async function eventually(check: () => void | Promise<void>) {
 }
 
 async function connect(ws: string, id: string, headers: Record<string, string> = {}) {
-  const socket = new WebSocket(ws, { headers: { ...headers, Authorization: 'Bearer test-agent', 'X-Agent-ID': id } });
+  const token = issueAgentToken(databases.get(ws)!, id);
+  const socket = new WebSocket(ws, { headers: { ...headers, Authorization: 'Bearer ' + token, 'X-Agent-ID': id } });
   await once(socket, 'open');
   return socket;
 }
@@ -87,7 +94,7 @@ async function upgradeStatus(url: string, target: string, headers: Record<string
 
 test('telemetry uses the authenticated ID and keeps the existing SQLite field layout', (t) => {
   const file = databasePath(t);
-  const database = new Database(new Settings('test-agent', 'test-api', file.database));
+  const database = new Database(new Settings('test-api', file.database));
   const store = new Telemetry(database);
   const db = new DatabaseSync(file.database, { readOnly: true });
   t.after(() => {
@@ -130,11 +137,16 @@ test('telemetry uses the authenticated ID and keeps the existing SQLite field la
   assert.equal(db.prepare('SELECT line FROM device_logs ORDER BY id LIMIT 1').get()?.line, 'latest');
 });
 
-test('WebSocket enforces handshake authentication and API uses a separate token', async (t) => {
-  const { url } = await runningServer(t);
-  const auth = { Authorization: 'Bearer test-agent' };
+test('WebSocket requires the per-agent token of that agent and API uses a separate token', async (t) => {
+  const { url, path } = await runningServer(t);
+  const auth = { Authorization: 'Bearer ' + issueAgentToken(path, 'a') };
+  const expired = { Authorization: 'Bearer ' + issueAgentToken(path, 'a', -10) };
   assert.equal(await upgradeStatus(url, '/ws', { 'X-Agent-ID': 'a' }), 401);
+  assert.equal(await upgradeStatus(url, '/ws', { Authorization: 'Bearer test-agent', 'X-Agent-ID': 'a' }), 401, 'không còn token dùng chung');
+  assert.equal(await upgradeStatus(url, '/ws', { ...auth, 'X-Agent-ID': 'b' }), 401, 'token của agent khác');
+  assert.equal(await upgradeStatus(url, '/ws', { ...expired, 'X-Agent-ID': 'a' }), 401, 'token hết hạn');
   assert.equal(await upgradeStatus(url, '/ws', auth), 400);
+  assert.equal(await upgradeStatus(url, '/ws', { ...auth, 'X-Agent-ID': 'a b' }), 400);
   assert.equal(await upgradeStatus(url, '/other', { ...auth, 'X-Agent-ID': 'a' }), 404);
   assert.equal(await upgradeStatus(url, '/ws', { ...auth, 'X-Agent-ID': 'a', Origin: 'http://other.test' }), 403);
   assert.equal((await fetch(url + '/api/agents', { headers: auth })).status, 401);
@@ -186,9 +198,11 @@ test('WebSocket closes on a message exceeding the agent payload limit', async (t
 
 const simulator = process.env.PC_SIMULATOR_BIN;
 test('unchanged Go simulator sends backfill and live telemetry to NestJS', { skip: !simulator }, async (t) => {
-  const { url, ws, db } = await runningServer(t);
+  const { url, ws, db, path } = await runningServer(t);
+  const tokens = join(dirname(path), 'sim-tokens.json');
+  writeFileSync(tokens, JSON.stringify({ 'sim-tiem1-pc01': issueAgentToken(path, 'sim-tiem1-pc01') }));
   const child = spawn(simulator!, [
-    '-server', ws, '-token', 'test-agent', '-venues', '1', '-machines', '1',
+    '-server', ws, '-tokens', tokens, '-venues', '1', '-machines', '1',
     '-backfill', '10s', '-backfill-step', '5s', '-interval', '1s',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';
@@ -223,7 +237,7 @@ test('unchanged Go simulator sends backfill and live telemetry to NestJS', { ski
 
 test('agent setup is sent once per secure socket and records the Headscale address', async (t) => {
   const { ws, db } = await runningServer(t, (path) => new Settings(
-    'test-agent', 'test-api', path, 'proxy-secret',
+    'test-api', path, 'proxy-secret',
     { loginServer: 'https://headscale.test:8443', hostKey: 'host-key' },
   ));
   const connectHost = (headers: Record<string, string>) => connect(ws, 'host-01', headers);
@@ -264,7 +278,7 @@ test('agent setup is sent once per secure socket and records the Headscale addre
 
 test('HTTP client enrollment and Headscale key use TLS, device grants and update policy', async (t) => {
   const { url, path } = await runningServer(t, (database) => new Settings(
-    'test-agent', 'test-api', database, 'proxy-secret',
+    'test-api', database, 'proxy-secret',
     { loginServer: 'https://headscale.test:8443/', clientApiKey: 'upstream-api-key', clientUserId: '42' },
   ));
   const sqlite = new DatabaseSync(path);
@@ -347,7 +361,7 @@ test('HTTP client enrollment and Headscale key use TLS, device grants and update
 });
 
 test('v1 discovery, relay, retry, Moonlight result, logs and grant revocation', { timeout: 10_000 }, async (t) => {
-  const { url, ws, db } = await runningServer(t, (path) => new Settings('test-agent', 'test-api', path, 'secret'));
+  const { url, ws, db } = await runningServer(t, (path) => new Settings('test-api', path, 'secret'));
   const proxy = { 'X-PC-Cloud-Proxy': 'secret', 'X-PC-Cloud-Peer': '127.0.0.1' };
   const basic = 'Basic ' + Buffer.from('admin:test-api').toString('base64');
   const device = '00000000-0000-4000-8000-000000000001';
@@ -456,7 +470,7 @@ test('signed release policy, offline queue and agent approval/confirmation', { t
   const { url, ws, db } = await runningServer(t, (path) => {
     catalog = join(dirname(path), 'releases.json');
     writeFileSync(catalog, JSON.stringify({ agent: agentRelease, client: clientRelease }));
-    return new Settings('test-agent', 'test-api', path, 'secret', {}, false, {
+    return new Settings('test-api', path, 'secret', {}, false, {
       releaseCatalog: catalog, updateKey: publicKeyBase64,
     });
   });
@@ -535,7 +549,7 @@ test('opens an older Go SQLite snapshot before host connection columns existed',
   `);
   legacy.close();
 
-  const database = new Database(new Settings('test-agent', 'test-api', file.database));
+  const database = new Database(new Settings('test-api', file.database));
   t.after(() => {
     database.onApplicationShutdown();
     file.remove();

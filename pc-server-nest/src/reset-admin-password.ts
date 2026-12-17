@@ -10,7 +10,7 @@ import { Settings } from './settings';
 
 export async function resetFromCli(databasePath: string, username = defaultAdmin): Promise<string> {
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(username)) throw new Error('Tên đăng nhập không hợp lệ: ' + username);
-  const database = new Database(new Settings('reset', 'reset', databasePath));
+  const database = new Database(new Settings('reset', databasePath));
   try {
     return await resetAdminPassword(database.connection, username);
   } finally {

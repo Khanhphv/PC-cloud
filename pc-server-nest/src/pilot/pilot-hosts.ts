@@ -79,12 +79,12 @@ export class PilotHosts {
     return record ? describePilotHost(record, live(agent)) : undefined;
   }
 
-  // Agent pilot gửi X-PC-Install (khóa cài đặt bền vững) + X-PC-Claim (sha256 của claim tray).
+  // Agent đăng ký bằng khóa cài đặt bền vững (install) + sha256 của claim tray (POST /api/v1/agents/enroll).
   // Lần đầu tạo bản ghi; về sau chỉ cùng khóa cài đặt mới được cập nhật claim.
   register(agent: string, installation: string, claim: string): boolean {
     if (!/^[0-9a-fA-F]{64}$/.test(installation) || !/^[0-9a-fA-F]{64}$/.test(claim)) return false;
     try {
-      return this.db.prepare(`INSERT INTO pilot_pcs(agent,install_hash,claim) VALUES(?,?,?)
+      return this.db.prepare(`INSERT INTO pilot_pcs(agent,install_hash,claim,created) VALUES(?,?,?,unixepoch())
         ON CONFLICT(agent) DO UPDATE SET claim=excluded.claim WHERE pilot_pcs.install_hash=excluded.install_hash`)
         .run(agent, sha256(Buffer.from(installation, 'hex')), Buffer.from(claim, 'hex')).changes === 1;
     } catch {
@@ -92,9 +92,31 @@ export class PilotHosts {
     }
   }
 
-  // PC đã đăng ký pilot thì bắt buộc kết nối kèm định danh cài đặt.
-  pinned(agent: string): boolean {
-    return !!this.db.prepare('SELECT 1 FROM pilot_pcs WHERE agent=?').get(agent);
+  // Đăng ký + cho biết PC đã có chủ chưa (có chủ thì được cấp token). Dọn luôn PC đăng ký quá
+  // 7 ngày mà chưa ai kích hoạt (endpoint enroll mở công khai nên có thể có bản ghi rác).
+  enroll(agent: string, installation: string, claim: string): 'active' | 'pending' | 'denied' {
+    return transaction(this.db, () => {
+      const stale = this.db.prepare(`DELETE FROM pilot_pcs WHERE owner IS NULL AND created<unixepoch()-7*86400
+        AND agent NOT IN (SELECT agent FROM pilot_leases) RETURNING claim`).all();
+      for (const row of stale) this.db.prepare('DELETE FROM pilot_tray_login WHERE claim=?').run(row.claim as Uint8Array);
+      if (!this.register(agent, installation, claim)) return 'denied';
+      const row = this.db.prepare('SELECT owner FROM pilot_pcs WHERE agent=?').get(agent);
+      return row?.owner ? 'active' : 'pending';
+    });
+  }
+
+  // Gỡ PC khỏi chủ máy (chủ máy tự gỡ, hoặc quản trị khi owner undefined): PC về trạng thái
+  // chưa kích hoạt, tắt cho thuê. Nơi gọi thu hồi token + ngắt WebSocket.
+  release(agent: string, owner?: string) {
+    transaction(this.db, () => {
+      if (this.db.prepare('SELECT 1 FROM pilot_leases WHERE agent=?').get(agent)) {
+        throw new PilotError(409, 'PC đang có phiên thuê hoặc chờ xác nhận sạch');
+      }
+      const row = this.db.prepare(`UPDATE pilot_pcs SET owner=NULL,enabled=0
+        WHERE agent=?1 AND owner IS NOT NULL AND (?2 IS NULL OR owner=?2) RETURNING claim`).get(agent, owner ?? null);
+      if (!row) throw new PilotError(owner ? 403 : 404, 'PC unavailable');
+      this.db.prepare('DELETE FROM pilot_tray_login WHERE claim=?').run(row.claim as Uint8Array);
+    });
   }
 
   // PC đã có chủ chỉ được ghép nối qua luồng pilot (có hạn ngắt), không qua API cũ.

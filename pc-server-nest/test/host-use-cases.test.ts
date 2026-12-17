@@ -119,7 +119,7 @@ test('public TCP checks reject local, private, carrier NAT and invalid peers', (
 });
 
 test('SQLite returns the latest nonempty STUN observation for the same agent', (t) => {
-  const settings = new Settings('agent', 'api', ':memory:');
+  const settings = new Settings('api', ':memory:');
   const database = new Database(settings);
   t.after(() => database.onApplicationShutdown());
   const hosts = new HostsSqlite(database, settings);
@@ -166,7 +166,7 @@ test('revoking a grant while Headscale issues a key prevents returning that key'
 });
 
 test('SQLite migrates Go pairing schema v1 and keeps enrolled clients and grants', (t) => {
-  const settings = new Settings('agent', 'api', ':memory:');
+  const settings = new Settings('api', ':memory:');
   const database = new Database(settings);
   t.after(() => database.onApplicationShutdown());
   const db = database.connection;

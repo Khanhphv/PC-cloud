@@ -83,6 +83,12 @@ CREATE TABLE IF NOT EXISTS pilot_grant_requests(request_id TEXT PRIMARY KEY NOT 
 -- lúc lên hình, không suy từ pilot_sessions vì grant() xóa dòng đó) và danh sách bị thu hồi.
 CREATE TABLE IF NOT EXISTS pilot_signup_trials(discord TEXT PRIMARY KEY NOT NULL,renter TEXT NOT NULL,agent TEXT NOT NULL,used INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pilot_signup_blocked(discord TEXT PRIMARY KEY NOT NULL);
+-- Token riêng của từng agent (thay AGENT_TOKEN dùng chung, 2026-12-18). Cấp qua
+-- POST /api/v1/agents/enroll khi PC đã có chủ; lưu sha256, hết hạn theo giây (src/hosts/agent-tokens.ts).
+CREATE TABLE IF NOT EXISTS agent_tokens(hash BLOB PRIMARY KEY NOT NULL,agent TEXT NOT NULL,expires INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_agent_tokens_agent ON agent_tokens(agent);
+-- Chủ máy bị quản trị bỏ vai trò: không tự cấp lại vai trò khi đăng nhập từ tray.
+CREATE TABLE IF NOT EXISTS pilot_owner_blocked(discord TEXT PRIMARY KEY NOT NULL);
 CREATE TABLE IF NOT EXISTS attempt_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   attempt TEXT NOT NULL, agent TEXT NOT NULL,

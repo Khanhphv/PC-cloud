@@ -4,6 +4,8 @@ import {
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AgentSocket } from './agent-socket';
+import { AgentEnrollController } from './hosts/agent-enroll.controller';
+import { AgentTokens } from './hosts/agent-tokens';
 import { Database } from './database';
 import { ClientApiController } from './hosts/client-api.controller';
 import { ListClientHosts } from './hosts/host-directory.use-case';
@@ -67,11 +69,11 @@ class AgentsController {
 @Module({
   controllers: [
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
-    PilotClientController, WebLoginController, AdminLoginController, WebApiController, SpaController,
+    PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, SpaController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
-    AttemptEvents, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
+    AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
     {
       provide: ListClientHosts,
       inject: [HostsSqlite, AgentSocket],
