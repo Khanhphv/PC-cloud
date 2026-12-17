@@ -22,8 +22,17 @@ async function main() {
       legacyPublic: process.env.PC_CLOUD_LEGACY_PUBLIC === '1',
       releaseCatalog: process.env.RELEASE_CATALOG,
       updateKey: process.env.PC_CLOUD_UPDATE_KEY,
+      discord: {
+        clientId: process.env.DISCORD_CLIENT_ID,
+        secret: process.env.DISCORD_CLIENT_SECRET,
+        webRedirect: process.env.DISCORD_WEB_REDIRECT_URI,
+      },
+      adminDiscordIds: (process.env.PC_CLOUD_ADMIN_DISCORD_ID ?? '').split(',').map((id) => id.trim()).filter(Boolean),
     },
   );
+  if (!settings.options.adminDiscordIds?.length) {
+    console.warn('PC_CLOUD_ADMIN_DISCORD_ID trống: không ai vào được /app/admin (mời, cấp lượt, thu hồi pilot).');
+  }
   if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true });
 
   const port = Number(process.env.PORT ?? '8081');

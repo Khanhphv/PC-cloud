@@ -56,6 +56,31 @@ CREATE TABLE IF NOT EXISTS update_policy (
 );
 `;
 
+// Bảng pilot giữ nguyên tên và cột như server Go (pc-server/pilot_sessions.go) để
+// một bản sao DB của server Go mở thẳng được bằng server Nest (xem migrate-go-db.ts).
+// Mọi thời điểm *_ms, wait_until, deadline tính bằng mili giây; expires/updated bằng giây.
+export const pilotSchema = `
+CREATE TABLE IF NOT EXISTS pilot_discord_accounts(discord_id TEXT PRIMARY KEY NOT NULL,renter TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS pilot_logins(token_hash BLOB PRIMARY KEY NOT NULL,discord_id TEXT NOT NULL,renter TEXT NOT NULL,expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pilot_grants(renter TEXT NOT NULL,agent TEXT NOT NULL,minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 1440),PRIMARY KEY(renter,agent));
+CREATE TABLE IF NOT EXISTS pilot_sessions(renter TEXT NOT NULL,agent TEXT NOT NULL,attempt TEXT NOT NULL UNIQUE,minutes INTEGER NOT NULL,wait_until INTEGER NOT NULL,deadline INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(renter,agent));
+CREATE TABLE IF NOT EXISTS pilot_owners(discord TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS pilot_pcs(agent TEXT PRIMARY KEY,install_hash BLOB NOT NULL,claim BLOB UNIQUE NOT NULL,owner TEXT,name TEXT NOT NULL DEFAULT '',price REAL NOT NULL DEFAULT 0,minutes INTEGER NOT NULL DEFAULT 10,enabled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS pilot_tray_login(claim BLOB PRIMARY KEY NOT NULL,status TEXT NOT NULL,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pilot_web_flow(state TEXT PRIMARY KEY,verifier TEXT NOT NULL,claim BLOB,expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pilot_web_sessions(hash BLOB PRIMARY KEY,discord TEXT NOT NULL,expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pilot_leases(agent TEXT PRIMARY KEY NOT NULL,attempt TEXT UNIQUE NOT NULL,phase TEXT NOT NULL,until_ms INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pilot_grant_requests(request_id TEXT PRIMARY KEY NOT NULL);
+CREATE TABLE IF NOT EXISTS attempt_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  attempt TEXT NOT NULL, agent TEXT NOT NULL,
+  source TEXT NOT NULL,  -- server | host | client | owner | admin
+  kind TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+  at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attempt_events ON attempt_events(attempt, id);
+`;
+
 export const pairingSchemaV1 = `
 CREATE TABLE clients (
   client_id TEXT PRIMARY KEY NOT NULL,

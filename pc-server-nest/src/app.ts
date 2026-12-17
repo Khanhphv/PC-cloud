@@ -28,6 +28,17 @@ import { AgentQueries } from './operations/agent-queries';
 import { OperationsController } from './operations/operations.controller';
 import { Settings } from './settings';
 import { Telemetry } from './telemetry';
+import { AttemptEvents } from './pilot/attempt-events';
+import { DiscordOAuth } from './pilot/discord-oauth';
+import { PilotAccounts } from './pilot/pilot-accounts';
+import { PilotClientController } from './pilot/pilot-client.controller';
+import { PilotHosts } from './pilot/pilot-hosts';
+import { PilotLeases } from './pilot/pilot-leases';
+import { PilotSessions } from './pilot/pilot-sessions';
+import { SpaController } from './web/spa.controller';
+import { WebApiController } from './web/web-api.controller';
+import { WebAuth } from './web/web-auth';
+import { WebLoginController } from './web/web-login.controller';
 
 @Controller('api/agents')
 class AgentsController {
@@ -52,9 +63,13 @@ class AgentsController {
 }
 
 @Module({
-  controllers: [AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController],
+  controllers: [
+    AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
+    PilotClientController, WebLoginController, WebApiController, SpaController,
+  ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
+    AttemptEvents, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, WebAuth,
     {
       provide: ListClientHosts,
       inject: [HostsSqlite, AgentSocket],

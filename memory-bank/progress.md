@@ -11,7 +11,7 @@
 | 3 | Chạy thật trên PC Windows, sửa các điểm chưa kiểm chứng | ⏳ Đang làm |
 | 4 | Đo đường truyền trực tiếp khách ↔ host bằng UDP (RTT, jitter, bitrate) | ⏸️ Tạm hoãn |
 | 5 | Phiên thuê: khóa/mở máy, giới hạn thời gian, reset sau phiên | ⬜ Chưa bắt đầu |
-| 6 | Backend Laravel: tài khoản, ví, thanh toán VietQR, tính tiền theo phút | ⬜ Chưa bắt đầu |
+| 6 | Backend NestJS + web quản trị: tài khoản, ví, thanh toán VietQR, tính tiền theo phút (`docs/web-plan.md`) | ⏳ P0 (T1–T10) đã code + test tự động trong `pc-server-nest` (2026-12-17), chưa deploy/test thật |
 | 7 | Mở rộng ra tiệm net: diskless, nhiều máy một IP, chia băng thông upload | ⬜ Chưa bắt đầu |
 
 ## Những điểm chưa kiểm chứng trên Windows thật

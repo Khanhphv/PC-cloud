@@ -1,0 +1,28 @@
+# Server chính (NestJS) — thay pc-server/ (Go). Chạy: docker compose up -d --build
+# Biến môi trường trong .env (copy từ .env.example). Dùng cùng cổng 8080 với server Go nên
+# Caddy (pc-server/headscale/Caddyfile, upstream host.docker.internal:8080) không cần sửa:
+# cutover = dừng compose Go, chuyển DB (README § Chuyển từ server Go), bật compose này.
+services:
+  server:
+    build: .
+    container_name: pc-server-nest
+    restart: unless-stopped
+    environment:
+      AGENT_TOKEN: ${AGENT_TOKEN:?cần AGENT_TOKEN trong .env}
+      API_TOKEN: ${API_TOKEN:?cần API_TOKEN trong .env}
+      PC_CLOUD_PROXY_SECRET: ${PC_CLOUD_PROXY_SECRET:-}
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_LOGIN_SERVER: ${TS_LOGIN_SERVER:-}
+      HEADSCALE_CLIENT_API_KEY: ${HEADSCALE_CLIENT_API_KEY:-}
+      HEADSCALE_CLIENT_USER_ID: ${HEADSCALE_CLIENT_USER_ID:-}
+      PC_CLOUD_AUTO_GRANT_HOSTS: ${PC_CLOUD_AUTO_GRANT_HOSTS:-0}
+      RELEASE_CATALOG: ${RELEASE_CATALOG:-}
+      PC_CLOUD_UPDATE_KEY: ${PC_CLOUD_UPDATE_KEY:-}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+      DISCORD_WEB_REDIRECT_URI: ${DISCORD_WEB_REDIRECT_URI:-}
+      PC_CLOUD_ADMIN_DISCORD_ID: ${PC_CLOUD_ADMIN_DISCORD_ID:-}
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data          # SQLite ở ./data/pcdata.db (thư mục cần quyền ghi cho UID 1000)

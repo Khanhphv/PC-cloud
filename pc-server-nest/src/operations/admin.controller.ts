@@ -12,6 +12,7 @@ import { formatTimestamp, Telemetry } from '../telemetry';
 import { AdminSqlite } from './admin-sqlite';
 import { AgentQueries } from './agent-queries';
 import { RecentLogs } from './recent-logs';
+import { WebAuth } from '../web/web-auth';
 
 const htmlCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const updateCSP = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
@@ -30,7 +31,7 @@ nav{display:flex;gap:1rem;flex-wrap:wrap}section{margin:1rem 0;padding:1rem;bord
 table{border-collapse:collapse;width:100%;background:white}td,th{border:1px solid #d7dde5;padding:.5rem;text-align:left}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:white;padding:.65rem}form{display:inline}
 </style><nav><a href="/admin/devices">Thiết bị host</a><a href="/admin/clients">Quyền client</a>
-<a href="/admin/logs">Log server</a><a href="/admin/logs/devices">Log thiết bị</a><a href="/admin/updates">Cập nhật</a></nav>
+<a href="/app/admin">Quản trị pilot</a><a href="/admin/logs">Log server</a><a href="/admin/logs/devices">Log thiết bị</a><a href="/admin/updates">Cập nhật</a></nav>
 <main><h1>${h(title)}</h1>${content}</main></html>`;
 }
 
@@ -52,6 +53,7 @@ export class AdminController {
     private readonly sockets: AgentSocket,
     private readonly telemetry: Telemetry,
     private readonly log: RecentLogs,
+    private readonly web: WebAuth,
   ) {}
 
   @Get('devices')
@@ -171,6 +173,8 @@ export class AdminController {
   private login(request: IncomingMessage, response: ServerResponse, tls = true) {
     response.setHeader('Cache-Control', 'no-store');
     if (tls && !isSecure(request, this.settings.proxySecret)) throw new ForbiddenException('HTTPS required');
+    // Quản trị đã đăng nhập Discord trên web vào được luôn, không cần Basic auth.
+    if (this.web.user(request)?.roles.includes('admin')) return;
     const match = request.headers.authorization?.match(/^Basic ([A-Za-z0-9+/]+=*)$/i);
     const supplied = match && Buffer.from(match[1], 'base64').toString('utf8');
     if (!matchingToken(supplied || undefined, 'admin:' + this.settings.apiToken)) {

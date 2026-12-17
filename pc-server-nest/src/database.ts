@@ -1,6 +1,6 @@
 import { Injectable, OnApplicationShutdown } from '@nestjs/common';
 import { DatabaseSync } from 'node:sqlite';
-import { schema } from './schema';
+import { pilotSchema, schema } from './schema';
 import { Settings } from './settings';
 
 @Injectable()
@@ -13,7 +13,7 @@ export class Database implements OnApplicationShutdown {
       this.connection.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;');
       this.connection.exec('BEGIN IMMEDIATE');
       try {
-        this.connection.exec(schema);
+        this.connection.exec(schema + pilotSchema);
         const columns = new Set(this.connection.prepare('PRAGMA table_info(agents)').all().map((column) => column.name));
         const additions = [
           ['host_json', 'TEXT'], ['connect_mode', 'TEXT'], ['connect_addr', 'TEXT'],

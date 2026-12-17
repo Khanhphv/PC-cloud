@@ -32,6 +32,38 @@ sim_dir=$(mktemp -d)
   PC_SIMULATOR_BIN="$sim_dir/pc-simulator" npm --prefix pc-server-nest test
 ```
 
+## Web quản trị 3 vai trò và pilot
+
+Kế hoạch tính năng: [`docs/web-plan.md`](../docs/web-plan.md). Đăng nhập Discord, một web app phân quyền theo vai trò:
+
+| Khu | Ai vào | Việc chính |
+|---|---|---|
+| `/app/me` | Người thuê (được mời) | Máy sẵn sàng, lượt thử, lịch sử phiên kèm mã lần kết nối, link tải app |
+| `/app/host` | Chủ máy (được mời, PC liên kết từ tray) | Trạng thái PC + lý do cần xử lý, tên/giá/lượt thử/bật cho thuê, xác nhận desktop sạch, giám sát CPU/GPU/RTT, test mạng |
+| `/app/admin` | Discord ID trong `PC_CLOUD_ADMIN_DISCORD_ID` | Mời/thu hồi, đội máy, cấp lượt thử, phiên đang chạy + ngắt, timeline từng lần kết nối, link sang log/cập nhật |
+
+- SPA React + Vite ở `web/`, build vào `dist/web-app` (`npm run build` build cả server lẫn web), server phục vụ tại `/app/`. `/admin/*` vẫn là các trang render từ server; quản trị đã đăng nhập Discord vào được không cần Basic auth.
+- API JSON cho SPA ở `/api/web/*` (`src/web/web-api.controller.ts`): yêu cầu HTTPS (TLS trực tiếp hoặc qua Caddy với `PC_CLOUD_PROXY_SECRET`), cookie phiên `__Host-pc-web` (8 giờ), chặn request ghi khác origin, kiểm tra vai trò ở mỗi request.
+- Luồng pilot chuyển từ server Go, **giữ nguyên đường dẫn và mã HTTP** để `pc-client`/`pc-agent` hiện tại không phải sửa: `/api/v1/pilot/discord|session|pair|hosts/:id/headscale-key`, `/pilot/login|callback|connect`, `/owner` (chuyển sang `/app/host`), WebSocket `X-PC-Install`/`X-PC-Claim`, `pilot.status`, `pilot.lease`, `pilot.lease-ack`. Mã ở `src/pilot/`.
+- Bảng `attempt_events` ghi timeline mỗi lần kết nối (giữ máy, host xác nhận, ghép nối, hình đầu, hết hạn, ngắt, dọn), giữ 90 ngày.
+
+Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_WEB_REDIRECT_URI` (https, path `/pilot/callback`), `PC_CLOUD_ADMIN_DISCORD_ID` (nhiều ID phân cách bằng dấu phẩy).
+
+## Chuyển từ server Go
+
+`docker-compose.yml` dùng cùng cổng `8080` với compose của server Go, nên Caddy không cần sửa.
+
+1. Dừng hẳn server Go: `(cd pc-server && docker compose down)` (dừng sạch để SQLite gộp WAL vào file chính; script mở DB nguồn chỉ đọc). Kiểm tra `.env` có `PC_CLOUD_ADMIN_DISCORD_ID` — thiếu thì không ai quản trị pilot được trên web mới.
+2. Chuyển DB (bản sao nhất quán, kiểm tra số dòng các bảng pilot, không ghi đè DB đích đã có):
+
+   ```sh
+   cd pc-server-nest && mkdir -p data && cp ../pc-server/.env .env   # rồi bổ sung biến theo .env.example
+   docker compose build
+   docker compose run --rm -v "$PWD/../pc-server/data:/old:ro" server node dist/src/migrate-go-db.js /old/pcdata.db /data/pcdata.db
+   ```
+3. `docker compose up -d`, xác nhận agent kết nối lại (`/app/admin` → Đội máy) và chạy lại các ca nghiệm thu pilot.
+4. Quay lại server Go nếu cần: `docker compose down` ở đây rồi `docker compose up -d` ở `pc-server/` (DB Go không bị đổi).
+
 ## Headscale trên staging
 
 Headscale và DERP chạy như các dịch vụ riêng. Cấu hình Caddy của staging chuyển tiếp HTTPS và WSS đến cổng NestJS. Caddy ghi đè `X-PC-Cloud-Proxy` và `X-PC-Cloud-Peer` như trong [Caddyfile của server Go](../pc-server/headscale/Caddyfile).

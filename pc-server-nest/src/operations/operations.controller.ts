@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import { AgentSocket } from '../agent-socket';
 import { validPin } from '../hosts/pair-host.use-case';
+import { PilotHosts } from '../pilot/pilot-hosts';
 import { matchingToken } from '../request-security';
 import { Settings } from '../settings';
 import { VersionPolicy } from '../updates/version-policy';
@@ -21,6 +22,7 @@ export class OperationsController {
     private readonly agents: AgentQueries,
     private readonly sockets: AgentSocket,
     private readonly policy: VersionPolicy,
+    private readonly pilotHosts: PilotHosts,
   ) {}
 
   @Get('agents/:id')
@@ -140,6 +142,8 @@ export class OperationsController {
       throw new HttpException({ error: 'PIN phải có 4 chữ số' }, 400);
     }
     if (!this.sockets.isOnline(id)) throw new HttpException({ error: 'agent không online' }, 404);
+    // PC pilot đã có chủ chỉ ghép nối qua luồng pilot (có hạn ngắt tại host).
+    if (this.pilotHosts.owned(id)) throw new HttpException({ error: 'PC thuộc pilot' }, 403);
     const result = await this.sockets.pair(id, { pin, name });
     if (result.status !== 200) throw new HttpException(result.body, result.status);
     return result.body;

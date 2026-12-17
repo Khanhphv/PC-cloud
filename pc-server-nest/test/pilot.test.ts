@@ -1,0 +1,460 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test, TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import WebSocket from 'ws';
+import { createApp } from '../src/app';
+import { migrateGoDatabase } from '../src/migrate-go-db';
+import { pairingSchemaV1, pilotSchema } from '../src/schema';
+import { Settings } from '../src/settings';
+
+const proxy = 'proxy-secret';
+const secure = { 'X-PC-Cloud-Proxy': proxy };
+const identities: Record<string, string> = {
+  'admin-code': '100', 'owner-code': '200', 'other-owner-code': '201', 'renter-code': '300', 'renter2-code': '301', 'stranger-code': '999',
+};
+
+// Discord giả: mã OAuth → access token → user ID.
+async function fakeDiscord(t: TestContext) {
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => { body += chunk; });
+    request.on('end', () => {
+      if (request.url === '/oauth2/token') {
+        const code = new URLSearchParams(body).get('code') ?? '';
+        if (!identities[code]) return response.writeHead(400).end();
+        return response.writeHead(200).end(JSON.stringify({ access_token: 'token-' + code }));
+      }
+      const code = request.headers.authorization?.replace('Bearer token-', '') ?? '';
+      if (request.url === '/users/@me' && identities[code]) return response.writeHead(200).end(JSON.stringify({ id: identities[code] }));
+      response.writeHead(401).end();
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const address = server.address() as { port: number };
+  return `http://127.0.0.1:${address.port}`;
+}
+
+async function pilotServer(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-pilot-'));
+  const database = join(dir, 'pilot.db');
+  const apiBase = await fakeDiscord(t);
+  const settings = new Settings('test-agent', 'test-api', database, proxy, {}, false, {
+    discord: { clientId: 'client', secret: 'secret', webRedirect: 'https://pc.test/pilot/callback', apiBase },
+    adminDiscordIds: ['100'],
+  });
+  const app = await createApp(settings, false);
+  await app.listen(0, '127.0.0.1');
+  const url = await app.getUrl();
+  const db = new DatabaseSync(database);
+  t.after(async () => {
+    db.close();
+    await app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { url, ws: url.replace('http:', 'ws:') + '/ws', db };
+}
+
+function cookieFrom(response: Response, name: string): string | undefined {
+  for (const cookie of response.headers.getSetCookie()) {
+    const [pair] = cookie.split(';');
+    if (pair.startsWith(name + '=')) return pair.slice(name.length + 1);
+  }
+  return undefined;
+}
+
+// Đăng nhập web đầy đủ qua /pilot/login → Discord → /pilot/callback, trả cookie phiên.
+async function webLogin(url: string, code: string, proof?: string) {
+  const start = await fetch(url + '/pilot/login', {
+    method: proof ? 'POST' : 'GET', redirect: 'manual',
+    headers: { ...secure, ...(proof ? { 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': 'same-origin' } : {}) },
+    body: proof ? 'proof=' + proof : undefined,
+  });
+  assert.equal(start.status, 303);
+  const location = new URL(start.headers.get('location')!);
+  assert.equal(location.host, 'discord.com');
+  assert.equal(location.searchParams.get('code_challenge_method'), 'S256');
+  const state = cookieFrom(start, '__Host-pc-state')!;
+  const callback = await fetch(url + `/pilot/callback?state=${state}&code=${code}`, {
+    redirect: 'manual', headers: { ...secure, Cookie: '__Host-pc-state=' + state },
+  });
+  return { status: callback.status, location: callback.headers.get('location'), session: cookieFrom(callback, '__Host-pc-web') };
+}
+
+function web(url: string, session: string) {
+  return async (path: string, method = 'GET', body?: unknown) => {
+    const response = await fetch(url + '/api/web' + path, {
+      method, headers: { ...secure, Cookie: '__Host-pc-web=' + session, 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    return { status: response.status, body: text && response.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text };
+  };
+}
+
+async function clientToken(url: string, code: string) {
+  const response = await fetch(url + '/api/v1/pilot/discord', {
+    method: 'POST', headers: { ...secure, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, verifier: 'v'.repeat(43) }),
+  });
+  return { status: response.status, token: response.status === 200 ? (await response.json()).token as string : '' };
+}
+
+function client(url: string, token: string) {
+  return async (path: string, method = 'GET', body?: unknown) => {
+    const response = await fetch(url + '/api/v1/pilot' + path, {
+      method, headers: { ...secure, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    return { status: response.status, body: text && response.status < 300 ? JSON.parse(text) : text };
+  };
+}
+
+interface Agent { socket: WebSocket; messages: Array<{ type: string; data: Record<string, unknown> }> }
+
+async function connectAgent(ws: string, id: string, install: string, claim: string): Promise<Agent> {
+  const socket = new WebSocket(ws, { headers: {
+    ...secure, Authorization: 'Bearer test-agent', 'X-Agent-ID': id, 'X-PC-Install': install, 'X-PC-Claim': claim,
+  } });
+  const messages: Agent['messages'] = [];
+  socket.on('message', (data) => messages.push(JSON.parse(data.toString())));
+  await once(socket, 'open');
+  t_sockets.push(socket);
+  // Agent thật luôn gửi hello đầu tiên (tạo bản ghi trong bảng agents).
+  socket.send(JSON.stringify({ type: 'hello', data: { agent_version: '1.0', machine: { hostname: id, ram_total_mb: 16384 } } }));
+  return { socket, messages };
+}
+const t_sockets: WebSocket[] = [];
+
+async function eventually<T>(check: () => T | Promise<T>): Promise<T> {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    try {
+      return await check();
+    } catch (error) {
+      if (Date.now() >= deadline) throw error;
+      await delay(30);
+    }
+  }
+}
+
+function health(agent: Agent, extra: object = {}) {
+  agent.socket.send(JSON.stringify({ type: 'host.health', data: {
+    uuid: 'uuid-1', api_ok: true, port: 47989, desktop: true, pilot_lease_gate: true, ...extra,
+  } }));
+}
+
+async function lastLease(agent: Agent, phase: string) {
+  return eventually(() => {
+    const lease = agent.messages.filter((m) => m.type === 'pilot.lease').at(-1);
+    assert.equal(lease?.data.phase, phase);
+    return lease!.data as { attempt: string; phase: string; until: number };
+  });
+}
+
+const hex = (byte: string) => byte.repeat(64);
+// X-PC-Claim là sha256(claim) do agent gửi; tray gửi claim gốc qua /pilot/connect.
+const claimProof = hex('c');
+const claimDigest = createHash('sha256').update(Buffer.from(claimProof, 'hex')).digest('hex');
+
+test('web login gives each Discord account its roles and rejects uninvited or cross-origin access', async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const { url } = await pilotServer(t);
+  const admin = await webLogin(url, 'admin-code');
+  assert.equal(admin.status, 303);
+  assert.equal(admin.location, '/app/');
+  const api = web(url, admin.session!);
+  assert.deepEqual((await api('/me')).body, { discord_id: '100', roles: ['admin'] });
+
+  assert.equal((await webLogin(url, 'stranger-code')).status, 403);
+  assert.equal((await api('/admin/invites', 'POST', { discord: '300', role: 'renter' })).status, 200);
+  assert.equal((await api('/admin/invites', 'POST', { discord: '300', role: 'renter' })).status, 200, 'mời lại không lỗi');
+  assert.equal((await api('/admin/invites', 'POST', { discord: 'abc', role: 'renter' })).status, 400);
+  assert.equal((await api('/admin/invites', 'POST', { discord: '200', role: 'owner' })).status, 200);
+  assert.equal((await api('/admin/users')).body.renters.length, 1);
+
+  const renter = await webLogin(url, 'renter-code');
+  assert.equal(renter.status, 303);
+  const renterApi = web(url, renter.session!);
+  assert.deepEqual((await renterApi('/me')).body.roles, ['renter']);
+  assert.equal((await renterApi('/admin/users')).status, 403);
+  assert.equal((await renterApi('/host/pcs')).status, 403);
+  assert.equal((await renterApi('/renter/overview')).status, 200);
+
+  const crossSite = await fetch(url + '/api/web/admin/invites', {
+    method: 'POST', headers: { ...secure, Cookie: '__Host-pc-web=' + admin.session, 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ discord: '301', role: 'renter' }),
+  });
+  assert.equal(crossSite.status, 403);
+  const plain = await fetch(url + '/api/web/me', { headers: { Cookie: '__Host-pc-web=' + admin.session } });
+  assert.equal(plain.status, 403, 'không qua TLS');
+  const logout = await fetch(url + '/pilot/logout', { method: 'POST', headers: { ...secure, Cookie: '__Host-pc-web=' + admin.session, 'Sec-Fetch-Site': 'same-origin' } });
+  assert.equal(logout.status, 204);
+  assert.equal((await api('/me')).status, 401);
+});
+
+test('pilot PC registers by installation key, links to its owner from the tray and is configured on the web', async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const { url, ws } = await pilotServer(t);
+  const admin = web(url, (await webLogin(url, 'admin-code')).session!);
+  await admin('/admin/invites', 'POST', { discord: '200', role: 'owner' });
+  await admin('/admin/invites', 'POST', { discord: '201', role: 'owner' });
+
+  const agent = await connectAgent(ws, 'host-1', hex('a'), claimDigest);
+  health(agent);
+  await eventually(() => assert.equal(agent.messages.find((m) => m.type === 'pilot.status')?.data.account, ''));
+
+  const reject = (headers: Record<string, string>) => new Promise<number | undefined>((resolve) => {
+    const socket = new WebSocket(ws, { headers: { Authorization: 'Bearer test-agent', 'X-Agent-ID': 'host-1', ...headers } });
+    socket.on('unexpected-response', (_req, res) => resolve(res.statusCode));
+    socket.on('open', () => { socket.terminate(); resolve(101); });
+  });
+  assert.equal(await reject({ ...secure, 'X-PC-Install': hex('b'), 'X-PC-Claim': claimDigest }), 403, 'khóa cài đặt khác');
+  assert.equal(await reject({ ...secure }), 403, 'PC pilot thiếu định danh');
+  assert.equal(await reject({ 'X-PC-Install': hex('a'), 'X-PC-Claim': claimDigest }), 403, 'không TLS');
+
+  const linked = await webLogin(url, 'owner-code', claimProof);
+  assert.equal(linked.status, 303);
+  assert.equal(linked.location, '/app/host');
+  assert.equal((await webLogin(url, 'other-owner-code', claimProof)).status, 409, 'PC đã thuộc chủ khác');
+  health(agent);
+  await eventually(() => {
+    const status = agent.messages.filter((m) => m.type === 'pilot.status').at(-1)!.data;
+    assert.equal(status.account, '200');
+    assert.equal(status.login_result, 'error', 'lần liên kết cuối bị từ chối vì PC đã có chủ');
+  });
+
+  const owner = web(url, linked.session!);
+  const [pc] = (await owner('/host/pcs')).body;
+  assert.equal(pc.agent, 'host-1');
+  assert.equal(pc.minutes, 10, 'mặc định lượt thử 10 phút');
+  assert.equal(pc.enabled, false);
+  assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'Máy A', price: 15000, minutes: 30, enabled: true })).status, 200);
+  assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'Máy A', price: -1, minutes: 30, enabled: true })).status, 400);
+  assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'x', price: Number.NaN, minutes: 30, enabled: true })).status, 400);
+  const other = web(url, (await webLogin(url, 'other-owner-code')).session!);
+  assert.equal((await other('/host/pcs/host-1', 'PUT', { name: 'Chiếm', price: 1, minutes: 5, enabled: true })).status, 403);
+  assert.deepEqual((await other('/host/pcs')).body, []);
+  assert.equal((await other('/host/pcs/host-1/metrics')).status, 403);
+  const [saved] = (await owner('/host/pcs')).body;
+  assert.equal(saved.name, 'Máy A');
+  assert.equal(saved.price, 15000);
+
+  // Ghép nối kiểu cũ (không có hạn ngắt) bị chặn với PC pilot đã có chủ.
+  const legacy = await fetch(url + '/api/agents/host-1/pair', {
+    method: 'POST', headers: { Authorization: 'Bearer test-api', 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: '1234' }),
+  });
+  assert.equal(legacy.status, 403);
+});
+
+async function rentablePc(t: TestContext) {
+  const server = await pilotServer(t);
+  const { url, ws, db } = server;
+  const admin = web(url, (await webLogin(url, 'admin-code')).session!);
+  for (const [discord, role] of [['200', 'owner'], ['300', 'renter'], ['301', 'renter']]) {
+    await admin('/admin/invites', 'POST', { discord, role });
+  }
+  const agent = await connectAgent(ws, 'host-1', hex('a'), claimDigest);
+  const owner = web(url, (await webLogin(url, 'owner-code', claimProof)).session!);
+  await owner('/host/pcs/host-1', 'PUT', { name: 'Máy A', price: 15000, minutes: 30, enabled: true });
+  db.prepare("UPDATE agents SET connect_mode='tailscale', connect_addr='100.64.0.9' WHERE agent_id='host-1'").run();
+  health(agent);
+  await eventually(() => assert.ok(agent.messages.some((m) => m.type === 'pilot.status')));
+  for (const discord of ['300', '301']) {
+    assert.equal((await admin('/admin/grants', 'POST', { discord, agent: 'host-1', request: 'request-' + discord + '-0000000' })).status, 200);
+  }
+  const renter = client(url, (await clientToken(url, 'renter-code')).token);
+  const renter2 = client(url, (await clientToken(url, 'renter2-code')).token);
+  return { ...server, admin, owner, agent, renter, renter2 };
+}
+
+test('renter session runs reserve, pair, first frame, deadline, stop and owner cleanup with a timeline', { timeout: 20_000 }, async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const { url, admin, owner, agent, renter, renter2 } = await rentablePc(t);
+  assert.equal((await clientToken(url, 'stranger-code')).status, 403, 'chưa được mời');
+
+  const catalog = await renter('/session?catalog=1');
+  assert.equal(catalog.status, 200);
+  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000 }]);
+  assert.equal(catalog.body.status, 'available');
+  assert.equal((await admin('/admin/grants', 'POST', { discord: '300', agent: 'host-1', request: 'request-again-00000' })).status, 409);
+
+  // Hai người cùng giữ máy: đúng một người thắng.
+  const [first, second] = await Promise.all([renter('/session/reserve', 'POST'), renter2('/session/reserve', 'POST')]);
+  assert.deepEqual([first.status, second.status].sort(), [200, 409]);
+  const winner = first.status === 200 ? renter : renter2;
+  const loser = first.status === 200 ? renter2 : renter;
+  const attempt = (first.status === 200 ? first : second).body.attempt as string;
+  assert.equal((first.status === 200 ? first : second).body.status, 'arming');
+  assert.equal((await loser('/session/reserve', 'POST')).status, 409);
+
+  const arming = await lastLease(agent, 'arming');
+  assert.equal(arming.attempt, attempt);
+  agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: arming }));
+  await eventually(async () => assert.equal((await winner('/session')).body.status, 'pending'));
+
+  // Ghép nối Moonlight qua agent trong lần kết nối đang giữ.
+  const pairing = winner('/pair', 'POST', { pin: '1234', attempt, attempt_id: '11111111-2222-4333-8444-555555555555' });
+  const request = await eventually(() => {
+    const message = agent.messages.find((m) => m.type === 'sunshine.pair');
+    assert.ok(message);
+    return message!.data;
+  });
+  assert.equal(request.name, 'pc-cloud-' + attempt);
+  agent.socket.send(JSON.stringify({ type: 'sunshine.pair.result', data: { req_id: request.req_id, ok: true } }));
+  assert.equal((await pairing).status, 200);
+  assert.equal((await loser('/pair', 'POST', { pin: '1234', attempt, attempt_id: '11111111-2222-4333-8444-555555555556' })).status, 403);
+
+  assert.equal((await winner('/session/frame?attempt=stale', 'POST')).status, 409);
+  const frame = await winner('/session/frame?attempt=' + attempt, 'POST');
+  assert.equal(frame.body.status, 'committing');
+  const committing = await lastLease(agent, 'committing');
+  assert.ok(committing.until > Date.now() + 29 * 60_000);
+  agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: { ...arming } }), () => undefined); // xác nhận cũ: bỏ qua
+  agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: committing }));
+  const active = await eventually(async () => {
+    const state = (await winner('/session')).body;
+    assert.equal(state.status, 'active');
+    return state;
+  });
+  assert.equal(active.deadline, committing.until);
+
+  const sessions = (await admin('/admin/sessions')).body;
+  assert.equal(sessions[0].attempt, attempt);
+  assert.equal(sessions[0].phase, 'running');
+  assert.equal((await admin(`/admin/sessions/${attempt}/stop`, 'POST')).status, 200);
+  const cleanup = await lastLease(agent, 'cleanup');
+  agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: { ...cleanup, committed: cleanup.until } }));
+  const [dirty] = await eventually(async () => {
+    const pcs = (await owner('/host/pcs')).body;
+    assert.equal(pcs[0].lease?.phase, 'dirty');
+    assert.equal(pcs[0].state, 'needs_action');
+    return pcs;
+  });
+  assert.equal((await owner('/host/pcs/host-1/clean', 'POST', { attempt: 'other' })).status, 403);
+  assert.equal((await owner('/host/pcs/host-1/clean', 'POST', { attempt: dirty.lease.attempt })).status, 200);
+  assert.equal((await owner('/host/pcs')).body[0].lease, null);
+  assert.equal((await winner('/session')).body.status, 'expired', 'quản trị ngắt: lượt kết thúc ngay');
+  const after = (await loser('/session?catalog=1')).body;
+  assert.equal(after.status, 'available');
+  assert.deepEqual(after.offers.map((offer: { agent: string }) => offer.agent), ['host-1'], 'PC quay lại danh sách sau khi dọn');
+
+  const timeline = (await admin(`/admin/attempts/${attempt}/events`)).body.map((e: { kind: string }) => e.kind);
+  for (const kind of ['reserve', 'armed', 'pair', 'frame', 'running', 'stop', 'dirty', 'clean']) assert.ok(timeline.includes(kind), kind);
+});
+
+test('revoking a renter stops the running lease and invalidates the client login', async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const { admin, owner, agent, renter, renter2 } = await rentablePc(t);
+  const reserved = await renter('/session/reserve', 'POST');
+  assert.equal(reserved.status, 200);
+  await lastLease(agent, 'arming');
+  const revoked = await admin('/admin/revoke', 'POST', { discord: '300' });
+  assert.deepEqual(revoked.body, { ok: true, stopped: 1 });
+  const cleanup = await lastLease(agent, 'cleanup');
+  assert.equal(cleanup.attempt, reserved.body.attempt);
+  assert.equal((await renter('/session')).status, 401);
+  agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: cleanup }));
+  await eventually(async () => assert.equal((await owner('/host/pcs')).body[0].lease?.phase, 'dirty'));
+  assert.equal((await owner('/host/pcs/host-1/clean', 'POST', { attempt: cleanup.attempt })).status, 200);
+  const offers = (await renter2('/session?catalog=1')).body;
+  assert.deepEqual(offers.offers.map((offer: { agent: string }) => offer.agent), ['host-1'], 'người thuê khác giữ được máy ngay sau khi dọn');
+  assert.equal((await renter2('/session/reserve', 'POST')).status, 200);
+
+  // Giữa phiên thuê: chủ máy không chạy được speedtest/refresh, quản trị không bỏ được vai trò chủ máy.
+  assert.equal((await owner('/host/pcs/host-1/network-test', 'POST')).status, 409);
+  assert.equal((await admin('/admin/owners/200', 'DELETE')).status, 409);
+  const second = (await admin('/admin/sessions')).body[0].attempt;
+  assert.equal((await admin(`/admin/sessions/${second}/stop`, 'POST')).status, 200);
+  const stopped = await eventually(async () => {
+    const lease = await lastLease(agent, 'cleanup');
+    assert.equal(lease.attempt, second);
+    return lease;
+  });
+  agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: stopped }));
+  await eventually(async () => assert.equal((await owner('/host/pcs')).body[0].lease?.phase, 'dirty'));
+  assert.equal((await admin('/admin/owners/200', 'DELETE')).status, 409, 'còn chờ xác nhận sạch');
+  assert.equal((await owner('/host/pcs/host-1/clean', 'POST', { attempt: second })).status, 200);
+  assert.equal((await admin('/admin/owners/200', 'DELETE')).status, 200);
+  assert.ok(!(await admin('/admin/pcs')).body.pcs[0].enabled, 'PC của chủ máy bị bỏ vai trò thôi cho thuê');
+  assert.deepEqual((await renter2('/session?catalog=1')).body.offers, []);
+});
+
+test('SPA is served under /app with a strict CSP and asset paths cannot escape the build', async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const dir = mkdtempSync(join(tmpdir(), 'pc-web-'));
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'index.html'), '<!doctype html><div id="root"></div>');
+  writeFileSync(join(dir, 'assets', 'app-1.js'), 'console.log(1)');
+  const previous = process.env.PC_CLOUD_WEB_DIR;
+  process.env.PC_CLOUD_WEB_DIR = dir;
+  t.after(() => {
+    process.env.PC_CLOUD_WEB_DIR = previous;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const { url } = await pilotServer(t);
+  const page = await fetch(url + '/app/host');
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy')!, /script-src 'self'/);
+  const asset = await fetch(url + '/app/assets/app-1.js');
+  assert.equal(asset.headers.get('content-type'), 'text/javascript; charset=utf-8');
+  assert.equal((await fetch(url + '/app/assets/..%2F..%2Fpilot.db')).status, 404);
+  assert.equal((await fetch(url + '/', { redirect: 'manual' })).headers.get('location'), '/app/');
+  assert.equal((await fetch(url + '/owner', { redirect: 'manual' })).headers.get('location'), '/app/host');
+  process.env.PC_CLOUD_WEB_DIR = join(dir, 'missing');
+  assert.equal((await fetch(url + '/app/')).status, 503);
+});
+
+test('settings reject invalid admin IDs and web redirect URLs', () => {
+  assert.throws(() => new Settings('a', 'b', ':memory:', '', {}, false, { adminDiscordIds: ['admin'] }));
+  assert.throws(() => new Settings('a', 'b', ':memory:', '', {}, false, { discord: { webRedirect: 'http://pc.test/pilot/callback' } }));
+  assert.throws(() => new Settings('a', 'b', ':memory:', '', {}, false, { discord: { webRedirect: 'https://pc.test/other' } }));
+  assert.ok(new Settings('a', 'b', ':memory:', '', {}, false, { adminDiscordIds: ['1'] }).isAdmin('1'));
+});
+
+test('Go database migrates to Nest with pilot owners, PCs, grants and leases intact', async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const dir = mkdtempSync(join(tmpdir(), 'pc-migrate-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, 'go.db');
+  const go = new DatabaseSync(source);
+  // Dạng DB của server Go: agents chưa có cột kết nối, pairing v1, bảng pilot cùng tên.
+  go.exec(`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, hostname TEXT, version TEXT, cpu_model TEXT, ram_mb INTEGER,
+      gpu_name TEXT, gpu_vendor TEXT, gpu_encoder TEXT, hello_json TEXT, remote_addr TEXT, first_seen INTEGER, last_seen INTEGER);
+    PRAGMA journal_mode=WAL;` + pilotSchema.replace(/CREATE TABLE IF NOT EXISTS attempt_events[\s\S]*$/, '') + pairingSchemaV1 + `
+    INSERT INTO agents(agent_id,hostname) VALUES('host-1','PC A');
+    INSERT INTO pilot_owners VALUES('200');
+    INSERT INTO pilot_discord_accounts VALUES('300','renter-key');
+    INSERT INTO pilot_pcs(agent,install_hash,claim,owner,name,price,minutes,enabled) VALUES('host-1',x'01',x'02','200','Máy A',15000,30,1);
+    INSERT INTO pilot_grants VALUES('renter-key','host-1',30);
+    INSERT INTO pilot_sessions VALUES('renter-key','host-1','attempt-1',30,1,2);
+    INSERT INTO pilot_leases VALUES('host-1','attempt-1','dirty',2);`);
+  go.close();
+
+  const target = join(dir, 'nest.db');
+  const counts = migrateGoDatabase(source, target);
+  assert.deepEqual(counts, {
+    agents: 1, clients: 0, pilot_owners: 1, pilot_discord_accounts: 1, pilot_pcs: 1, pilot_grants: 1, pilot_sessions: 1, pilot_leases: 1,
+  });
+  assert.throws(() => migrateGoDatabase(source, target), /không ghi đè/);
+  const nest = new DatabaseSync(target, { readOnly: true });
+  t.after(() => nest.close());
+  assert.equal(nest.prepare('PRAGMA user_version').get()?.user_version, 2);
+  assert.equal(nest.prepare("SELECT name FROM pilot_pcs WHERE owner='200'").get()?.name, 'Máy A');
+  assert.ok(nest.prepare("SELECT 1 FROM sqlite_master WHERE name='attempt_events'").get());
+
+  const old = join(dir, 'old.db');
+  const legacyGrants = new DatabaseSync(old);
+  legacyGrants.exec('CREATE TABLE pilot_grants(renter TEXT PRIMARY KEY, agent TEXT, minutes INTEGER)');
+  legacyGrants.close();
+  assert.throws(() => migrateGoDatabase(old, join(dir, 'old-nest.db')), /khóa cũ/);
+});
