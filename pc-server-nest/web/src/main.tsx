@@ -4,13 +4,16 @@ import { api, ApiError, logout } from './api';
 import { allowedSection, homePath, Role } from './lib/format';
 import { AdminPage } from './pages/Admin';
 import { HostPage } from './pages/Host';
-import { LoginPage } from './pages/Login';
+import { ForcePasswordPage, LoginPage } from './pages/Login';
 import { RenterPage } from './pages/Renter';
 import './styles.css';
 
 interface Me {
-  discord_id: string;
+  discord_id: string | null;
   roles: Role[];
+  kind: 'discord' | 'local';
+  username: string | null;
+  must_change: boolean;
 }
 
 const sections: Array<{ path: string; role: Role; label: string }> = [
@@ -44,6 +47,7 @@ function App() {
 
   if (me === undefined) return <p className="loading">Đang tải…</p>;
   if (me === null || path === '/app/login') return <LoginPage signedIn={!!me} noRoles={!!me && me.roles.length === 0} />;
+  if (me.must_change) return <ForcePasswordPage />;
 
   const target = path === '/app' || path === '/app/' ? homePath(me.roles) : path;
   if (target !== path) {
@@ -62,12 +66,12 @@ function App() {
               onClick={(event) => { event.preventDefault(); navigate(section.path); }}>{section.label}</a>
           ))}
         </nav>
-        <span className="account">Discord {me.discord_id}</span>
+        <span className="account">{me.kind === 'local' ? 'Quản trị ' + me.username : 'Discord ' + me.discord_id}</span>
         <button className="ghost" onClick={() => void logout()}>Đăng xuất</button>
       </header>
       <main>
         {!allowedSection(path, me.roles) ? <p className="notice error">Tài khoản không có quyền vào khu này.</p>
-          : path.startsWith('/app/admin') ? <AdminPage />
+          : path.startsWith('/app/admin') ? <AdminPage local={me.kind === 'local'} />
           : path.startsWith('/app/host') ? <HostPage />
           : path.startsWith('/app/me') ? <RenterPage />
           : <p className="notice error">Không tìm thấy trang.</p>}

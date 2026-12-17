@@ -202,7 +202,7 @@ Kế hoạch `docs/pc-cloud-pilot-plan.md`, checklist `docs/pc-cloud-pilot-tasks
 
 ```bash
 # Server chính NestJS (Node ≥ 24; máy dev Windows chỉ có Node 20 → build/test trong Docker node:24)
-cd pc-server-nest && cp .env.example .env   # AGENT_TOKEN, API_TOKEN, PC_CLOUD_PROXY_SECRET, DISCORD_*, PC_CLOUD_ADMIN_DISCORD_ID...
+cd pc-server-nest && cp .env.example .env   # AGENT_TOKEN, API_TOKEN, PC_CLOUD_PROXY_SECRET, DISCORD_*... (mật khẩu admin web đầu in ở log)
 docker compose up -d --build                # cổng 8080, SQLite ./data/pcdata.db
 npm ci && npm run build && AGENT_TOKEN=a API_TOKEN=b npm start   # chạy tay: 127.0.0.1:8081
 # Test: xem bảng lệnh trong AGENTS.md (cần build pc-simulator trước)

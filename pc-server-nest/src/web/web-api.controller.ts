@@ -40,8 +40,11 @@ export class WebApiController {
   @Get('me')
   me(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
     return replyAsync(response, async () => {
-      const user = this.auth.require(request);
-      return { discord_id: user.discord, roles: user.roles };
+      const user = this.auth.require(request, undefined, true);
+      return {
+        discord_id: user.kind === 'discord' ? user.discord : null, roles: user.roles,
+        kind: user.kind, username: user.username ?? null, must_change: user.mustChange,
+      };
     });
   }
 

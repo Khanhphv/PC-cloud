@@ -10,8 +10,8 @@ import { test, TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createApp } from '../src/app';
-import { Database } from '../src/database';
 import { migrateGoDatabase } from '../src/migrate-go-db';
+import { resetFromCli } from '../src/reset-admin-password';
 import { pairingSchemaV1, pilotSchema } from '../src/schema';
 import { Settings } from '../src/settings';
 
@@ -50,12 +50,16 @@ async function pilotServer(t: TestContext) {
   const apiBase = await fakeDiscord(t);
   const settings = new Settings('test-agent', 'test-api', database, proxy, {}, false, {
     discord: { clientId: 'client', secret: 'secret', webRedirect: 'https://pc.test/pilot/callback', apiBase },
-    adminDiscordIds: ['100'],
   });
+  // Ẩn log mật khẩu admin mặc định (test riêng ở dưới).
+  const warn = t.mock.method(console, 'warn', () => {});
   const app = await createApp(settings, false);
   await app.listen(0, '127.0.0.1');
+  warn.mock.restore();
   const url = await app.getUrl();
   const db = new DatabaseSync(database);
+  // Discord 100 là quản trị (trước đây seed từ PC_CLOUD_ADMIN_DISCORD_ID).
+  db.prepare("INSERT INTO pilot_admins(discord,added_by) VALUES('100','test')").run();
   t.after(async () => {
     db.close();
     await app.close();
@@ -174,7 +178,7 @@ test('web login gives each Discord account its roles and rejects uninvited or cr
   assert.equal(admin.status, 303);
   assert.equal(admin.location, '/app/');
   const api = web(url, admin.session!);
-  assert.deepEqual((await api('/me')).body, { discord_id: '100', roles: ['admin'] });
+  assert.deepEqual((await api('/me')).body, { discord_id: '100', roles: ['admin'], kind: 'discord', username: null, must_change: false });
 
   assert.equal((await webLogin(url, 'stranger-code')).status, 403);
   assert.equal((await api('/admin/invites', 'POST', { discord: '300', role: 'renter' })).status, 200);
@@ -415,83 +419,148 @@ test('SPA is served under /app with a strict CSP and asset paths cannot escape t
   assert.equal((await fetch(url + '/app/')).status, 503);
 });
 
-test('configured admin is seeded into the database and admins are managed on the web', async (t) => {
+// Khởi động server trên một DB, bắt mật khẩu admin mặc định in ra log (nếu có).
+async function startWithLog(t: TestContext, database: string, apiBase: string) {
+  const warnings: string[] = [];
+  const warn = t.mock.method(console, 'warn', (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); });
+  const app = await createApp(new Settings('test-agent', 'test-api', database, proxy, {}, false, {
+    discord: { clientId: 'client', secret: 'secret', webRedirect: 'https://pc.test/pilot/callback', apiBase },
+  }), false);
+  await app.listen(0, '127.0.0.1');
+  warn.mock.restore();
+  const password = warnings.join('\n').match(/quản trị mặc định: admin \/ (\S+)/)?.[1];
+  return { app, url: await app.getUrl(), password };
+}
+
+async function localLogin(url: string, username: string, password: string, headers: Record<string, string> = {}) {
+  const response = await fetch(url + '/api/web/login', {
+    method: 'POST', headers: { ...secure, 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin', ...headers },
+    body: JSON.stringify({ username, password }),
+  });
+  const text = await response.text();
+  return { status: response.status, session: cookieFrom(response, '__Host-pc-web'), body: response.status === 200 ? JSON.parse(text) : text };
+}
+
+test('default admin account is created once with a logged password that must be changed before use', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-admins-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const database = join(dir, 'pilot.db');
   const apiBase = await fakeDiscord(t);
-  const start = async (adminDiscordIds: string[]) => {
-    const app = await createApp(new Settings('test-agent', 'test-api', database, proxy, {}, false, {
-      discord: { clientId: 'client', secret: 'secret', webRedirect: 'https://pc.test/pilot/callback', apiBase }, adminDiscordIds,
-    }), false);
-    await app.listen(0, '127.0.0.1');
-    return { app, url: await app.getUrl() };
-  };
+  let server = await startWithLog(t, database, apiBase);
+  t.after(() => server.app.close());
+  const initial = server.password!;
+  assert.ok(initial && initial.length >= 16, 'mật khẩu ban đầu in ra log');
+  const stored = new DatabaseSync(database, { readOnly: true });
+  const row = stored.prepare('SELECT username, password_hash, must_change FROM web_admin_accounts').get()!;
+  stored.close();
+  assert.equal(row.username, 'admin');
+  assert.equal(row.must_change, 1);
+  assert.ok(String(row.password_hash).startsWith('scrypt$') && !String(row.password_hash).includes(initial), 'chỉ lưu hash');
 
-  let server = await start(['100']);
-  const db = () => new DatabaseSync(database, { readOnly: true });
-  const seeded = db();
-  assert.deepEqual({ ...seeded.prepare('SELECT discord, added_by FROM pilot_admins').get() }, { discord: '100', added_by: 'env' });
-  seeded.close();
+  assert.equal((await localLogin(server.url, 'admin', 'wrong-password')).status, 401);
+  assert.equal((await localLogin(server.url, 'nobody', initial)).status, 401);
+  const plain = await fetch(server.url + '/api/web/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: initial }) });
+  assert.equal(plain.status, 403, 'không qua TLS');
+  assert.equal((await localLogin(server.url, 'admin', initial, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
 
-  const admin = web(server.url, (await webLogin(server.url, 'admin-code')).session!);
-  assert.equal((await webLogin(server.url, 'renter2-code')).status, 403, 'chưa là admin');
-  assert.equal((await admin('/admin/invites', 'POST', { discord: '200', role: 'owner' })).status, 200);
-  const owner = web(server.url, (await webLogin(server.url, 'owner-code')).session!);
-  assert.equal((await owner('/admin/admins', 'POST', { discord: '200' })).status, 403, 'chủ máy không tự thành admin');
-  assert.equal((await owner('/admin/admins/100', 'DELETE')).status, 403);
-  assert.equal((await admin('/admin/admins', 'POST', { discord: 'abc' })).status, 400);
-  assert.equal((await admin('/admin/admins', 'POST', { discord: '301' })).status, 200);
-  const second = await webLogin(server.url, 'renter2-code');
-  assert.equal(second.status, 303);
-  const secondApi = web(server.url, second.session!);
-  assert.deepEqual((await secondApi('/me')).body.roles, ['admin']);
-  const { admins } = (await admin('/admin/users')).body;
-  assert.deepEqual(admins.map((a: { discord_id: string; added_by: string; configured: boolean }) => [a.discord_id, a.added_by, a.configured]),
-    [['100', 'env', true], ['301', '100', false]]);
+  const first = await localLogin(server.url, 'admin', initial);
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body, { must_change: true });
+  const other = await localLogin(server.url, 'admin', initial);
+  const api = web(server.url, first.session!);
+  assert.deepEqual((await api('/me')).body, { discord_id: null, roles: ['admin'], kind: 'local', username: 'admin', must_change: true });
+  assert.equal((await api('/admin/users')).status, 403, 'phải đổi mật khẩu trước');
+  const legacyAdmin = await fetch(server.url + '/admin/devices', { headers: { ...secure, Cookie: '__Host-pc-web=' + first.session } });
+  assert.equal(legacyAdmin.status, 401, 'trang /admin cũng chờ đổi mật khẩu');
 
-  assert.equal((await secondApi('/admin/admins/100', 'DELETE')).status, 409, 'admin cấu hình không bỏ qua web được');
-  assert.equal((await admin('/admin/admins/999', 'DELETE')).status, 404);
-  assert.equal((await admin('/admin/admins/301', 'DELETE')).status, 200);
-  assert.equal((await secondApi('/admin/users')).status, 403, 'bỏ quyền có hiệu lực ngay');
-  assert.equal((await admin('/admin/admins', 'POST', { discord: '301' })).status, 200);
+  assert.equal((await api('/password', 'POST', { current: initial, next: 'short' })).status, 400);
+  assert.equal((await api('/password', 'POST', { current: initial, next: initial })).status, 400);
+  assert.equal((await api('/password', 'POST', { current: 'wrong', next: 'new-password-123' })).status, 403);
+  assert.equal((await api('/password', 'POST', { current: initial, next: 'new-password-123' })).status, 200);
+  assert.equal((await api('/me')).body.must_change, false);
+  assert.equal((await api('/admin/users')).status, 200);
+  const devices = await fetch(server.url + '/admin/devices', { headers: { ...secure, Cookie: '__Host-pc-web=' + first.session } });
+  assert.equal(devices.status, 200, 'đổi mật khẩu xong vào được trang /admin');
+  await devices.text();
+  assert.equal((await web(server.url, other.session!)('/me')).status, 401, 'phiên khác bị đăng xuất khi đổi mật khẩu');
+  assert.equal((await localLogin(server.url, 'admin', initial)).status, 401, 'mật khẩu cũ hết hiệu lực');
+  assert.deepEqual((await localLogin(server.url, 'admin', 'new-password-123')).body, { must_change: false });
 
-  // Dòng của admin cấu hình bị xoá ngoài app: vẫn là admin nhờ biến môi trường.
+  // Quản trị local thêm/bỏ quản trị Discord; không còn chặn "quản trị cuối cùng".
+  assert.equal((await webLogin(server.url, 'admin-code')).status, 403, 'chưa là admin');
+  assert.equal((await api('/admin/admins', 'POST', { discord: 'abc' })).status, 400);
+  assert.equal((await api('/admin/admins', 'POST', { discord: '100' })).status, 200);
+  const discordAdmin = web(server.url, (await webLogin(server.url, 'admin-code')).session!);
+  assert.deepEqual((await discordAdmin('/me')).body, { discord_id: '100', roles: ['admin'], kind: 'discord', username: null, must_change: false });
+  assert.equal((await discordAdmin('/password', 'POST', { current: 'x', next: 'new-password-456' })).status, 403);
+  const { admins } = (await api('/admin/users')).body;
+  assert.deepEqual(admins.map((a: { discord_id: string; added_by: string }) => [a.discord_id, a.added_by]), [['100', 'local:admin']]);
+  assert.equal((await api('/admin/admins/999', 'DELETE')).status, 404);
+  assert.equal((await api('/admin/admins/100', 'DELETE')).status, 200);
+  assert.equal((await discordAdmin('/admin/users')).status, 403, 'bỏ quyền có hiệu lực ngay');
+
+  // Tài khoản local bị xóa ngoài app: phiên còn trong DB nhưng không còn quyền gì.
+  const temp = web(server.url, (await localLogin(server.url, 'temp', await resetFromCli(database, 'temp'))).session!);
+  assert.deepEqual((await temp('/me')).body.roles, ['admin']);
   const raw = new DatabaseSync(database);
-  raw.prepare("DELETE FROM pilot_admins WHERE discord='100'").run();
+  raw.prepare("DELETE FROM web_admin_accounts WHERE username='temp'").run();
   raw.close();
-  assert.deepEqual((await admin('/me')).body.roles, ['admin']);
+  assert.deepEqual((await temp('/me')).body.roles, []);
+  assert.equal((await temp('/admin/users')).status, 403);
   await server.app.close();
 
-  // Khởi động lại khi bỏ 100 khỏi cấu hình: 100 mất quyền (thu hồi qua .env), admin thêm qua web giữ nguyên.
-  new Database(new Settings('a', 'b', database, '', {}, false, { adminDiscordIds: ['100'] })).onApplicationShutdown();
-  server = await start([]);
-  const restarted = web(server.url, (await webLogin(server.url, 'renter2-code')).session!);
-  assert.deepEqual((await restarted('/me')).body.roles, ['admin']);
-  assert.equal((await webLogin(server.url, 'admin-code')).status, 403, 'admin bị bỏ khỏi cấu hình không còn quyền');
-  assert.equal((await restarted('/admin/admins/301', 'DELETE')).status, 409, 'không bỏ được admin cuối cùng');
-  await server.app.close();
+  // Khởi động lại: không tạo lại, không in mật khẩu nữa; mật khẩu đã đổi vẫn dùng được.
+  server = await startWithLog(t, database, apiBase);
+  assert.equal(server.password, undefined);
+  assert.equal((await localLogin(server.url, 'admin', 'new-password-123')).status, 200);
 });
 
-test('removing the last configured admin from the environment keeps it rather than locking everyone out', async (t) => {
+test('failed admin logins lock out the caller address for a while', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-admins-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const server = await startWithLog(t, join(dir, 'pilot.db'), await fakeDiscord(t));
+  t.after(() => server.app.close());
+  const attacker = { 'X-PC-Cloud-Peer': '203.0.113.9' };
+  for (let i = 0; i < 5; i++) assert.equal((await localLogin(server.url, 'admin', 'guess-' + i, attacker)).status, 401);
+  assert.equal((await localLogin(server.url, 'admin', server.password!, attacker)).status, 429, 'khóa cả khi đúng mật khẩu');
+  assert.equal((await localLogin(server.url, 'admin', server.password!, { 'X-PC-Cloud-Peer': '198.51.100.7' })).status, 200, 'IP khác không bị khóa');
+
+  // Gửi song song không né được khóa: mỗi lượt được tính trước khi kiểm tra mật khẩu.
+  const burst = { 'X-PC-Cloud-Peer': '192.0.2.44' };
+  const statuses = await Promise.all(Array.from({ length: 10 }, (_, i) => localLogin(server.url, 'admin', 'burst-' + i, burst).then((r) => r.status)));
+  assert.equal(statuses.filter((s) => s === 401).length, 5);
+  assert.equal(statuses.filter((s) => s === 429).length, 5);
+  assert.equal((await localLogin(server.url, 'admin', server.password!, burst)).status, 429);
+
+  // Hết 15 phút thì thử lại được.
+  const realNow = Date.now;
+  t.mock.method(Date, 'now', () => realNow() + 16 * 60_000);
+  assert.equal((await localLogin(server.url, 'admin', server.password!, burst)).status, 200);
+});
+
+test('reset script gives the admin a new password that must be changed and ends its sessions', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-admins-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const database = join(dir, 'pilot.db');
-  const open = (adminDiscordIds: string[]) => new Database(new Settings('a', 'b', database, '', {}, false, { adminDiscordIds }));
-  open(['100', '101']).onApplicationShutdown();
-  let db = open(['101']);
-  assert.deepEqual(db.connection.prepare('SELECT discord FROM pilot_admins').all().map((row) => row.discord), ['101']);
-  db.onApplicationShutdown();
-  db = open([]);
-  assert.deepEqual(db.connection.prepare('SELECT discord FROM pilot_admins').all().map((row) => row.discord), ['101'], 'không khoá hết quản trị');
-  db.onApplicationShutdown();
+  const server = await startWithLog(t, database, await fakeDiscord(t));
+  t.after(() => server.app.close());
+  const session = (await localLogin(server.url, 'admin', server.password!)).session!;
+  const api = web(server.url, session);
+  assert.equal((await api('/password', 'POST', { current: server.password, next: 'changed-password-1' })).status, 200);
+
+  const reset = await resetFromCli(database);
+  assert.notEqual(reset, server.password);
+  assert.equal((await api('/me')).status, 401, 'phiên cũ bị đăng xuất');
+  assert.equal((await localLogin(server.url, 'admin', 'changed-password-1')).status, 401);
+  assert.deepEqual((await localLogin(server.url, 'admin', reset)).body, { must_change: true });
+  await assert.rejects(resetFromCli(database, 'bad name'));
+  const created = await resetFromCli(database, 'ops');
+  assert.deepEqual((await localLogin(server.url, 'ops', created)).body, { must_change: true }, 'tạo được tài khoản mới');
 });
 
-test('settings reject invalid admin IDs and web redirect URLs', () => {
-  assert.throws(() => new Settings('a', 'b', ':memory:', '', {}, false, { adminDiscordIds: ['admin'] }));
+test('settings reject invalid web redirect URLs', () => {
   assert.throws(() => new Settings('a', 'b', ':memory:', '', {}, false, { discord: { webRedirect: 'http://pc.test/pilot/callback' } }));
   assert.throws(() => new Settings('a', 'b', ':memory:', '', {}, false, { discord: { webRedirect: 'https://pc.test/other' } }));
-  assert.ok(new Settings('a', 'b', ':memory:', '', {}, false, { adminDiscordIds: ['1'] }).isAdmin('1'));
 });
 
 test('Go database migrates to Nest with pilot owners, PCs, grants and leases intact', async (t) => {

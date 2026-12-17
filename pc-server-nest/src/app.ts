@@ -37,6 +37,8 @@ import { PilotLeases } from './pilot/pilot-leases';
 import { PilotSessions } from './pilot/pilot-sessions';
 import { SpaController } from './web/spa.controller';
 import { WebApiController } from './web/web-api.controller';
+import { AdminAccounts } from './web/admin-accounts';
+import { AdminLoginController } from './web/admin-login.controller';
 import { WebAuth } from './web/web-auth';
 import { WebLoginController } from './web/web-login.controller';
 
@@ -65,11 +67,11 @@ class AgentsController {
 @Module({
   controllers: [
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
-    PilotClientController, WebLoginController, WebApiController, SpaController,
+    PilotClientController, WebLoginController, AdminLoginController, WebApiController, SpaController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
-    AttemptEvents, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, WebAuth,
+    AttemptEvents, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
     {
       provide: ListClientHosts,
       inject: [HostsSqlite, AgentSocket],

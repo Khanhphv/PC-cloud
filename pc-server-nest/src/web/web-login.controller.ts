@@ -2,15 +2,13 @@ import { Body, Controller, Get, Post, Query, RawBodyRequest, Req, Res } from '@n
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DiscordOAuth } from '../pilot/discord-oauth';
-import { PilotAccounts, sha256 } from '../pilot/pilot-accounts';
+import { PilotAccounts, sha256, webSessionSeconds } from '../pilot/pilot-accounts';
 import { PilotHosts } from '../pilot/pilot-hosts';
 import { send } from '../pilot/pilot-client.controller';
 import { PilotError } from '../pilot/transaction';
 import { isSecure } from '../request-security';
 import { Settings } from '../settings';
 import { readCookie, sameOrigin, sessionCookie, setCookie, stateCookie } from './web-auth';
-
-const webSessionSeconds = 8 * 3600;
 
 // Trang tray mở để liên kết PC: proof nằm sau dấu # (không gửi lên server qua URL/Referer),
 // script đọc rồi POST lên /pilot/login.
