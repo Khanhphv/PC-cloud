@@ -389,7 +389,7 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
 
   const catalog = await renter('/session?catalog=1');
   assert.equal(catalog.status, 200);
-  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000 }]);
+  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000, gpu: '', rtt_ms: null }]);
   assert.equal(catalog.body.status, 'available');
   assert.equal((await admin('/admin/grants', 'POST', { discord: '300', agent: 'host-1', request: 'request-again-00000' })).status, 409);
 
@@ -455,6 +455,37 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
 
   const timeline = (await admin(`/admin/attempts/${attempt}/events`)).body.map((e: { kind: string }) => e.kind);
   for (const kind of ['reserve', 'armed', 'pair', 'frame', 'running', 'stop', 'dirty', 'clean']) assert.ok(timeline.includes(kind), kind);
+});
+
+test('renter ends the session early, client login slides for 30 days and logout revokes it', async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const { url, db, agent, renter } = await rentablePc(t);
+  const expiry = () => Number(db.prepare("SELECT max(expires) AS e FROM pilot_logins WHERE discord_id='300'").get()?.e);
+  assert.ok(expiry() > Date.now() / 1000 + 29 * 86400, 'đăng nhập app nhớ 30 ngày');
+  db.prepare("UPDATE pilot_logins SET expires=unixepoch()+3600 WHERE discord_id='300'").run();
+  assert.equal((await renter('/session')).status, 200);
+  assert.ok(expiry() > Date.now() / 1000 + 29 * 86400, 'dùng app thì gia hạn lại');
+
+  db.prepare("INSERT INTO metrics(agent_id,ts,rtt_avg_ms) VALUES('host-1',1,12.6),('host-1',2,8.4)").run();
+  db.prepare("UPDATE agents SET gpu_name='NVIDIA GeForce RTX 3060' WHERE agent_id='host-1'").run();
+  const offer = (await renter('/session?catalog=1')).body.offers[0];
+  assert.equal(offer.gpu, 'NVIDIA GeForce RTX 3060');
+  assert.equal(offer.rtt_ms, 8);
+
+  const reserved = await renter('/session/reserve', 'POST');
+  assert.equal(reserved.status, 200);
+  await lastLease(agent, 'arming');
+  assert.equal((await renter('/session/end?attempt=stale', 'POST')).status, 409);
+  const ended = await renter('/session/end?attempt=' + reserved.body.attempt, 'POST');
+  assert.equal(ended.status, 200);
+  assert.equal(ended.body.status, 'cleanup');
+  assert.equal((await lastLease(agent, 'cleanup')).attempt, reserved.body.attempt);
+  assert.equal((await renter('/session/end?attempt=' + reserved.body.attempt, 'POST')).status, 409, 'kết thúc rồi thì thôi');
+
+  assert.equal((await renter('/logout', 'POST')).status, 200);
+  assert.equal((await renter('/session')).status, 401, 'đăng xuất thì token hết hiệu lực');
+  const anonymous = await fetch(url + '/api/v1/pilot/logout', { method: 'POST', headers: secure });
+  assert.equal(anonymous.status, 200);
 });
 
 test('revoking a renter stops the running lease and invalidates the client login', async (t) => {

@@ -10,7 +10,8 @@ import { PilotError, transaction } from './transaction';
 export type Role = 'admin' | 'owner' | 'renter';
 
 export const webSessionSeconds = 8 * 3600;
-const clientLoginSeconds = 2 * 86400;
+// Đăng nhập app client nhớ 30 ngày, trượt theo lần dùng (gia hạn tối đa 1 lần/ngày để đỡ ghi DB).
+export const clientLoginSeconds = 30 * 86400;
 
 export function sha256(value: string | Buffer): Buffer {
   return createHash('sha256').update(value).digest();
@@ -140,7 +141,14 @@ export class PilotAccounts {
   renterForDevice(tokenHash: Buffer): string | undefined {
     const row = this.db.prepare(`SELECT a.renter FROM pilot_logins l JOIN pilot_discord_accounts a USING(discord_id,renter)
       WHERE l.token_hash=? AND l.expires>unixepoch()`).get(tokenHash);
-    return row ? String(row.renter) : undefined;
+    if (!row) return undefined;
+    this.db.prepare('UPDATE pilot_logins SET expires=unixepoch()+? WHERE token_hash=? AND expires<unixepoch()+?')
+      .run(clientLoginSeconds, tokenHash, clientLoginSeconds - 86400);
+    return String(row.renter);
+  }
+
+  endClientLogin(tokenHash: Buffer) {
+    this.db.prepare('DELETE FROM pilot_logins WHERE token_hash=?').run(tokenHash);
   }
 
   renterForDiscord(discord: string): string | undefined {

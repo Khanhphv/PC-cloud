@@ -70,10 +70,21 @@ export class PilotClientController {
   act(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('action') action: string, @Query() query: Record<string, unknown>) {
     reply(response, () => {
       const renter = this.renter(request);
-      if (!['reserve', 'cancel', 'frame', 'resume'].includes(action)) throw new PilotError(404, 'not found');
+      if (!['reserve', 'cancel', 'frame', 'resume', 'end'].includes(action)) throw new PilotError(404, 'not found');
       return this.sessions.execute({
         renter, method: 'POST', action: action as SessionAction, agent: text(query.agent), attempt: text(query.attempt),
       });
+    });
+  }
+
+  // Đăng xuất app: xoá token đăng nhập (app cũng xoá bản lưu DPAPI).
+  @Post('logout')
+  logout(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    reply(response, () => {
+      this.requireTLS(request);
+      const hash = deviceTokenHash(request.headers.authorization);
+      if (hash) this.accounts.endClientLogin(hash);
+      return null;
     });
   }
 
