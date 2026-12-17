@@ -35,3 +35,4 @@ code { font-family: Consolas, ui-monospace, monospace; font-size: .9em; }
   border: 1px solid var(--divider); border-radius: 6px; padding: .2rem .5rem; font-size: .8rem; display: grid; white-space: nowrap;
 }
 .tooltip span { color: var(--text-2); }
+.steps { margin: 0 0 1rem; padding-left: 1.4rem; line-height: 1.8; }

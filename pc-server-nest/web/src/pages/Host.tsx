@@ -1,4 +1,5 @@
 import Alert from '@cloudscape-design/components/alert';
+import Box from '@cloudscape-design/components/box';
 import Button from '@cloudscape-design/components/button';
 import ColumnLayout from '@cloudscape-design/components/column-layout';
 import Container from '@cloudscape-design/components/container';
@@ -9,11 +10,12 @@ import Header from '@cloudscape-design/components/header';
 import Input from '@cloudscape-design/components/input';
 import KeyValuePairs from '@cloudscape-design/components/key-value-pairs';
 import SpaceBetween from '@cloudscape-design/components/space-between';
+import StatusIndicator from '@cloudscape-design/components/status-indicator';
 import Toggle from '@cloudscape-design/components/toggle';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { formatTime, formatVnd, phaseLabel, stateLabel } from '../lib/format';
-import { Badge, DataTable, Empty, ErrorText, Notice, Page, useAction, usePoll } from '../ui';
+import { formatTime, formatVnd, phaseLabel, readiness, stateLabel } from '../lib/format';
+import { Badge, DataTable, Empty, ErrorText, Notice, Page, useAction, useConfirm, usePoll } from '../ui';
 import { LineChart } from './Chart';
 
 export interface Pc {
@@ -28,22 +30,53 @@ interface Network { time: string; public_ip: string; isp: string; nat_mapping: s
 
 const connectLabels: Record<string, string> = { public: 'IP public', tailscale: 'Tailscale', none: 'Chưa có đường vào' };
 
+// Link cố định tới bộ cài 1 chạm của bản mới nhất (server chuyển tới GitHub Releases).
+const setupUrl = '/download/agent-setup';
+
 export function HostPage() {
   const { data, error, refresh } = usePoll(() => api<Pc[]>('/host/pcs'), 10_000);
+  // ?new=<agent>: vừa kích hoạt PC từ tray (server chuyển về đây sau đăng nhập Discord).
+  const fresh = new URLSearchParams(location.search).get('new') ?? '';
   return (
-    <Page title="PC của tôi">
+    <Page title="PC của tôi" description={!!data?.length &&
+      <>Thêm PC khác: <a href={setupUrl}>tải bộ cài</a> và chạy trên PC đó.</>}>
       <ErrorText>{error}</ErrorText>
       {!data ? <Container><Empty>Đang tải…</Empty></Container> : data.length === 0
-        ? <Container><Empty>Chưa có PC nào. Trên PC Windows đã cài PC Cloud, bấm biểu tượng ở khay hệ thống → Đăng nhập để liên kết PC.</Empty></Container>
-        : data.map((pc) => <PcCard key={pc.agent} pc={pc} onChange={refresh} />)}
+        ? <Onboarding />
+        : data.map((pc) => <PcCard key={pc.agent} pc={pc} fresh={pc.agent === fresh} onChange={refresh} />)}
     </Page>
   );
 }
 
-function PcCard({ pc, onChange }: { pc: Pc; onChange: () => void }) {
+// Chưa có PC: hướng dẫn 3 bước, không phải gõ token hay chờ quản trị duyệt.
+function Onboarding() {
+  return (
+    <Container header={<Header variant="h2" description="PC Windows có GPU NVIDIA, chạy được game là cho thuê được."
+      actions={<Button variant="primary" href={setupUrl} iconName="download">Tải bộ cài</Button>}>Thêm PC đầu tiên</Header>}>
+      <ol className="steps">
+        <li><b>Tải bộ cài</b> <code>PCCloudAgentSetup.cmd</code> về PC muốn cho thuê.</li>
+        <li><b>Nháy đúp</b> file đó và bấm <b>Yes</b> khi Windows hỏi quyền. Bộ cài tự cài PC Cloud Agent và Sunshine.</li>
+        <li>Trình duyệt tự mở trang kích hoạt: <b>đăng nhập Discord</b> bằng chính tài khoản này. PC sẽ hiện ở đây để đặt tên, giá và bật cho thuê.</li>
+      </ol>
+      <Box color="text-body-secondary" fontSize="body-s">
+        Lỡ đóng trình duyệt: bấm biểu tượng PC Cloud ở khay hệ thống của PC đó → Kích hoạt PC. Windows có thể cảnh báo file tải từ Internet:
+        bấm "More info" → "Run anyway".
+      </Box>
+    </Container>
+  );
+}
+
+function PcCard({ pc, fresh, onChange }: { pc: Pc; fresh: boolean; onChange: () => void }) {
   const [form, setForm] = useState({ name: pc.name, price: String(pc.price), minutes: String(pc.minutes), enabled: pc.enabled });
   const [monitoring, setMonitoring] = useState(false);
+  const [configOpen, setConfigOpen] = useState(fresh || !pc.enabled);
   const { busy, message, run, clear } = useAction();
+  const { ask, modal } = useConfirm();
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (fresh) card.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [fresh]);
+  const checks = readiness(pc);
   const specs = [pc.cpu, pc.gpu, pc.ram_mb ? `${Math.round(pc.ram_mb / 1024)} GB RAM` : ''].filter(Boolean).join(' · ');
   const minutes = Number(form.minutes);
   const errors = {
@@ -62,19 +95,41 @@ function PcCard({ pc, onChange }: { pc: Pc; onChange: () => void }) {
   };
   const command = (name: 'network-test' | 'refresh', done: string) =>
     void run(() => api(`/host/pcs/${encodeURIComponent(pc.agent)}/${name}`, 'POST'), done);
+  const release = async () => {
+    if (!await ask('Gỡ máy', <>Gỡ <b>{pc.name}</b> khỏi tài khoản? PC ngừng cho thuê và về trạng thái chưa kích hoạt; muốn dùng lại thì đăng nhập Discord trên khay hệ thống của PC đó.</>, 'Gỡ máy')) return;
+    if (await run(() => api(`/host/pcs/${encodeURIComponent(pc.agent)}`, 'DELETE'), 'Đã gỡ máy')) onChange();
+  };
   const clean = () => void run(() => api(`/host/pcs/${encodeURIComponent(pc.agent)}/clean`, 'POST', { attempt: pc.lease?.attempt }),
     'Đã xác nhận desktop sạch, PC quay lại danh sách cho thuê').then((ok) => ok && onChange());
 
   return (
+    <div ref={card}>
+    {modal}
     <Container header={
       <Header variant="h2" description={specs || undefined} actions={
         <SpaceBetween direction="horizontal" size="xs">
           <Button disabled={busy || !pc.online} onClick={() => command('network-test', 'Đã gửi lệnh test mạng')}>Test mạng</Button>
           <Button disabled={busy || !pc.online} onClick={() => command('refresh', 'Đã yêu cầu kiểm tra lại Sunshine')}>Kiểm tra lại Sunshine</Button>
+          <Button disabled={busy || !!pc.lease} onClick={() => void release()}>Gỡ máy</Button>
         </SpaceBetween>
       }>{pc.name}</Header>
     }>
       <SpaceBetween size="l">
+        {fresh && (
+          <Alert type="success" header="PC đã được kích hoạt">
+            {pc.enabled ? 'PC đang mở cho thuê.' : 'Đặt tên, giá rồi bật "Mở cho thuê" và bấm Lưu để người thuê thấy PC này.'}
+          </Alert>
+        )}
+        {(fresh || !pc.enabled || checks.some((check) => !check.ok)) && (
+          <ColumnLayout columns={checks.length} variant="text-grid">
+            {checks.map((check) => (
+              <div key={check.label}>
+                <Box variant="awsui-key-label">{check.label}</Box>
+                <StatusIndicator type={check.ok ? 'success' : check.pending ? 'pending' : 'warning'}>{check.text}</StatusIndicator>
+              </div>
+            ))}
+          </ColumnLayout>
+        )}
         {pc.advice && <Alert type="warning" header={pc.status}>{pc.advice}</Alert>}
         {pc.lease && (
           <Alert type="info" header={phaseLabel(pc.lease.phase)}
@@ -91,7 +146,8 @@ function PcCard({ pc, onChange }: { pc: Pc; onChange: () => void }) {
           { label: 'Lần cuối thấy', value: formatTime(pc.last_seen * 1000) },
           { label: 'Giá hiện tại', value: `${formatVnd(pc.price)}/giờ` },
         ]} />
-        <ExpandableSection headerText="Cấu hình cho thuê" variant="footer">
+        <ExpandableSection headerText="Cấu hình cho thuê" variant="footer" expanded={configOpen}
+          onChange={({ detail }) => setConfigOpen(detail.expanded)}>
           <form onSubmit={save}>
             <Form actions={<Button variant="primary" formAction="submit" loading={busy} disabled={!valid}>Lưu</Button>}>
               <ColumnLayout columns={4}>
@@ -117,6 +173,7 @@ function PcCard({ pc, onChange }: { pc: Pc; onChange: () => void }) {
         </ExpandableSection>
       </SpaceBetween>
     </Container>
+    </div>
   );
 }
 

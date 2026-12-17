@@ -60,20 +60,45 @@ function Centered({ title, description, children }: { title: string; description
   );
 }
 
-export function LoginPage({ signedIn, noRoles }: { signedIn: boolean; noRoles: boolean }) {
-  if (noRoles) {
-    return (
-      <Centered title="PC Cloud" description="Tài khoản này không còn quyền nào (lời mời đã bị thu hồi). Liên hệ quản trị nếu cần.">
-        <Button onClick={() => void logout()}>Đăng xuất</Button>
-      </Centered>
-    );
-  }
+// Tài khoản Discord chưa có vai trò: tự nhận vai trò chủ máy ngay, thuê máy thì cần quản trị mời.
+function ChooseRole() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const join = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await api('/host/join', 'POST');
+      location.href = '/app/host';
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Không thực hiện được');
+      setBusy(false);
+    }
+  };
   return (
-    <Centered title="PC Cloud" description="Đăng nhập bằng tài khoản Discord đã được quản trị mời (người thuê, chủ máy hoặc quản trị).">
+    <Centered title="Chào mừng tới PC Cloud" description="Tài khoản Discord này chưa tham gia PC Cloud. Bạn muốn làm gì?">
+      <Container header={<Header variant="h3" description="Có PC Windows + GPU NVIDIA? Cho người khác thuê chơi game từ xa khi bạn không dùng.">Cho thuê máy của tôi</Header>}>
+        <SpaceBetween size="s">
+          <Button variant="primary" loading={busy} onClick={() => void join()}>Cho thuê máy của tôi</Button>
+          {error && <Box color="text-status-error">{error}</Box>}
+        </SpaceBetween>
+      </Container>
+      <Container header={<Header variant="h3">Thuê máy chơi game</Header>}>
+        <Box>Tải app <a href="/download/client">PC Cloud cho Windows</a> và đăng nhập Discord trong app. Giai đoạn thử nghiệm cần quản trị mời; gửi Discord ID của bạn cho quản trị.</Box>
+      </Container>
+      <Button onClick={() => void logout()}>Đăng xuất</Button>
+    </Centered>
+  );
+}
+
+export function LoginPage({ signedIn, noRoles }: { signedIn: boolean; noRoles: boolean }) {
+  if (noRoles) return <ChooseRole />;
+  return (
+    <Centered title="PC Cloud" description="Thuê máy chơi game từ xa, hoặc cho thuê PC của bạn.">
       {signedIn ? <Button variant="primary" href="/app/">Vào trang quản lý</Button>
         : <Button variant="primary" href="/pilot/login">Đăng nhập bằng Discord</Button>}
       <Box color="text-body-secondary" fontSize="body-s">
-        Chủ máy liên kết PC mới bằng nút đăng nhập trên biểu tượng PC Cloud ở khay hệ thống của PC đó.
+        Chủ máy: đăng nhập rồi chọn "Cho thuê máy của tôi" để tải bộ cài. Người thuê dùng app PC Cloud trên Windows.
       </Box>
       {!signedIn && (
         <ExpandableSection headerText="Quản trị đăng nhập bằng mật khẩu">

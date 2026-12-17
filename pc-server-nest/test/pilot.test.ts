@@ -19,7 +19,7 @@ import { issueAgentToken } from './agent-auth';
 const proxy = 'proxy-secret';
 const secure = { 'X-PC-Cloud-Proxy': proxy };
 const identities: Record<string, string> = {
-  'admin-code': '100', 'owner-code': '200', 'other-owner-code': '201', 'renter-code': '300', 'renter2-code': '301', 'stranger-code': '999',
+  'admin-code': '100', 'owner-code': '200', 'other-owner-code': '201', 'renter-code': '300', 'renter2-code': '301', 'stranger-code': '999', 'newcomer-code': '998',
 };
 
 // Discord giả: mã OAuth → access token → user ID.
@@ -201,7 +201,16 @@ test('web login gives each Discord account its roles and rejects uninvited or cr
   const api = web(url, admin.session!);
   assert.deepEqual((await api('/me')).body, { discord_id: '100', roles: ['admin'], kind: 'discord', username: null, must_change: false });
 
-  assert.equal((await webLogin(url, 'stranger-code')).status, 403);
+  // Chưa có vai trò: vào được web để tự nhận vai trò chủ máy, các khu khác vẫn chặn.
+  const newcomer = await webLogin(url, 'newcomer-code');
+  assert.equal(newcomer.status, 303);
+  const newcomerApi = web(url, newcomer.session!);
+  assert.deepEqual((await newcomerApi('/me')).body.roles, []);
+  assert.equal((await newcomerApi('/host/pcs')).status, 403);
+  assert.equal((await newcomerApi('/renter/overview')).status, 403);
+  assert.equal((await newcomerApi('/host/join', 'POST')).status, 200);
+  assert.deepEqual((await newcomerApi('/me')).body.roles, ['owner']);
+  assert.deepEqual((await newcomerApi('/host/pcs')).body, []);
   assert.equal((await api('/admin/invites', 'POST', { discord: '300', role: 'renter' })).status, 200);
   assert.equal((await api('/admin/invites', 'POST', { discord: '300', role: 'renter' })).status, 200, 'mời lại không lỗi');
   assert.equal((await api('/admin/invites', 'POST', { discord: 'abc', role: 'renter' })).status, 400);
@@ -278,6 +287,8 @@ test('agent activates through a Discord login on the tray, renews its own token 
   assert.deepEqual((await admin('/admin/owners/999', 'DELETE')).body, { ok: true, released: 1 });
   assert.equal((await enroll(url, 'host-9', hex('a'), claimDigest)).body.status, 'pending');
   assert.equal((await webLogin(url, 'stranger-code', claimProof)).status, 403);
+  const blocked = web(url, (await webLogin(url, 'stranger-code')).session!);
+  assert.equal((await blocked('/host/join', 'POST')).status, 403, 'bị thu hồi thì không tự nhận lại vai trò chủ máy');
   assert.equal((await enroll(url, 'host-9', hex('a'), claimDigest)).body.login_result, 'denied', 'tray thấy lý do bị từ chối');
   assert.equal((await admin('/admin/invites', 'POST', { discord: '999', role: 'owner' })).status, 200);
   assert.equal((await webLogin(url, 'stranger-code', claimProof)).status, 303);
@@ -565,7 +576,8 @@ test('open signup gives any Discord account one free trial on any PC and keeps r
   // Thu hồi: không tự đăng ký lại được. Quản trị mời lại thì vào được nhưng không có lượt mới.
   assert.equal((await admin('/admin/revoke', 'POST', { discord: '999' })).status, 200);
   assert.equal((await clientToken(url, 'stranger-code')).status, 403);
-  assert.equal((await webLogin(url, 'stranger-code')).status, 403);
+  const revoked = await webLogin(url, 'stranger-code');
+  assert.deepEqual((await web(url, revoked.session!)('/me')).body.roles, [], 'web vẫn vào được nhưng không còn vai trò người thuê');
   assert.equal((await admin('/admin/invites', 'POST', { discord: '999', role: 'renter' })).status, 200);
   const again = await clientToken(url, 'stranger-code');
   assert.equal(again.status, 200);
@@ -667,7 +679,9 @@ test('default admin account is created once with a logged password that must be 
   assert.deepEqual((await localLogin(server.url, 'admin', 'new-password-123')).body, { must_change: false });
 
   // Quản trị local thêm/bỏ quản trị Discord; không còn chặn "quản trị cuối cùng".
-  assert.equal((await webLogin(server.url, 'admin-code')).status, 403, 'chưa là admin');
+  const notYet = await webLogin(server.url, 'admin-code');
+  assert.deepEqual((await web(server.url, notYet.session!)('/me')).body.roles, [], 'chưa là admin');
+  assert.equal((await web(server.url, notYet.session!)('/admin/users')).status, 403);
   assert.equal((await api('/admin/admins', 'POST', { discord: 'abc' })).status, 400);
   assert.equal((await api('/admin/admins', 'POST', { discord: '100' })).status, 200);
   const discordAdmin = web(server.url, (await webLogin(server.url, 'admin-code')).session!);

@@ -78,8 +78,9 @@ export class PilotAccounts {
         if (!linked) throw new PilotError(409, 'PC chưa kết nối hoặc đã thuộc tài khoản khác.');
         agent = String(linked.agent);
       }
+      // Chưa có vai trò vẫn được vào web để tự chọn "Cho thuê máy của tôi" (POST host/join);
+      // mọi API theo vai trò vẫn chặn.
       const roles = this.roles(discord);
-      if (roles.length === 0) throw new PilotError(403, 'Tài khoản chưa được cấp quyền.');
       return { token: this.createWebSession(discord), roles, agent };
     });
   }
