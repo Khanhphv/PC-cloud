@@ -9,6 +9,8 @@
 //   - pingstats.go:     đo RTT/jitter/loss qua ping-pong WebSocket.
 //   - util.go:          tiện ích nhỏ (log file, agent id, chuỗi, làm tròn số).
 //   - logship.go:       gửi log agent lên server theo lô (giám sát tập trung, giai đoạn dev).
+//   - console_*.go:     console khi build GUI (-H windowsgui), ẩn cửa sổ lệnh con.
+//   - traypub.go:       ghi trạng thái cho tray (pilot-status/state.json, định dạng ở internal/traystate).
 package main
 
 import (
@@ -36,7 +38,12 @@ var (
 )
 
 func main() {
+	console := setupConsole() // trước mọi output: agent build -H windowsgui không có console sẵn
 	dir := exeDir()
+	// Mở agent.log sớm nhất có thể: bản GUI chạy nền không có console, log.Fatal/panic trước đó
+	// sẽ mất hẳn (setupLog cũng chuyển stack trace khi crash vào agent.log).
+	ship := &logShipper{}
+	localLog := setupLog(filepath.Join(dir, "agent.log"), console, ship)
 	config, err := os.ReadFile(filepath.Join(dir, "agent-config.json"))
 	if err == nil {
 		var settings struct {
@@ -80,8 +87,6 @@ func main() {
 		fmt.Println(agentVersion)
 		return
 	}
-	ship := &logShipper{}
-	localLog := setupLog(filepath.Join(dir, "agent.log"), ship)
 	stunServers := splitCSV(*stunList)
 
 	if *once {
@@ -97,6 +102,21 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+
+	// Tray: tạo trước buildHello (nvidia-smi/WMI có thể mất 10-20s) để state.json có ngay lúc
+	// khởi động, tray không tưởng agent đã chết.
+	var installKey, claim string
+	if _, e := os.Stat(filepath.Join(dir, "pilot-private")); e == nil {
+		installKey, claim, err = installationSecrets(dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	tray, err := newTrayPublisher(dir, *serverURL, claim, agentID)
+	if err != nil {
+		log.Printf("tray: %v (tray vẫn hiện trạng thái, không có link đăng nhập/quản lý)", err)
+	}
+	go tray.run(ctx)
 
 	ob := newOutbox(2000)
 	logOb := newOutbox(300) // riêng cho agent.log, xem logship.go
@@ -132,16 +152,9 @@ func main() {
 	if err := expirePilotGuard(ctx, dir, mgr); err != nil {
 		log.Fatal("pilot recovery: ", err)
 	}
-	var installKey, claim string
-	if _, e := os.Stat(filepath.Join(dir, "pilot-private")); e == nil {
-		installKey, claim, err = installationSecrets(dir)
-		if err != nil {
-			log.Fatal(err)
-		}
-	}
 	hostRefresh := make(chan struct{}, 1)
-	go hostLoop(ctx, agentID, ob, mgr, *hostEvery, hostRefresh)
-	cmds := &cmdHandler{installKey: installKey, claim: claim, server: *serverURL, agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater}
+	go hostLoop(ctx, agentID, ob, mgr, *hostEvery, hostRefresh, tray)
+	cmds := &cmdHandler{installKey: installKey, claim: claim, server: *serverURL, agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater, tray: tray}
 
 	go metricsLoop(ctx, agentID, ob, pings, *metricsEvery)
 	go netLoop(ctx, agentID, ob, *netEvery, stunServers, *doSpeedtest, netTrigger)

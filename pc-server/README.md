@@ -140,7 +140,7 @@ Mở client, chọn **Đăng nhập Discord**, rồi quay lại client. Sau khi 
 
 Để bật đăng nhập Discord trên web, đăng ký thêm redirect URI HTTPS kết thúc bằng `/pilot/callback` và đặt URL đó trong `DISCORD_WEB_REDIRECT_URI`. Đặt `PC_CLOUD_ADMIN_DISCORD_ID` bằng Discord user ID của quản trị viên pilot. Chủ máy được mời bằng Discord user ID qua trang quản trị, sau đó dùng tray trên PC Windows để liên kết máy và quản lý tại `/owner`. Trang cấu hình lưu giá theo VND/giờ và thời lượng thử theo phút.
 
-Gói Windows đặt `install-release.ps1`, `pilot-tray.ps1` và agent trong cùng thư mục tải về. Bộ cài đăng ký hai tác vụ Windows riêng cho agent và tray. PC mới cần chủ máy bật cho thuê sau khi liên kết.
+Gói Windows đặt `install-release.ps1`, `pc-cloud-tray.exe` và agent trong cùng thư mục tải về. Bộ cài đăng ký hai tác vụ Windows riêng cho agent và tray. PC mới cần chủ máy bật cho thuê sau khi liên kết.
 
 Với host pilot qua Tailscale, giữ cấu hình Headscale dành cho client. Client yêu cầu khóa một lần sau khi agent xác nhận lượt giữ PC và kiểm tra lại phiên trước khi ghép nối.
 
