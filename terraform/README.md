@@ -11,7 +11,7 @@ Các bước đó vẫn làm tay như `pc-server/README.md` và `pc-server/heads
 — chỉ khác là SSH vào instance do Terraform dựng, thay vì VPS thuê tay.
 
 **Chưa kiểm chứng**: chưa từng `terraform apply` lên tài khoản AWS thật — chưa xác nhận security
-group/user-data chạy đúng trên EC2 thật. Theo tinh thần "chưa kiểm chứng" của `CLAUDE.md`: chạy thật
+group/user-data chạy đúng trên EC2 thật. Theo tinh thần "chưa kiểm chứng" (`docs/unverified-on-windows.md`): chạy thật
 rồi báo log/lỗi để sửa tiếp.
 
 ## Chi phí tham khảo
@@ -66,7 +66,7 @@ gắn vào instance đang chạy, tính phí nếu bỏ không dùng.
 - `terraform plan`/`terraform apply` lại sau khi sửa `.tf`.
 - `terraform destroy` để xóa toàn bộ hạ tầng (sẽ mất Elastic IP — nhớ cập nhật lại DNS nếu dựng lại).
 
-## Việc KHÔNG làm ở đây (xem thêm `CLAUDE.md` § Lộ trình/Quyết định thiết kế)
+## Việc KHÔNG làm ở đây (xem thêm `AGENTS.md` § Lộ trình, `docs/design-decisions.md`)
 
 - Không quản lý DNS bằng Terraform (Cloudflare/Route53...) — trỏ tay.
 - Không dùng remote state backend (S3/DynamoDB lock) — state local (`terraform.tfstate`, đã gitignore).

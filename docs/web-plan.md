@@ -5,7 +5,7 @@ Web dùng cho 3 vai trò: **người thuê**, **người cho thuê (chủ máy)*
 | GĐ | Nghĩa | Liên hệ |
 |---|---|---|
 | **P0** | Đủ cho pilot | [Kế hoạch pilot](pc-cloud-pilot-plan.md), [checklist pilot](pc-cloud-pilot-tasks.md) |
-| **P1** | MVP thương mại | Lộ trình mục 5–6 (`CLAUDE.md`): phiên thuê, ví, VietQR, tính tiền theo phút |
+| **P1** | MVP thương mại | Lộ trình mục 5–6 (`AGENTS.md`): phiên thuê, ví, VietQR, tính tiền theo phút |
 | **P2** | Mở rộng | Lộ trình mục 7: tiệm net, đặt lịch |
 
 ## Hiện trạng (2026-12-17)

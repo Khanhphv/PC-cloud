@@ -2,7 +2,7 @@
 
 Control-plane tự host cho Tailscale client đã cài trên máy host (`pc-agent`), thay `login.tailscale.com`,
 cộng 1 DERP relay tự host gần Việt Nam/Singapore để không phải phụ thuộc hạ tầng DERP công khai của
-Tailscale Inc. Xem lý do ở `CLAUDE.md` § Quyết định thiết kế.
+Tailscale Inc. Xem lý do ở `docs/design-decisions.md`.
 
 **Chạy trên 1 VPS riêng** (không phải máy chạy `pc-server` ở nhà — nhà thường không có IP tĩnh,
 khó xin TLS tự động). Hiện đã chuyển cả `pc-server` lên cùng VPS Singapore này (xem `../../terraform/`
@@ -104,5 +104,5 @@ Agent sẽ hiện trong `docker exec headscale headscale nodes list` trên VPS.
 ## Khi cần đổi/mint key theo từng agent (chưa làm ở giai đoạn này)
 
 Hiện dùng 1 key tĩnh cho tất cả agent — đủ cho quy mô hiện tại (1 operator, vài máy). Khi mở rộng ra
-nhiều operator/tiệm net (roadmap mục 7 ở `CLAUDE.md`), cần đổi sang mint key riêng theo từng agent qua
+nhiều operator/tiệm net (roadmap mục 7 ở `AGENTS.md`), cần đổi sang mint key riêng theo từng agent qua
 API/gRPC của Headscale — việc này chưa làm, không phải quên.
