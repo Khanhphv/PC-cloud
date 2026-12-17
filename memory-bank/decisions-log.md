@@ -4,6 +4,7 @@
 
 ## 2026-12-18
 
+- **Bỏ token agent dùng chung; agent tự kích hoạt bằng đăng nhập Discord của chủ máy, ai có Discord cũng kích hoạt được, không cần duyệt; token máy 24h tự gia hạn, Gỡ máy thu hồi** (người dùng chốt; chi tiết `docs/design-decisions.md`). Token hard-code trong `pc-agent/main.go` (repo public, có trong release v0.4.0) đã bỏ.
 - **Release chính thức đầu tiên: `pc-agent-v0.4.0` + `pc-client-v0.2.0`** (tag trên `main` `15651e8`, workflow `pc-cloud-release.yml`). Khoá ký Ed25519 mới: khoá riêng ở máy dev `~/.pc-cloud/release-signing.pem` (phải sao lưu), secret `PC_CLOUD_SIGNING_KEY` (env `pc-cloud-release`); biến repo `PC_CLOUD_UPDATE_KEY=qAfKPk6ev2GToN6kTMmeR1Won6D2545NIH/Kz0EqecI=`, `PC_CLOUD_SERVER_URL=https://server.pc-cloud.vsharp.net:8443`. Server chưa đặt `PC_CLOUD_UPDATE_KEY`/`RELEASE_CATALOG` nên chưa phát cập nhật tự động.
 - **Đăng ký tự do cho người thuê, tùy chọn `PC_CLOUD_OPEN_SIGNUP` (mặc định tắt)** (người dùng chọn: tự đăng ký + lượt tự động, 1 lượt/tài khoản Discord, làm trên nhánh `feat/web-cloudscape`). Ai đăng nhập Discord cũng thành người thuê; giữ PC chưa cấp thì tự tạo lượt; chưa lên hình thì chuyển PC được sau khi dọn; thu hồi thì chặn tự đăng ký lại. Chi tiết `docs/design-decisions.md`. `npm test` 32 pass trong Docker `node:24`.
 
