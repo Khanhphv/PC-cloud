@@ -143,6 +143,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 - Agent bản này **chỉ điều khiển Sunshine/Tailscale**. Chưa khóa máy, chưa reset máy, chưa tính tiền.
 - Không dùng CGO: SQLite dùng `modernc.org/sqlite`, để cross-compile và build Docker đơn giản.
 - Server tin `agent_id` từ header `X-Agent-ID` đã xác thực bằng token, không tin giá trị trong body.
+- **Web quản trị 3 vai trò + tài khoản/ví làm trên NestJS (`pc-server-nest`), không dùng Laravel** (chốt 2026-12-17, kế hoạch `docs/web-plan.md`; P0 đã làm: `src/pilot/`, `src/web/`, SPA `web/` phục vụ tại `/app/`). Lý do: một backend duy nhất, dùng chung DB với điều phối agent. Frontend là **SPA React + Vite** trong `pc-server-nest/web/`, Nest serve bản build cùng origin (không thêm container, cookie phiên cùng origin). Một web app, phân quyền theo vai trò: `/me` (người thuê), `/host` (chủ máy), `/admin` (quản trị); kiểm tra quyền luôn ở server. Đăng nhập Discord dùng chung tài khoản với tray/client. Luồng pilot đang ở server Go cũ (`pc-server/pilot_*.go`) được chuyển sang Nest, **giữ nguyên API/message mà `pc-client`/`pc-agent` đang dùng**; dữ liệu cũ chuyển bằng script, không làm lại từ đầu.
 
 ## Lệnh thường dùng
 
@@ -197,6 +198,8 @@ Khi có log thực tế thì ưu tiên sửa các điểm sau:
 - `tsShieldsUp()` (`tailscale.go`, thêm 2026-12-11): gọi `tailscale debug prefs` rồi đọc field JSON `ShieldsUp` — subcommand và tên field lấy từ hiểu biết chung về `ipn.Prefs`, **chưa đối chiếu với bản Tailscale ghim (`1.106.3`) trên Windows thật**. Lỗi/không parse được thì agent coi là "không đọc được" (không phải lỗi), nhưng nếu subcommand/field sai thì tính năng này luôn báo "không đọc được" một cách im lặng — cần verify khi có máy Windows thật.
 - **Log tập trung (`agent.log`/`/api/v1/clients/logs`, thêm 2026-12-13): mới verify bằng UT + `pc-simulator` + Qt Test (`shipLogs*`), chưa chạy với agent Windows thật/app client thật.** Cần xác nhận: agent thật gửi `agent.log` qua WebSocket không bị WAF/proxy chặn (message nhỏ, tần suất 2s — khác hẳn traffic metrics đã quen); `/admin/logs/devices` hiển thị đúng khi nhiều agent cùng gửi; `pc-client` thật (không phải MockNetwork) gửi `POST /api/v1/clients/logs` không bị `requireTLS`/CORS chặn qua Caddy giống các route `/api/v1/*` khác.
 
+- **Luồng pilot + web 3 vai trò trên `pc-server-nest` (thêm 2026-12-17): mới verify bằng test tích hợp (agent/Discord giả) + xem SPA với dữ liệu mẫu.** Chưa: đăng nhập Discord thật (web + app client), tray liên kết PC qua `/pilot/connect` với agent thật, `pc-client` thật chạy hết luồng giữ máy → hình đầu → hết hạn trên Nest, chạy `migrate-go-db` với DB Go thật trên EC2, cutover compose Go → Nest.
+
 - **Tray `pc-cloud-tray.exe` + agent build GUI (thêm 2026-12-17): đã chạy thật trên máy dev Windows 11** (state.json giả: cửa sổ chi tiết, nút sao chép, tự cập nhật, báo agent ngừng; agent GUI chạy nền không console vẫn ghi `agent.log`/`state.json`). **Chưa kiểm chứng:** cài thật qua `install-release.ps1`/`install-agent.bat` trên host (task `pc-cloud-tray` chạy đúng user desktop, đọc được `pilot-status` với ACL), nâng cấp từ máy đang chạy `pilot-tray.ps1`, menu chuột phải + thông báo balloon + icon sau khi Explorer khởi động lại (không tự kiểm tra được vì taskbar của Windows 11 không cho chụp/click), màn hình DPI >100%, và agent tự cập nhật từ bản console sang bản GUI.
 
 File log để debug: `C:\pc-agent\agent.log`, `sunshine-install.log`, `tailscale-install.log`.
@@ -215,5 +218,5 @@ File log để debug: `C:\pc-agent\agent.log`, `sunshine-install.log`, `tailscal
 3. ⏳ Chạy thật trên PC Windows, sửa các điểm chưa kiểm chứng ở trên
 4. Đo đường truyền trực tiếp khách ↔ host bằng UDP (RTT, jitter, bitrate tối đa). Đã bàn, tạm hoãn
 5. Phiên thuê: khóa/mở máy, giới hạn thời gian, reset sau phiên
-6. Backend Laravel: tài khoản, ví, thanh toán VietQR, tính tiền theo phút
+6. Backend NestJS (`pc-server-nest`) + web quản trị: tài khoản, ví, thanh toán VietQR, tính tiền theo phút — xem `docs/web-plan.md`
 7. Mở rộng ra tiệm net: boot không ổ cứng (diskless), nhiều máy một IP, chia sẻ băng thông upload

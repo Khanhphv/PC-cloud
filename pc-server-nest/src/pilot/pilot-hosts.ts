@@ -1,0 +1,183 @@
+import { Injectable } from '@nestjs/common';
+import type { DatabaseSync } from 'node:sqlite';
+import { Database } from '../database';
+import { describePilotHost, HostRecord, LiveHost } from '../hosts/host-directory.use-case';
+import { AttemptEvents } from './attempt-events';
+import { sha256 } from './pilot-accounts';
+import { PilotError, transaction } from './transaction';
+
+export type LiveLookup = (agent: string) => LiveHost | undefined;
+
+// Phase lease nghĩa là PC đang có người thuê (giữ máy, chờ hình, đang chạy).
+const rentingPhases = new Set(['arming', 'armed', 'committing', 'running']);
+
+export interface PcView {
+  agent: string;
+  name: string;
+  hostname: string;
+  owner: string;
+  cpu: string;
+  gpu: string;
+  ram_mb: number;
+  price: number;
+  minutes: number;
+  enabled: boolean;
+  agent_version: string;
+  sunshine_version: string;
+  connect_mode: string;
+  last_seen: number;
+  lease: { attempt: string; phase: string; until: number } | null;
+  online: boolean;
+  ready: boolean;
+  desktop: boolean;
+  pilot_lease_gate: boolean;
+  state: 'offline' | 'renting' | 'needs_action' | 'closed' | 'ready';
+  status: string;
+  advice: string;
+}
+
+// Trạng thái hiển thị cho chủ máy (tray + web), cùng quy tắc với sendTrayStatus của server Go.
+export function pcStatus(input: {
+  owner: string; phase: string; online: boolean; ready: boolean; leaseGate?: boolean; hasHealth: boolean;
+}) {
+  if (!input.owner) return { status: 'Cần xử lý', advice: 'Đăng nhập Discord để liên kết PC.' };
+  if (input.phase === 'dirty') return { status: 'Cần xử lý', advice: 'Khôi phục desktop rồi xác nhận trong trang quản lý PC.' };
+  if (input.online && input.hasHealth && !input.leaseGate) {
+    return { status: 'Cần xử lý', advice: 'Cài bản Sunshine dành cho pilot có kiểm tra hạn tại host.' };
+  }
+  if (!input.online) return { status: 'Offline', advice: 'PC chưa kết nối tới server: kiểm tra máy đã bật và PC Cloud agent đang chạy.' };
+  if (!input.ready) return { status: 'Cần xử lý', advice: 'Kiểm tra Sunshine, mục Desktop và đường kết nối mạng.' };
+  return { status: 'Sẵn sàng', advice: '' };
+}
+
+const pcColumns = `p.agent, coalesce(nullif(p.name,''), a.hostname, p.agent) AS name, coalesce(a.hostname,'') AS hostname,
+  coalesce(p.owner,'') AS owner, coalesce(a.cpu_model,'') AS cpu, coalesce(a.gpu_name,'') AS gpu, coalesce(a.ram_mb,0) AS ram_mb,
+  p.price, p.minutes, p.enabled, coalesce(a.version,'') AS agent_version,
+  coalesce(json_extract(a.host_json,'$.sunshine.version'),'') AS sunshine_version,
+  coalesce(a.connect_mode,'') AS connect_mode, coalesce(a.connect_addr,'') AS address,
+  coalesce(nullif(json_extract(a.host_json,'$.sunshine.port'),0),47989) AS port, coalesce(a.last_seen,0) AS last_seen,
+  coalesce(l.attempt,'') AS attempt, coalesce(l.phase,'') AS phase, coalesce(l.until_ms,0) AS until_ms`;
+const pcFrom = 'FROM pilot_pcs p JOIN agents a ON a.agent_id=p.agent LEFT JOIN pilot_leases l ON l.agent=p.agent';
+
+// PC pilot của chủ máy: đăng ký theo định danh cài đặt, cấu hình cho thuê, xác nhận dọn.
+@Injectable()
+export class PilotHosts {
+  private readonly db: DatabaseSync;
+
+  constructor(database: Database, private readonly events: AttemptEvents) {
+    this.db = database.connection;
+  }
+
+  record(agent: string): HostRecord | undefined {
+    return this.db.prepare(`SELECT agent_id, coalesce(hostname,'') AS hostname, coalesce(connect_addr,'') AS address,
+      coalesce(connect_mode,'') AS connect_mode, coalesce(nullif(json_extract(host_json,'$.sunshine.port'),0),47989) AS port
+      FROM agents WHERE agent_id=?`).get(agent) as HostRecord | undefined;
+  }
+
+  ready(agent: string, live: LiveLookup) {
+    const record = this.record(agent);
+    return record ? describePilotHost(record, live(agent)) : undefined;
+  }
+
+  // Agent pilot gửi X-PC-Install (khóa cài đặt bền vững) + X-PC-Claim (sha256 của claim tray).
+  // Lần đầu tạo bản ghi; về sau chỉ cùng khóa cài đặt mới được cập nhật claim.
+  register(agent: string, installation: string, claim: string): boolean {
+    if (!/^[0-9a-fA-F]{64}$/.test(installation) || !/^[0-9a-fA-F]{64}$/.test(claim)) return false;
+    try {
+      return this.db.prepare(`INSERT INTO pilot_pcs(agent,install_hash,claim) VALUES(?,?,?)
+        ON CONFLICT(agent) DO UPDATE SET claim=excluded.claim WHERE pilot_pcs.install_hash=excluded.install_hash`)
+        .run(agent, sha256(Buffer.from(installation, 'hex')), Buffer.from(claim, 'hex')).changes === 1;
+    } catch {
+      return false; // claim đã thuộc PC khác (UNIQUE)
+    }
+  }
+
+  // PC đã đăng ký pilot thì bắt buộc kết nối kèm định danh cài đặt.
+  pinned(agent: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM pilot_pcs WHERE agent=?').get(agent);
+  }
+
+  // PC đã có chủ chỉ được ghép nối qua luồng pilot (có hạn ngắt), không qua API cũ.
+  owned(agent: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM pilot_pcs WHERE agent=? AND owner IS NOT NULL').get(agent);
+  }
+
+  saveTrayLogin(claim: Buffer, status: string) {
+    this.db.prepare(`INSERT INTO pilot_tray_login SELECT claim,?,unixepoch() FROM pilot_pcs WHERE claim=?
+      ON CONFLICT(claim) DO UPDATE SET status=excluded.status,updated=excluded.updated`).run(status, claim);
+  }
+
+  trayStatus(agent: string, live: LiveHost | undefined) {
+    const row = this.db.prepare(`SELECT ${pcColumns}, coalesce(t.status,'') AS login_result, coalesce(t.updated,0) AS login_updated
+      ${pcFrom} LEFT JOIN pilot_tray_login t ON t.claim=p.claim WHERE p.agent=?`).get(agent);
+    if (!row) return undefined;
+    const view = this.view(row, () => live);
+    return {
+      status: view.status, advice: view.advice, account: view.owner, name: view.name,
+      login_result: String(row.login_result), login_updated: Number(row.login_updated),
+    };
+  }
+
+  ownerPcs(owner: string, live: LiveLookup): PcView[] {
+    return this.db.prepare(`SELECT ${pcColumns} ${pcFrom} WHERE p.owner=? ORDER BY p.agent`).all(owner).map((row) => this.view(row, live));
+  }
+
+  allPcs(live: LiveLookup): PcView[] {
+    return this.db.prepare(`SELECT ${pcColumns} ${pcFrom} ORDER BY p.agent`).all().map((row) => this.view(row, live));
+  }
+
+  ownsPc(owner: string, agent: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM pilot_pcs WHERE agent=? AND owner=?').get(agent, owner);
+  }
+
+  configure(owner: string, agent: string, input: { name?: unknown; price?: unknown; minutes?: unknown; enabled?: unknown }) {
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    const { price, minutes, enabled } = input;
+    if (!name || [...name].length > 100 || typeof price !== 'number' || !Number.isFinite(price) || price < 0 ||
+        typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440 ||
+        typeof enabled !== 'boolean') {
+      throw new PilotError(400, 'Tên, giá hoặc thời lượng không hợp lệ');
+    }
+    const changed = this.db.prepare('UPDATE pilot_pcs SET name=?,price=?,minutes=?,enabled=? WHERE agent=? AND owner=?')
+      .run(name, price, minutes, Number(enabled), agent, owner).changes;
+    if (changed !== 1) throw new PilotError(403, 'PC unavailable');
+  }
+
+  // Chủ máy xác nhận desktop đã sạch sau lượt thuê: bỏ lease 'dirty' để PC quay lại danh sách.
+  confirmClean(owner: string, agent: string, attempt: string) {
+    transaction(this.db, () => {
+      const removed = this.db.prepare(`DELETE FROM pilot_leases WHERE agent=? AND attempt=? AND phase='dirty'
+        AND EXISTS(SELECT 1 FROM pilot_pcs WHERE agent=pilot_leases.agent AND owner=?)`).run(agent, attempt, owner);
+      if (removed.changes !== 1) throw new PilotError(403, 'PC or attempt unavailable');
+      this.db.prepare('UPDATE pilot_sessions SET wait_until=? WHERE agent=? AND attempt=? AND deadline=0').run(Date.now(), agent, attempt);
+      this.events.record(attempt, agent, 'owner', 'clean', 'chủ máy xác nhận desktop sạch');
+    });
+  }
+
+  private view(row: Record<string, unknown>, live: LiveLookup): PcView {
+    const agent = String(row.agent);
+    const connection = live(agent);
+    const described = describePilotHost({
+      agent_id: agent, hostname: String(row.hostname), address: String(row.address),
+      connect_mode: String(row.connect_mode), port: Number(row.port),
+    }, connection);
+    const phase = String(row.phase);
+    const owner = String(row.owner);
+    const health = connection?.health;
+    const { status, advice } = pcStatus({
+      owner, phase, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate, hasHealth: !!health,
+    });
+    const enabled = !!row.enabled;
+    const state = !described.online ? 'offline' : rentingPhases.has(phase) ? 'renting'
+      : advice ? 'needs_action' : !enabled ? 'closed' : 'ready';
+    return {
+      agent, name: String(row.name), hostname: String(row.hostname), owner, cpu: String(row.cpu), gpu: String(row.gpu),
+      ram_mb: Number(row.ram_mb), price: Number(row.price), minutes: Number(row.minutes), enabled,
+      agent_version: String(row.agent_version), sunshine_version: String(row.sunshine_version),
+      connect_mode: String(row.connect_mode), last_seen: Number(row.last_seen),
+      lease: row.attempt ? { attempt: String(row.attempt), phase, until: Number(row.until_ms) } : null,
+      online: described.online, ready: described.ready, desktop: !!health?.desktop, pilot_lease_gate: !!health?.pilot_lease_gate,
+      state, status, advice,
+    };
+  }
+}

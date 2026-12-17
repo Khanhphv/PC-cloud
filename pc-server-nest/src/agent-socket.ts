@@ -10,6 +10,8 @@ import type { HostHealth, LiveHost } from './hosts/host-directory.use-case';
 import type { PairCommand, PairRelay } from './hosts/pair-host.use-case';
 import { UpdateHostStatus } from './hosts/update-host-status.use-case';
 import { fromTLSProxy, isSecure, matchingToken } from './request-security';
+import { PilotHosts } from './pilot/pilot-hosts';
+import { PilotLeases } from './pilot/pilot-leases';
 
 function validOrigin(request: IncomingMessage): boolean {
   const { origin, host } = request.headers;
@@ -27,6 +29,8 @@ interface Connection extends LiveHost {
   socket: WebSocket;
   status?: AbortController;
   setupSent: boolean;
+  // Agent pilot (kết nối kèm X-PC-Install): nhận pilot.status cho tray.
+  pilot: boolean;
   pairs: Map<string, (reply: PairReply) => void>;
 }
 
@@ -42,6 +46,8 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
     private readonly telemetry: Telemetry,
     private readonly updateHostStatus: UpdateHostStatus,
     private readonly updates: ManageUpdates,
+    private readonly pilotHosts: PilotHosts,
+    private readonly leases: PilotLeases,
   ) {}
 
   attach(server: Server) {
@@ -64,6 +70,24 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
   private sendOn(connection: Connection | undefined, type: string, data?: object): Promise<boolean> {
     if (!connection || connection.socket.readyState !== WebSocket.OPEN) return Promise.resolve(false);
     return new Promise((resolve) => connection.socket.send(JSON.stringify({ type, data }), (error) => resolve(!error)));
+  }
+
+  // Đẩy lệnh lease ngay sau khi API phiên đổi phase (giữ máy, hình đầu, ngắt), không chờ
+  // lần host.health kế tiếp (8s) — hình đầu đến sát hạn chờ hình có thể bị host ngắt trước.
+  // Gửi trùng với lần đồng bộ theo health vô hại: agent bỏ qua lệnh cùng attempt/phase/until.
+  pushPilotLease(agentId: string) {
+    const connection = this.connections.get(agentId);
+    if (connection) this.syncLease(agentId, connection);
+  }
+
+  private syncLease(agentId: string, connection: Connection) {
+    if (!connection.secure) return;
+    try {
+      const lease = this.leases.pending(agentId);
+      if (lease) void this.sendOn(connection, 'pilot.lease', lease);
+    } catch {
+      this.logger.warn('Could not sync pilot lease');
+    }
   }
 
   pair(agentId: string, command: PairCommand, signal?: AbortSignal): Promise<PairReply> {
@@ -116,12 +140,22 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
       return this.reject(transport, '400 Bad Request');
     }
     if (!validOrigin(request)) return this.reject(transport, '403 Forbidden');
+    const secure = isSecure(request, this.settings.proxySecret);
+    // Agent pilot chứng minh định danh cài đặt; PC đã đăng ký pilot không được kết nối thiếu nó.
+    const installation = request.headers['x-pc-install'];
+    const claim = request.headers['x-pc-claim'];
+    const pilot = typeof installation === 'string' && installation !== '';
+    try {
+      if (pilot && !secure) return this.reject(transport, '403 Forbidden');
+      if (pilot ? !this.pilotHosts.register(agentId, installation, typeof claim === 'string' ? claim : '')
+        : this.pilotHosts.pinned(agentId)) return this.reject(transport, '403 Forbidden');
+    } catch {
+      return this.reject(transport, '503 Service Unavailable');
+    }
 
     this.server.handleUpgrade(request, transport, head, (socket) => {
       const previous = this.connections.get(agentId);
-      const connection: Connection = {
-        socket, setupSent: false, secure: isSecure(request, this.settings.proxySecret), pairs: new Map(),
-      };
+      const connection: Connection = { socket, setupSent: false, secure, pilot, pairs: new Map() };
       this.connections.set(agentId, connection);
       previous?.status?.abort();
       previous?.socket.terminate();
@@ -178,9 +212,19 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
           const health = message.data as Partial<HostHealth> | undefined;
           if (typeof health?.uuid === 'string' && typeof health.api_ok === 'boolean' &&
               Number.isInteger(health.port)) {
-            connection.health = { uuid: health.uuid, api_ok: health.api_ok, port: health.port!, received: Date.now() };
+            connection.health = {
+              uuid: health.uuid, api_ok: health.api_ok, port: health.port!, received: Date.now(),
+              desktop: health.desktop === true, pilot_lease_gate: health.pilot_lease_gate === true,
+            };
             this.telemetry.touch(agentId);
           }
+          if (connection.pilot) {
+            const status = this.pilotHosts.trayStatus(agentId, this.live(agentId));
+            if (status) void this.sendOn(connection, 'pilot.status', status);
+          }
+          this.syncLease(agentId, connection);
+        } else if (message?.type === 'pilot.lease-ack') {
+          if (connection.secure) this.leases.confirm(agentId, message.data);
         } else if (message?.type === 'sunshine.pair.result') {
           const result = message.data;
           if (typeof result?.req_id === 'string' && typeof result.ok === 'boolean') {

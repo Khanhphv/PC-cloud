@@ -94,10 +94,12 @@ export class HostsSqlite implements ClientDeviceStore, HostAccessStore, HostStat
         if (limits?.busy) status = 409;
         else if (limits?.limited) status = 429;
         else {
+          // PC pilot đã có chủ chỉ ghép nối qua /api/v1/pilot/pair (có hạn ngắt tại host).
           const result = this.db.prepare(`
             INSERT INTO pair_attempts(attempt_id,client_id,agent_id,created_at,updated_at,status)
             SELECT ?,c.client_id,a.agent_id,unixepoch(),unixepoch(),'relaying'
-          ` + this.grants + ' AND a.agent_id=?').run(attempt, client, Number(this.settings.autoGrantHosts), agent);
+          ` + this.grants + ` AND a.agent_id=?
+            AND NOT EXISTS(SELECT 1 FROM pilot_pcs p WHERE p.agent=a.agent_id AND p.owner IS NOT NULL)`).run(attempt, client, Number(this.settings.autoGrantHosts), agent);
           status = result.changes === 1 ? 200 : 403;
         }
       }

@@ -5,12 +5,26 @@ export interface HeadscaleSettings {
   clientUserId?: string;
 }
 
+export interface DiscordSettings {
+  clientId?: string;
+  secret?: string;
+  // URL callback của web, bắt buộc https và path /pilot/callback (giống server Go).
+  webRedirect?: string;
+  // Chỉ test đổi để trỏ tới Discord giả lập.
+  apiBase?: string;
+}
+
 export interface ServerOptions {
   timezone?: number;
   legacyPublic?: boolean;
   releaseCatalog?: string;
   updateKey?: string;
+  discord?: DiscordSettings;
+  // Discord user ID có quyền quản trị web (PC_CLOUD_ADMIN_DISCORD_ID, phân cách bằng dấu phẩy).
+  adminDiscordIds?: string[];
 }
+
+export const discordIdPattern = /^[1-9][0-9]{0,19}$/;
 
 export class Settings {
   readonly headscale: HeadscaleSettings;
@@ -42,6 +56,30 @@ export class Settings {
       }
     }
     this.headscale = { ...headscale, loginServer: loginServer && new URL(loginServer).origin };
+    for (const id of options.adminDiscordIds ?? []) {
+      if (!discordIdPattern.test(id)) throw new Error('PC_CLOUD_ADMIN_DISCORD_ID must list Discord user IDs');
+    }
+    const redirect = options.discord?.webRedirect;
+    if (redirect && !webRedirect(redirect)) {
+      throw new Error('DISCORD_WEB_REDIRECT_URI must be an HTTPS URL ending in /pilot/callback');
+    }
+  }
+
+  get discord(): DiscordSettings {
+    return this.options.discord ?? {};
+  }
+
+  isAdmin(discordId: string): boolean {
+    return !!discordId && (this.options.adminDiscordIds ?? []).includes(discordId);
+  }
+}
+
+function webRedirect(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !!url.host && url.pathname === '/pilot/callback' && !url.username && !url.password;
+  } catch {
+    return false;
   }
 }
 

@@ -1,0 +1,177 @@
+import { Body, Controller, Get, Param, Post, Query, RawBodyRequest, Req, Res } from '@nestjs/common';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { AgentSocket } from '../agent-socket';
+import { deviceIdPattern, deviceTokenHash } from '../hosts/client-device.use-case';
+import { HeadscaleHttp } from '../hosts/headscale-http';
+import { validPin } from '../hosts/pair-host.use-case';
+import { isSecure } from '../request-security';
+import { Settings } from '../settings';
+import { VersionPolicy } from '../updates/version-policy';
+import { AttemptEvents } from './attempt-events';
+import { clientRedirect, DiscordOAuth, verifierPattern } from './discord-oauth';
+import { PilotAccounts } from './pilot-accounts';
+import { PilotHosts } from './pilot-hosts';
+import { PilotSessions, SessionAction } from './pilot-sessions';
+import { PilotError } from './transaction';
+
+// API pilot của app client PC Cloud, giữ nguyên đường dẫn và mã HTTP của server Go
+// (discord_login.go, pilot_sessions.go, pilot_lease.go, client_headscale.go). Lỗi trả
+// text/plain như http.Error vì client chỉ đọc mã trạng thái.
+@Controller('api/v1/pilot')
+export class PilotClientController {
+  constructor(
+    private readonly settings: Settings,
+    private readonly discord: DiscordOAuth,
+    private readonly accounts: PilotAccounts,
+    private readonly sessions: PilotSessions,
+    private readonly sockets: AgentSocket,
+    private readonly headscale: HeadscaleHttp,
+    private readonly policy: VersionPolicy,
+    private readonly events: AttemptEvents,
+    private readonly hosts: PilotHosts,
+  ) {}
+
+  @Get('discord')
+  config(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    reply(response, () => {
+      this.requireTLS(request);
+      if (!this.discord.configured) throw new PilotError(503, 'Discord login unavailable');
+      return { client_id: this.discord.clientId, redirect_uri: clientRedirect };
+    });
+  }
+
+  @Post('discord')
+  async exchange(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Record<string, unknown> | undefined) {
+    await replyAsync(response, async () => {
+      this.requireTLS(request);
+      if (!this.discord.configured) throw new PilotError(503, 'Discord login unavailable');
+      const { code, verifier } = body ?? {};
+      if ((request.rawBody?.length ?? 0) > 4096 || typeof code !== 'string' || !code ||
+          typeof verifier !== 'string' || !verifierPattern.test(verifier)) throw new PilotError(400, 'invalid request');
+      let id: string;
+      try {
+        id = await this.discord.identity(code, verifier, clientRedirect);
+      } catch {
+        throw new PilotError(401, 'Discord login failed');
+      }
+      return { token: this.accounts.clientLogin(id) };
+    });
+  }
+
+  @Get('session')
+  session(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Query() query: Record<string, unknown>) {
+    reply(response, () => this.sessions.execute({
+      renter: this.renter(request), method: 'GET', action: '',
+      agent: text(query.agent), attempt: text(query.attempt), catalog: query.catalog === '1',
+    }));
+  }
+
+  @Post('session/:action')
+  act(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('action') action: string, @Query() query: Record<string, unknown>) {
+    reply(response, () => {
+      const renter = this.renter(request);
+      if (!['reserve', 'cancel', 'frame', 'resume'].includes(action)) throw new PilotError(404, 'not found');
+      return this.sessions.execute({
+        renter, method: 'POST', action: action as SessionAction, agent: text(query.agent), attempt: text(query.attempt),
+      });
+    });
+  }
+
+  @Post('pair')
+  async pair(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Record<string, unknown> | undefined) {
+    await replyAsync(response, async () => {
+      this.requireTLS(request);
+      const hash = deviceTokenHash(request.headers.authorization);
+      if (!hash) throw new PilotError(401, 'unauthorized');
+      const { pin, attempt, attempt_id: pairId } = body ?? {};
+      if ((request.rawBody?.length ?? 0) > 2048 || !validPin(pin) || typeof pairId !== 'string' || !deviceIdPattern.test(pairId) ||
+          typeof attempt !== 'string') throw new PilotError(400, 'invalid PIN');
+      const agent = this.sessions.pairTarget(hash, attempt);
+      if (!agent) throw new PilotError(403, 'pair denied');
+      if (!this.sockets.live(agent)?.secure) throw new PilotError(409, 'offline');
+      const result = await this.sockets.pair(agent, { pin, name: 'pc-cloud-' + attempt, attempt_id: pairId });
+      this.events.record(attempt, agent, 'client', 'pair', result.status === 200 ? 'ghép nối thành công' : 'ghép nối lỗi ' + result.status);
+      if (result.status !== 200) throw new PilotError(result.status, 'pair failed');
+      return null;
+    });
+  }
+
+  @Post('hosts/:id/headscale-key')
+  async key(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('id') agent: string, @Query('attempt') attempt: unknown) {
+    const version = request.headers['x-pc-cloud-version'];
+    const gate = isSecure(request, this.settings.proxySecret) ? this.policy.check(typeof version === 'string' ? version : undefined) : undefined;
+    if (gate) {
+      // Giống Go: chặn phiên bản trả JSON {error, minimum}, không phải text/plain.
+      response.statusCode = gate.status;
+      response.setHeader('Cache-Control', 'no-store');
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify(gate.body));
+      return;
+    }
+    await replyAsync(response, async () => {
+      this.requireTLS(request);
+      const hash = deviceTokenHash(request.headers.authorization);
+      if (!hash) throw new PilotError(401, 'unauthorized');
+      if (!this.sessions.headscaleAllowed(hash, agent, text(attempt) ?? '')) throw new PilotError(403, 'access denied');
+      if (!this.headscale.available) throw new PilotError(503, 'Headscale enrollment unavailable');
+      if (this.hosts.record(agent)?.connect_mode !== 'tailscale') throw new PilotError(409, 'host does not use Tailscale');
+      try {
+        return await this.headscale.issue();
+      } catch {
+        throw new PilotError(502, 'Headscale key request failed');
+      }
+    });
+  }
+
+  private renter(request: IncomingMessage): string {
+    this.requireTLS(request);
+    const hash = deviceTokenHash(request.headers.authorization);
+    const renter = hash && this.accounts.renterForDevice(hash);
+    if (!renter) throw new PilotError(401, 'unauthorized');
+    return renter;
+  }
+
+  private requireTLS(request: IncomingMessage) {
+    if (!isSecure(request, this.settings.proxySecret)) throw new PilotError(403, 'HTTPS required');
+  }
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+export function send(response: ServerResponse, status: number, body: unknown) {
+  if (response.headersSent) return;
+  response.statusCode = status;
+  response.setHeader('Cache-Control', 'no-store');
+  if (body === null || body === undefined) {
+    response.end();
+  } else if (status >= 400) {
+    response.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    response.end(String(body) + '\n');
+  } else {
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify(body));
+  }
+}
+
+function failure(response: ServerResponse, error: unknown) {
+  if (error instanceof PilotError) send(response, error.status, error.message);
+  else send(response, 503, 'database unavailable');
+}
+
+export function reply(response: ServerResponse, fn: () => unknown) {
+  try {
+    send(response, 200, fn());
+  } catch (error) {
+    failure(response, error);
+  }
+}
+
+export async function replyAsync(response: ServerResponse, fn: () => Promise<unknown>) {
+  try {
+    send(response, 200, await fn());
+  } catch (error) {
+    failure(response, error);
+  }
+}

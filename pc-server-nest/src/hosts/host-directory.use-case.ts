@@ -13,6 +13,9 @@ export interface HostHealth {
   port: number;
   api_ok: boolean;
   received: number;
+  // Chỉ agent pilot gửi: Sunshine có mục Desktop và bản Sunshine vá kiểm tra hạn tại host.
+  desktop?: boolean;
+  pilot_lease_gate?: boolean;
 }
 
 export interface HostDirectoryStore {
@@ -39,16 +42,27 @@ export class ListClientHosts {
         if (!family || !match.check(host.address, family === 6 ? 'ipv6' : 'ipv4') ||
             (filter.port && filter.port !== host.port)) return [];
       }
-      const live = this.liveHost(host.agent_id);
-      const health = live?.health;
-      return [{
-        ...host,
-        uuid: health?.uuid ?? '',
-        online: !!live,
-        ready: !!(live?.secure && health?.api_ok && health.uuid && health.port === host.port &&
-          Date.now() - health.received < 25_000 && host.address &&
-          (host.connect_mode === 'public' || host.connect_mode === 'tailscale')),
-      }];
+      return [describeHost(host, this.liveHost(host.agent_id))];
     });
   }
+}
+
+// Máy sẵn sàng cho Moonlight: agent online qua kênh TLS, health mới (<25s) khớp
+// cổng Sunshine và có đường vào public/tailscale.
+export function describeHost(host: HostRecord, live: LiveHost | undefined) {
+  const health = live?.health;
+  return {
+    ...host,
+    uuid: health?.uuid ?? '',
+    online: !!live,
+    ready: !!(live?.secure && health?.api_ok && health.uuid && health.port === host.port &&
+      Date.now() - health.received < 25_000 && host.address &&
+      (host.connect_mode === 'public' || host.connect_mode === 'tailscale')),
+  };
+}
+
+// Pilot cần thêm mục Desktop và cổng chặn hạn của bản Sunshine vá.
+export function describePilotHost(host: HostRecord, live: LiveHost | undefined) {
+  const described = describeHost(host, live);
+  return { ...described, ready: described.ready && !!live?.health?.desktop && !!live.health.pilot_lease_gate };
 }

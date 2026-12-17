@@ -1,0 +1,248 @@
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, RawBodyRequest, Req, Res } from '@nestjs/common';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { AgentSocket } from '../agent-socket';
+import { AgentQueries } from '../operations/agent-queries';
+import { AttemptEvents } from '../pilot/attempt-events';
+import { PilotAccounts } from '../pilot/pilot-accounts';
+import { replyAsync } from '../pilot/pilot-client.controller';
+import { PilotHosts } from '../pilot/pilot-hosts';
+import { PilotLeases } from '../pilot/pilot-leases';
+import { PilotSessions } from '../pilot/pilot-sessions';
+import { PilotError } from '../pilot/transaction';
+import { Telemetry } from '../telemetry';
+import { WebAuth } from './web-auth';
+
+type Body = Record<string, unknown> | undefined;
+
+function bounded(request: RawBodyRequest<IncomingMessage>, limit = 4096) {
+  if ((request.rawBody?.length ?? 0) > limit) throw new PilotError(413, 'request too large');
+}
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+// API JSON cho SPA (pc-server-nest/web). Mỗi route kiểm tra phiên + vai trò ở server.
+@Controller('api/web')
+export class WebApiController {
+  constructor(
+    private readonly auth: WebAuth,
+    private readonly accounts: PilotAccounts,
+    private readonly hosts: PilotHosts,
+    private readonly sessions: PilotSessions,
+    private readonly leases: PilotLeases,
+    private readonly events: AttemptEvents,
+    private readonly sockets: AgentSocket,
+    private readonly queries: AgentQueries,
+    private readonly telemetry: Telemetry,
+  ) {}
+
+  @Get('me')
+  me(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request);
+      return { discord_id: user.discord, roles: user.roles };
+    });
+  }
+
+  // ---- Người thuê (/app/me) ----
+
+  @Get('renter/overview')
+  renter(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request, 'renter');
+      const renter = this.accounts.renterForDiscord(user.discord);
+      if (!renter) throw new PilotError(403, 'renter access required');
+      return { offers: this.sessions.offers(renter), grants: this.accounts.grants(user.discord), history: this.sessions.history(renter) };
+    });
+  }
+
+  // ---- Chủ máy (/app/host) ----
+
+  @Get('host/pcs')
+  ownerPcs(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request, 'owner');
+      return this.hosts.ownerPcs(user.discord, this.live);
+    });
+  }
+
+  @Put('host/pcs/:agent')
+  configure(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Param('agent') agent: string, @Body() body: Body) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request, 'owner');
+      bounded(request);
+      this.hosts.configure(user.discord, agent, body ?? {});
+      return { ok: true };
+    });
+  }
+
+  @Post('host/pcs/:agent/clean')
+  clean(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Param('agent') agent: string, @Body() body: Body) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request, 'owner');
+      bounded(request);
+      this.hosts.confirmClean(user.discord, agent, str(body?.attempt));
+      return { ok: true };
+    });
+  }
+
+  @Get('host/pcs/:agent/metrics')
+  ownerMetrics(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('agent') agent: string, @Query('hours') hours: unknown) {
+    return replyAsync(response, async () => {
+      this.ownedPc(request, agent);
+      return this.queries.metrics(agent, clampHours(hours));
+    });
+  }
+
+  @Get('host/pcs/:agent/network')
+  ownerNetwork(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('agent') agent: string) {
+    return replyAsync(response, async () => {
+      this.ownedPc(request, agent);
+      return this.queries.network(agent, 20);
+    });
+  }
+
+  @Post('host/pcs/:agent/:command')
+  ownerCommand(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('agent') agent: string, @Param('command') command: string) {
+    return replyAsync(response, async () => {
+      this.ownedPc(request, agent);
+      // Speedtest chiếm uplink, refresh có thể khởi động lại Sunshine: không cho làm giữa phiên thuê.
+      if (this.leases.renting(agent)) throw new PilotError(409, 'PC đang có người thuê');
+      return this.command(agent, command);
+    });
+  }
+
+  // ---- Quản trị (/app/admin) ----
+
+  @Get('admin/users')
+  users(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      return this.accounts.users();
+    });
+  }
+
+  @Post('admin/invites')
+  invite(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Body) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      bounded(request);
+      const role = body?.role === 'owner' ? 'owner' : body?.role === 'renter' ? 'renter' : undefined;
+      if (!role) throw new PilotError(400, 'Vai trò không hợp lệ');
+      this.accounts.invite(str(body?.discord), role, str(body?.legacy) || undefined);
+      return { ok: true };
+    });
+  }
+
+  @Post('admin/revoke')
+  revoke(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Body) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      bounded(request);
+      const agents = this.accounts.revokeRenter(str(body?.discord));
+      for (const agent of agents) this.sockets.pushPilotLease(agent);
+      return { ok: true, stopped: agents.length };
+    });
+  }
+
+  @Delete('admin/owners/:discord')
+  removeOwner(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('discord') discord: string) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      if (!this.accounts.removeOwner(discord)) throw new PilotError(404, 'owner not found');
+      return { ok: true };
+    });
+  }
+
+  @Get('admin/grants')
+  grants(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      return this.accounts.grants();
+    });
+  }
+
+  @Post('admin/grants')
+  grant(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Body) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      bounded(request);
+      const minutes = body?.minutes;
+      if (minutes !== undefined && minutes !== null && typeof minutes !== 'number') throw new PilotError(400, 'PC hoặc thời lượng không hợp lệ');
+      this.accounts.grant(str(body?.request), str(body?.discord), str(body?.agent), typeof minutes === 'number' ? minutes : undefined);
+      return { ok: true };
+    });
+  }
+
+  @Get('admin/pcs')
+  fleet(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      const pilot = new Set<string>();
+      const pcs = this.hosts.allPcs(this.live);
+      for (const pc of pcs) pilot.add(pc.agent);
+      const agents = this.telemetry.listAgents().map((agent) => ({
+        agent_id: agent.agent_id, hostname: agent.hostname, version: agent.version, host_stage: agent.host_stage,
+        connect_mode: agent.connect_mode, last_seen: agent.last_seen, online: this.sockets.isOnline(agent.agent_id),
+        pilot: pilot.has(agent.agent_id),
+      }));
+      return { pcs, agents };
+    });
+  }
+
+  @Post('admin/pcs/:agent/:command')
+  adminCommand(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('agent') agent: string, @Param('command') command: string) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      return this.command(agent, command);
+    });
+  }
+
+  @Get('admin/sessions')
+  allSessions(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      return this.sessions.all();
+    });
+  }
+
+  @Post('admin/sessions/:attempt/stop')
+  stop(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('attempt') attempt: string) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      const agent = this.leases.stop(attempt);
+      if (!agent) throw new PilotError(409, 'Phiên không còn chạy');
+      this.sockets.pushPilotLease(agent);
+      return { ok: true };
+    });
+  }
+
+  @Get('admin/attempts/:attempt/events')
+  timeline(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('attempt') attempt: string) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      return this.events.list(attempt);
+    });
+  }
+
+  private readonly live = (agent: string) => this.sockets.live(agent);
+
+  private ownedPc(request: IncomingMessage, agent: string) {
+    const user = this.auth.require(request, 'owner');
+    if (!this.hosts.ownsPc(user.discord, agent)) throw new PilotError(403, 'PC unavailable');
+  }
+
+  private async command(agent: string, command: string) {
+    const type = command === 'network-test' ? 'network.test' : command === 'refresh' ? 'host.refresh' : undefined;
+    if (!type) throw new PilotError(404, 'not found');
+    if (!this.sockets.isOnline(agent)) throw new PilotError(409, 'PC đang offline');
+    if (!await this.sockets.send(agent, type)) throw new PilotError(502, 'Không gửi được lệnh');
+    return { ok: true };
+  }
+}
+
+function clampHours(value: unknown): number {
+  const hours = typeof value === 'string' ? Number(value) : 6;
+  return Number.isInteger(hours) && hours >= 1 && hours <= 168 ? hours : 6;
+}
