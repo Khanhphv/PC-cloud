@@ -22,7 +22,7 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 - **PR #2:** P0 web/pilot trên Nest (`src/pilot/`, `src/web/`, SPA React+Vite `web/`, `migrate-go-db.ts`, `docker-compose.yml` cổng 8080). Khác Go có chủ đích — xem `decisions-log.md` 2026-12-17. `npm test` 27 pass/1 skip trong Docker `node:24`.
 - **PR #1:** tray `pc-cloud-tray.exe` (Go/Win32) thay `pilot-tray.ps1`; `pc-agent.exe` build `-H windowsgui`; agent luôn ghi `pilot-status/state.json` (schema 2, `checks[]`). Chạy thật trên máy dev với state giả.
 - `pc-client` đổi tên "PC Cloud" + FluentWinUI3 dark (`530dd49`); CI chuyển sang test Nest (`308cc5b`).
-- Rà lại tài liệu cho AI + rút gọn memory bank; chuyển quy tắc dùng chung từ `CLAUDE.md` sang `AGENTS.md` (Codex đọc được), tách `docs/design-decisions.md` + `docs/unverified-on-windows.md`.
+- **Web `/app/` chuyển sang Cloudscape (giao diện kiểu AWS Console, dark), nhánh `feat/web-cloudscape`, chưa merge.** Merge `main` là tự deploy lên production. `npm test` 31/31 pass (Docker `node:24`); đã chạy thử local các trang đăng nhập, đổi mật khẩu, Quản trị (desktop + mobile, font qua CSP OK). Trang Chủ máy/Người thuê chưa thử thật (cần tài khoản Discord có vai trò). Image `golang:1.26` (Debian) trên máy dev bị hỏng, build simulator bằng `golang:1.26-alpine`. Xem `decisions-log.md`.
 
 ## Điểm chặn
 

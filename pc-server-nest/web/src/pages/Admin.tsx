@@ -1,41 +1,31 @@
+import Box from '@cloudscape-design/components/box';
+import Button from '@cloudscape-design/components/button';
+import Form from '@cloudscape-design/components/form';
+import FormField from '@cloudscape-design/components/form-field';
+import Input from '@cloudscape-design/components/input';
+import Select from '@cloudscape-design/components/select';
+import SpaceBetween from '@cloudscape-design/components/space-between';
+import StatusIndicator from '@cloudscape-design/components/status-indicator';
+import Tabs from '@cloudscape-design/components/tabs';
 import { FormEvent, useState } from 'react';
 import { api } from '../api';
-import { formatTime, phaseLabel, requestId, sessionLabel, stateLabel, validDiscordId } from '../lib/format';
-import { Badge, Empty, Notice, Section, useAction, usePoll } from '../ui';
-import type { Pc } from './Host';
+import { formatTime, phaseLabel, stateLabel, validDiscordId } from '../lib/format';
+import { Badge, DataTable, ErrorText, Notice, Page, Section, useAction, useConfirm, usePoll } from '../ui';
+import type { Fleet, Users } from './admin-types';
+import { GrantsTab, SessionsTab } from './AdminSessions';
 import { ChangePasswordForm } from './Password';
 
-interface Users {
-  renters: Array<{ discord_id: string; renter: string; grants: number; client_login_expires: number | null }>;
-  owners: Array<{ discord_id: string; pcs: number }>;
-  legacy: string[];
-  admins: Array<{ discord_id: string; added_by: string; created: number }>;
-}
-interface Agent { agent_id: string; hostname: string; version: string; host_stage: string; connect_mode: string; last_seen: number; online: boolean; pilot: boolean }
-interface Grant { discord_id: string; agent: string; name: string; minutes: number; attempt: string | null; deadline: number; wait_until: number }
-interface Session { attempt: string; agent: string; name: string; discord_id: string; minutes: number; wait_until: number; deadline: number; phase: string; until_ms: number }
-interface Event { source: string; kind: string; detail: string; at_ms: number }
-
-const tabs = [['users', 'Người dùng'], ['fleet', 'Đội máy'], ['grants', 'Lượt thử'], ['sessions', 'Phiên']] as const;
-type Tab = typeof tabs[number][0];
-
 export function AdminPage({ local }: { local: boolean }) {
-  const [tab, setTab] = useState<Tab>('sessions');
+  const [tab, setTab] = useState('sessions');
   return (
-    <>
-      <h1>Quản trị</h1>
-      <nav className="tabs" role="tablist">
-        {tabs.map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'tab active' : 'tab'} onClick={() => setTab(id)}>{label}</button>
-        ))}
-        <span className="spacer" />
-        <a href="/admin/logs">Log server</a><a href="/admin/logs/devices">Log thiết bị</a><a href="/admin/updates">Cập nhật</a>
-      </nav>
-      {tab === 'users' && <UsersTab local={local} />}
-      {tab === 'fleet' && <FleetTab />}
-      {tab === 'grants' && <GrantsTab />}
-      {tab === 'sessions' && <SessionsTab />}
-    </>
+    <Page title="Quản trị">
+      <Tabs activeTabId={tab} onChange={({ detail }) => setTab(detail.activeTabId)} tabs={[
+        { id: 'sessions', label: 'Phiên', content: <SessionsTab /> },
+        { id: 'grants', label: 'Lượt thử', content: <GrantsTab /> },
+        { id: 'fleet', label: 'Đội máy', content: <FleetTab /> },
+        { id: 'users', label: 'Người dùng', content: <UsersTab local={local} /> },
+      ]} />
+    </Page>
   );
 }
 
@@ -44,228 +34,131 @@ function UsersTab({ local }: { local: boolean }) {
   const [discord, setDiscord] = useState('');
   const [legacy, setLegacy] = useState('');
   const [invalid, setInvalid] = useState(false);
-  const { busy, message, run } = useAction();
+  const { busy, message, run, clear } = useAction();
+  const { ask, modal } = useConfirm();
 
-  const invite = (role: 'renter' | 'owner' | 'admin') => (event?: FormEvent) => {
-    event?.preventDefault();
-    setInvalid(!validDiscordId(discord));
-    if (!validDiscordId(discord)) return;
-    if (role === 'admin' && !confirm(`Cấp toàn quyền quản trị cho ${discord.trim()}? Người này thêm/bỏ được quản trị khác.`)) return;
+  const invite = async (role: 'renter' | 'owner' | 'admin') => {
+    const id = discord.trim();
+    setInvalid(!validDiscordId(id));
+    if (!validDiscordId(id)) return;
+    if (role === 'admin' && !await ask('Thêm quản trị',
+      `Cấp toàn quyền quản trị cho ${id}? Người này thêm/bỏ được quản trị khác.`, 'Cấp quyền')) return;
+    // Chỉ gửi người thuê cũ còn trong danh sách (đã liên kết rồi thì server trả 409).
+    const link = role === 'renter' && data?.legacy.includes(legacy) ? legacy : '';
     const request = role === 'admin'
-      ? () => api('/admin/admins', 'POST', { discord: discord.trim() })
-      : () => api('/admin/invites', 'POST', { discord: discord.trim(), role, legacy: role === 'renter' ? legacy : '' });
+      ? () => api('/admin/admins', 'POST', { discord: id })
+      : () => api('/admin/invites', 'POST', { discord: id, role, legacy: link });
     const done = { renter: 'Đã mời người thuê', owner: 'Đã mời chủ máy', admin: 'Đã thêm quản trị' }[role];
-    void run(request, done).then((ok) => { if (ok) { setDiscord(''); refresh(); } });
+    if (await run(request, done)) { setDiscord(''); setLegacy(''); void refresh(); }
   };
-  const revoke = (id: string) => confirm(`Thu hồi quyền thuê của ${id} và ngắt phiên đang chạy?`) &&
-    void run(() => api('/admin/revoke', 'POST', { discord: id }), 'Đã thu hồi quyền thuê').then(refresh);
-  const removeOwner = (id: string) => confirm(`Bỏ vai trò chủ máy của ${id}? PC đã liên kết vẫn giữ chủ cũ.`) &&
-    void run(() => api(`/admin/owners/${id}`, 'DELETE'), 'Đã bỏ vai trò chủ máy').then(refresh);
-  const removeAdmin = (id: string) => confirm(`Bỏ quyền quản trị của ${id}?`) &&
-    void run(() => api(`/admin/admins/${id}`, 'DELETE'), 'Đã bỏ quyền quản trị').then(refresh);
+  const submit = (event: FormEvent) => { event.preventDefault(); void invite('renter'); };
+  const confirmed = async (title: string, text: string, action: string, request: () => Promise<unknown>, done: string) => {
+    if (await ask(title, text, action) && await run(request, done)) void refresh();
+  };
+  const legacyOptions = [{ label: 'Tạo người thuê mới', value: '' }, ...(data?.legacy ?? []).map((id) => ({ label: id, value: id }))];
 
   return (
-    <>
-      {error && <p className="notice error">{error}</p>}
-      <Section title="Mời người dùng">
-        <form className="grid-form" onSubmit={invite('renter')}>
-          <label>Discord user ID<input required inputMode="numeric" pattern="[1-9][0-9]{0,19}" maxLength={20} value={discord}
-            onChange={(e) => setDiscord(e.target.value)} /></label>
-          {!!data?.legacy.length && (
-            <label>Liên kết người thuê cũ<select value={legacy} onChange={(e) => setLegacy(e.target.value)}>
-              <option value="">Tạo người thuê mới</option>{data.legacy.map((id) => <option key={id} value={id}>{id}</option>)}
-            </select></label>
-          )}
-          <button disabled={busy}>Mời người thuê</button>
-          <button type="button" className="ghost" disabled={busy} onClick={() => invite('owner')()}>Mời chủ máy</button>
-          <button type="button" className="ghost" disabled={busy} onClick={() => invite('admin')()}>Thêm quản trị</button>
+    <SpaceBetween size="l">
+      {modal}
+      <ErrorText>{error}</ErrorText>
+      <Section title="Mời người dùng"
+        description="Discord user ID lấy trong Discord: Cài đặt → Nâng cao → bật Chế độ nhà phát triển, rồi chuột phải vào tên → Sao chép ID.">
+        <form onSubmit={submit}>
+          <Form actions={
+            <SpaceBetween direction="horizontal" size="xs">
+              <Button formAction="none" disabled={busy} onClick={() => void invite('admin')}>Thêm quản trị</Button>
+              <Button formAction="none" disabled={busy} onClick={() => void invite('owner')}>Mời chủ máy</Button>
+              <Button variant="primary" formAction="submit" loading={busy}>Mời người thuê</Button>
+            </SpaceBetween>
+          }>
+            <SpaceBetween size="m" direction="horizontal">
+              <FormField label="Discord user ID" errorText={invalid ? 'Discord user ID không hợp lệ' : undefined}>
+                <Input inputMode="numeric" value={discord} invalid={invalid}
+                  onChange={({ detail }) => { setDiscord(detail.value); setInvalid(false); }} />
+              </FormField>
+              {!!data?.legacy.length && (
+                <FormField label="Liên kết người thuê cũ">
+                  <Select options={legacyOptions} selectedOption={legacyOptions.find((o) => o.value === legacy) ?? legacyOptions[0]}
+                    onChange={({ detail }) => setLegacy(detail.selectedOption.value ?? '')} />
+                </FormField>
+              )}
+            </SpaceBetween>
+          </Form>
         </form>
-        <p className="hint">Discord user ID lấy trong Discord: Cài đặt → Nâng cao → bật Chế độ nhà phát triển, rồi chuột phải vào tên → Sao chép ID.</p>
-        {invalid ? <p className="notice error">Discord user ID không hợp lệ</p> : <Notice message={message} />}
       </Section>
-      <Section title="Người thuê">
-        {!data ? <Empty>Đang tải…</Empty> : data.renters.length === 0 ? <Empty>Chưa mời người thuê nào.</Empty> : (
-          <table>
-            <thead><tr><th>Discord ID</th><th>Lượt đã cấp</th><th>Đăng nhập app đến</th><th /></tr></thead>
-            <tbody>{data.renters.map((r) => (
-              <tr key={r.discord_id}><td>{r.discord_id}</td><td>{r.grants}</td><td>{r.client_login_expires ? formatTime(r.client_login_expires * 1000) : '—'}</td>
-                <td><button className="danger" disabled={busy} onClick={() => revoke(r.discord_id)}>Thu hồi</button></td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Section>
-      <Section title="Chủ máy">
-        {!data ? <Empty>Đang tải…</Empty> : data.owners.length === 0 ? <Empty>Chưa mời chủ máy nào.</Empty> : (
-          <table>
-            <thead><tr><th>Discord ID</th><th>Số PC</th><th /></tr></thead>
-            <tbody>{data.owners.map((o) => (
-              <tr key={o.discord_id}><td>{o.discord_id}</td><td>{o.pcs}</td>
-                <td><button className="ghost" disabled={busy} onClick={() => removeOwner(o.discord_id)}>Bỏ vai trò</button></td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Section>
-      <Section title="Quản trị">
-        {!data ? <Empty>Đang tải…</Empty> : data.admins.length === 0 ? <Empty>Chưa có quản trị nào.</Empty> : (
-          <table>
-            <thead><tr><th>Discord ID</th><th>Thêm bởi</th><th>Từ</th><th /></tr></thead>
-            <tbody>{data.admins.map((a) => (
-              <tr key={a.discord_id}><td>{a.discord_id}</td><td>{a.added_by.replace(/^local:/, 'tài khoản ') || '—'}</td>
-                <td>{formatTime(a.created * 1000)}</td>
-                <td><button className="ghost" disabled={busy} onClick={() => removeAdmin(a.discord_id)}>Bỏ quyền</button></td></tr>
-            ))}</tbody>
-          </table>
-        )}
-        <p className="hint">Quản trị Discord thêm ở ô phía trên. Tài khoản quản trị username/password (mặc định <code>admin</code>) luôn vào được trang này; quên mật khẩu thì chạy <code>reset-admin-password</code> trên server.</p>
-      </Section>
+      <Notice message={message} onDismiss={clear} />
+      <DataTable title="Người thuê" items={data?.renters} trackBy="discord_id" empty="Chưa mời người thuê nào." columns={[
+        { id: 'id', header: 'Discord ID', cell: (r) => r.discord_id, sortingField: 'discord_id' },
+        { id: 'grants', header: 'Lượt đã cấp', cell: (r) => r.grants, sortingField: 'grants' },
+        { id: 'login', header: 'Đăng nhập app đến', cell: (r) => r.client_login_expires ? formatTime(r.client_login_expires * 1000) : '—' },
+        { id: 'act', header: '', cell: (r) => (
+          <Button variant="inline-link" disabled={busy} onClick={() => void confirmed('Thu hồi quyền thuê',
+            `Thu hồi quyền thuê của ${r.discord_id} và ngắt phiên đang chạy?`, 'Thu hồi',
+            () => api('/admin/revoke', 'POST', { discord: r.discord_id }), 'Đã thu hồi quyền thuê')}>Thu hồi</Button>
+        ) },
+      ]} />
+      <DataTable title="Chủ máy" items={data?.owners} trackBy="discord_id" empty="Chưa mời chủ máy nào." columns={[
+        { id: 'id', header: 'Discord ID', cell: (o) => o.discord_id, sortingField: 'discord_id' },
+        { id: 'pcs', header: 'Số PC', cell: (o) => o.pcs, sortingField: 'pcs' },
+        { id: 'act', header: '', cell: (o) => (
+          <Button variant="inline-link" disabled={busy} onClick={() => void confirmed('Bỏ vai trò chủ máy',
+            `Bỏ vai trò chủ máy của ${o.discord_id}? PC đã liên kết vẫn giữ chủ cũ.`, 'Bỏ vai trò',
+            () => api(`/admin/owners/${o.discord_id}`, 'DELETE'), 'Đã bỏ vai trò chủ máy')}>Bỏ vai trò</Button>
+        ) },
+      ]} />
+      <DataTable title="Quản trị" items={data?.admins} trackBy="discord_id" empty="Chưa có quản trị Discord nào."
+        description={<>Tài khoản username/password (mặc định <code>admin</code>) luôn vào được trang này; quên mật khẩu thì chạy <code>reset-admin-password</code> trên server.</>}
+        columns={[
+          { id: 'id', header: 'Discord ID', cell: (a) => a.discord_id, sortingField: 'discord_id' },
+          { id: 'by', header: 'Thêm bởi', cell: (a) => a.added_by.replace(/^local:/, 'tài khoản ') || '—' },
+          { id: 'from', header: 'Từ', cell: (a) => formatTime(a.created * 1000), sortingField: 'created' },
+          { id: 'act', header: '', cell: (a) => (
+            <Button variant="inline-link" disabled={busy} onClick={() => void confirmed('Bỏ quyền quản trị',
+              `Bỏ quyền quản trị của ${a.discord_id}?`, 'Bỏ quyền',
+              () => api(`/admin/admins/${a.discord_id}`, 'DELETE'), 'Đã bỏ quyền quản trị')}>Bỏ quyền</Button>
+          ) },
+        ]} />
       {local && (
         <Section title="Mật khẩu tài khoản quản trị">
           <ChangePasswordForm />
         </Section>
       )}
-    </>
+    </SpaceBetween>
   );
 }
 
 function FleetTab() {
-  const { data, error } = usePoll(() => api<{ pcs: Pc[]; agents: Agent[] }>('/admin/pcs'), 10_000);
-  const { busy, message, run } = useAction();
+  const { data, error } = usePoll(() => api<Fleet>('/admin/pcs'), 10_000);
+  const { busy, message, run, clear } = useAction();
   const command = (agent: string, name: 'network-test' | 'refresh') =>
     void run(() => api(`/admin/pcs/${encodeURIComponent(agent)}/${name}`, 'POST'), 'Đã gửi lệnh tới ' + agent);
-  const others = data?.agents.filter((agent) => !agent.pilot) ?? [];
+  const others = data?.agents.filter((agent) => !agent.pilot);
 
   return (
-    <>
-      {error && <p className="notice error">{error}</p>}
-      <Notice message={message} />
-      <Section title="PC pilot">
-        {!data ? <Empty>Đang tải…</Empty> : data.pcs.length === 0 ? <Empty>Chưa có PC pilot nào đăng ký.</Empty> : (
-          <table>
-            <thead><tr><th>Máy</th><th>Chủ máy</th><th>Trạng thái</th><th>Lý do</th><th>Phiên</th><th>Cho thuê</th><th /></tr></thead>
-            <tbody>{data.pcs.map((pc) => (
-              <tr key={pc.agent}><td>{pc.name}<br /><small>{pc.agent}</small></td><td>{pc.owner || '—'}</td>
-                <td><Badge state={pc.state}>{stateLabel(pc.state)}</Badge></td><td>{pc.advice || '—'}</td>
-                <td>{pc.lease ? phaseLabel(pc.lease.phase) : '—'}</td><td>{pc.enabled ? `${pc.minutes} phút thử` : 'Tắt'}</td>
-                <td className="actions"><button className="ghost" disabled={busy || !pc.online} onClick={() => command(pc.agent, 'network-test')}>Test mạng</button>
-                  <button className="ghost" disabled={busy || !pc.online} onClick={() => command(pc.agent, 'refresh')}>Kiểm tra Sunshine</button></td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Section>
-      <Section title="Agent khác (chưa đăng ký pilot)">
-        {others.length === 0 ? <Empty>Không có.</Empty> : (
-          <table>
-            <thead><tr><th>Máy</th><th>Kết nối</th><th>Trạng thái host</th><th>Đường vào</th><th>Phiên bản</th></tr></thead>
-            <tbody>{others.map((agent) => (
-              <tr key={agent.agent_id}><td>{agent.hostname || agent.agent_id}</td><td>{agent.online ? 'Online' : 'Offline'}</td>
-                <td>{agent.host_stage || '—'}</td><td>{agent.connect_mode || '—'}</td><td>{agent.version || '—'}</td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Section>
-    </>
-  );
-}
-
-function GrantsTab() {
-  const grants = usePoll(() => api<Grant[]>('/admin/grants'), 30_000);
-  const users = usePoll(() => api<Users>('/admin/users'), 60_000);
-  const fleet = usePoll(() => api<{ pcs: Pc[]; agents: Agent[] }>('/admin/pcs'), 60_000);
-  const [form, setForm] = useState({ discord: '', agent: '', minutes: '' });
-  const [request, setRequest] = useState(() => requestId());
-  const { busy, message, run } = useAction();
-  const now = Date.now();
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    void run(() => api('/admin/grants', 'POST', {
-      discord: form.discord, agent: form.agent, request, minutes: form.minutes ? Number(form.minutes) : undefined,
-    }), 'Đã cấp lượt thử').then((ok) => { if (ok) { setRequest(requestId()); grants.refresh(); } });
-  };
-
-  return (
-    <>
-      <Section title="Cấp lượt thử">
-        {!users.data?.renters.length ? <Empty>Mời một người thuê để cấp lượt thử.</Empty>
-          : !fleet.data?.pcs.length ? <Empty>Chưa có PC pilot đăng ký.</Empty> : (
-          <form className="grid-form" onSubmit={submit}>
-            <label>Người thuê<select required value={form.discord} onChange={(e) => setForm({ ...form, discord: e.target.value })}>
-              <option value="" disabled>Chọn</option>{users.data.renters.map((r) => <option key={r.discord_id}>{r.discord_id}</option>)}
-            </select></label>
-            <label>PC<select required value={form.agent} onChange={(e) => setForm({ ...form, agent: e.target.value })}>
-              <option value="" disabled>Chọn</option>{fleet.data.pcs.map((pc) => <option key={pc.agent} value={pc.agent}>{pc.name} ({pc.agent})</option>)}
-            </select></label>
-            <label>Thời lượng (phút)<input type="number" min={1} max={1440} step={1} placeholder="Theo PC" value={form.minutes}
-              onChange={(e) => setForm({ ...form, minutes: e.target.value })} /></label>
-            <button disabled={busy}>Cấp lượt thử</button>
-          </form>
-        )}
-        <Notice message={message} />
-      </Section>
-      <Section title="Lượt đã cấp">
-        {!grants.data ? <Empty>Đang tải…</Empty> : grants.data.length === 0 ? <Empty>Chưa cấp lượt thử.</Empty> : (
-          <table>
-            <thead><tr><th>Người thuê</th><th>PC</th><th>Thời lượng</th><th>Trạng thái</th><th>Hết hạn</th></tr></thead>
-            <tbody>{grants.data.map((g) => (
-              <tr key={g.discord_id + g.agent}><td>{g.discord_id}</td><td>{g.name}</td><td>{g.minutes} phút</td>
-                <td>{sessionLabel({ deadline: g.deadline, wait_until: g.wait_until, phase: '' }, now)}</td><td>{formatTime(g.deadline)}</td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Section>
-    </>
-  );
-}
-
-function SessionsTab() {
-  const { data, error, refresh } = usePoll(() => api<Session[]>('/admin/sessions'), 5_000);
-  const [open, setOpen] = useState<string>();
-  const { busy, message, run } = useAction();
-  const now = Date.now();
-  const stop = (attempt: string) => confirm('Ngắt phiên này? Host sẽ ngắt stream và dọn máy.') &&
-    void run(() => api(`/admin/sessions/${attempt}/stop`, 'POST'), 'Đã gửi lệnh ngắt').then(refresh);
-
-  return (
-    <>
-      {error && <p className="notice error">{error}</p>}
-      <Notice message={message} />
-      <Section title="Phiên thuê">
-        {!data ? <Empty>Đang tải…</Empty> : data.length === 0 ? <Empty>Chưa có phiên nào.</Empty> : (
-          <table>
-            <thead><tr><th>Mã</th><th>PC</th><th>Người thuê</th><th>Trạng thái</th><th>Hạn</th><th /></tr></thead>
-            <tbody>{data.map((s) => (
-              <tr key={s.attempt}>
-                <td><button className="link" onClick={() => setOpen(open === s.attempt ? undefined : s.attempt)}><code>{s.attempt.slice(0, 12)}</code></button></td>
-                <td>{s.name}</td><td>{s.discord_id || '(đã thu hồi)'}</td><td>{sessionLabel(s, now)}</td>
-                <td>{formatTime(s.deadline || s.until_ms)}</td>
-                <td>{['arming', 'armed', 'committing', 'running'].includes(s.phase) &&
-                  <button className="danger" disabled={busy} onClick={() => stop(s.attempt)}>Ngắt</button>}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Section>
-      {open && <Timeline attempt={open} />}
-    </>
-  );
-}
-
-const sourceLabels: Record<string, string> = { server: 'Server', host: 'Host', client: 'Client', owner: 'Chủ máy', admin: 'Quản trị' };
-
-function Timeline({ attempt }: { attempt: string }) {
-  const { data } = usePoll(() => api<Event[]>(`/admin/attempts/${attempt}/events`), 5_000);
-  const start = data?.[0]?.at_ms ?? 0;
-  return (
-    <Section title={`Timeline lần kết nối ${attempt.slice(0, 12)}`}>
-      {!data ? <Empty>Đang tải…</Empty> : data.length === 0 ? <Empty>Chưa có sự kiện.</Empty> : (
-        <ol className="timeline">
-          {data.map((event, i) => (
-            <li key={i}><time>{formatTime(event.at_ms)} <small>+{Math.round((event.at_ms - start) / 1000)}s</small></time>
-              <span className="source">{sourceLabels[event.source] ?? event.source}</span><span><strong>{event.kind}</strong> {event.detail}</span></li>
-          ))}
-        </ol>
-      )}
-      <p className="hint">Mã đầy đủ: <code>{attempt}</code> — dùng để tìm trong log thiết bị.</p>
-    </Section>
+    <SpaceBetween size="l">
+      <ErrorText>{error}</ErrorText>
+      <Notice message={message} onDismiss={clear} />
+      <DataTable title="PC pilot" items={data?.pcs} trackBy="agent" empty="Chưa có PC pilot nào đăng ký." columns={[
+        { id: 'name', header: 'Máy', sortingField: 'name', cell: (pc) => <>{pc.name}<Box fontSize="body-s" color="text-body-secondary">{pc.agent}</Box></> },
+        { id: 'owner', header: 'Chủ máy', cell: (pc) => pc.owner || '—', sortingField: 'owner' },
+        { id: 'state', header: 'Trạng thái', cell: (pc) => <Badge state={pc.state}>{stateLabel(pc.state)}</Badge>, sortingField: 'state' },
+        { id: 'advice', header: 'Lý do', cell: (pc) => pc.advice || '—' },
+        { id: 'lease', header: 'Phiên', cell: (pc) => pc.lease ? phaseLabel(pc.lease.phase) : '—' },
+        { id: 'enabled', header: 'Cho thuê', cell: (pc) => pc.enabled ? `${pc.minutes} phút thử` : 'Tắt' },
+        { id: 'act', header: 'Lệnh', cell: (pc) => (
+          <SpaceBetween direction="horizontal" size="xs">
+            <Button variant="inline-link" disabled={busy || !pc.online} onClick={() => command(pc.agent, 'network-test')}>Test mạng</Button>
+            <Button variant="inline-link" disabled={busy || !pc.online} onClick={() => command(pc.agent, 'refresh')}>Kiểm tra Sunshine</Button>
+          </SpaceBetween>
+        ) },
+      ]} />
+      <DataTable title="Agent khác (chưa đăng ký pilot)" items={others} trackBy="agent_id" empty="Không có." columns={[
+        { id: 'host', header: 'Máy', cell: (a) => a.hostname || a.agent_id, sortingField: 'hostname' },
+        { id: 'online', header: 'Kết nối', cell: (a) => <StatusIndicator type={a.online ? 'success' : 'stopped'}>{a.online ? 'Online' : 'Offline'}</StatusIndicator> },
+        { id: 'stage', header: 'Trạng thái host', cell: (a) => a.host_stage || '—', sortingField: 'host_stage' },
+        { id: 'mode', header: 'Đường vào', cell: (a) => a.connect_mode || '—' },
+        { id: 'version', header: 'Phiên bản', cell: (a) => a.version || '—', sortingField: 'version' },
+      ]} />
+    </SpaceBetween>
   );
 }

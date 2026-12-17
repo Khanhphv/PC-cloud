@@ -1,7 +1,10 @@
+import Box from '@cloudscape-design/components/box';
+import Button from '@cloudscape-design/components/button';
+import SpaceBetween from '@cloudscape-design/components/space-between';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { formatTime, formatVnd, sessionLabel } from '../lib/format';
-import { Empty, Section, usePoll } from '../ui';
+import { DataTable, ErrorText, Page, Section, usePoll } from '../ui';
 
 interface Offer { agent: string; name: string; minutes: number; price: number }
 interface Grant { agent: string; name: string; minutes: number; attempt: string | null; deadline: number; wait_until: number }
@@ -24,48 +27,33 @@ export function RenterPage() {
   const now = Date.now();
 
   return (
-    <>
-      <h1>Thuê máy</h1>
-      {error && <p className="notice error">{error}</p>}
+    <Page title="Thuê máy">
+      <ErrorText>{error}</ErrorText>
       <Section title="Mở máy">
-        <p>Chọn máy và bắt đầu chơi trong app <strong>PC Cloud</strong> trên Windows, đăng nhập cùng tài khoản Discord này.</p>
-        {release ? <a className="button" href={release.url} rel="noreferrer">Tải PC Cloud {release.version}</a>
-          : <p className="hint">Chưa có bản cài công khai — hỏi quản trị link cài đặt.</p>}
+        <SpaceBetween size="s">
+          <span>Chọn máy và bắt đầu chơi trong app <strong>PC Cloud</strong> trên Windows, đăng nhập cùng tài khoản Discord này.</span>
+          {release ? <Button variant="primary" href={release.url} iconName="download">Tải PC Cloud {release.version}</Button>
+            : <Box color="text-body-secondary">Chưa có bản cài công khai — hỏi quản trị link cài đặt.</Box>}
+        </SpaceBetween>
       </Section>
-      <Section title="Máy đang sẵn sàng">
-        {!data ? <Empty>Đang tải…</Empty> : data.offers.length === 0 ? <Empty>Hiện chưa có máy nào sẵn sàng.</Empty> : (
-          <table>
-            <thead><tr><th>Máy</th><th>Giá</th><th>Lượt thử của bạn</th></tr></thead>
-            <tbody>{data.offers.map((offer) => (
-              <tr key={offer.agent}><td>{offer.name}</td><td>{formatVnd(offer.price)}/giờ</td>
-                <td>{offer.minutes > 0 ? `${offer.minutes} phút` : 'Chưa có lượt'}</td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Section>
-      <Section title="Lượt thử được cấp">
-        {!data ? <Empty>Đang tải…</Empty> : data.grants.length === 0 ? <Empty>Bạn chưa được cấp lượt thử.</Empty> : (
-          <table>
-            <thead><tr><th>Máy</th><th>Thời lượng</th><th>Trạng thái</th><th>Hết hạn</th></tr></thead>
-            <tbody>{data.grants.map((grant) => (
-              <tr key={grant.agent}><td>{grant.name}</td><td>{grant.minutes} phút</td>
-                <td>{sessionLabel({ deadline: grant.deadline, wait_until: grant.wait_until, phase: '' }, now)}</td>
-                <td>{formatTime(grant.deadline)}</td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Section>
-      <Section title="Lịch sử phiên">
-        {!data ? <Empty>Đang tải…</Empty> : data.history.length === 0 ? <Empty>Chưa có phiên nào.</Empty> : (
-          <table>
-            <thead><tr><th>Máy</th><th>Thời lượng</th><th>Trạng thái</th><th>Kết thúc</th><th>Mã lần kết nối</th></tr></thead>
-            <tbody>{data.history.map((row) => (
-              <tr key={row.attempt}><td>{row.name}</td><td>{row.minutes} phút</td><td>{sessionLabel(row, now)}</td>
-                <td>{formatTime(row.deadline)}</td><td><code title="Gửi mã này khi báo lỗi">{row.attempt.slice(0, 12)}</code></td></tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Section>
-    </>
+      <DataTable title="Máy đang sẵn sàng" items={data?.offers} trackBy="agent" empty="Hiện chưa có máy nào sẵn sàng." columns={[
+        { id: 'name', header: 'Máy', cell: (o) => o.name, sortingField: 'name' },
+        { id: 'price', header: 'Giá', cell: (o) => `${formatVnd(o.price)}/giờ`, sortingField: 'price' },
+        { id: 'minutes', header: 'Lượt thử của bạn', cell: (o) => o.minutes > 0 ? `${o.minutes} phút` : 'Chưa có lượt' },
+      ]} />
+      <DataTable title="Lượt thử được cấp" items={data?.grants} trackBy="agent" empty="Bạn chưa được cấp lượt thử." columns={[
+        { id: 'name', header: 'Máy', cell: (g) => g.name, sortingField: 'name' },
+        { id: 'minutes', header: 'Thời lượng', cell: (g) => `${g.minutes} phút` },
+        { id: 'state', header: 'Trạng thái', cell: (g) => sessionLabel({ deadline: g.deadline, wait_until: g.wait_until, phase: '' }, now) },
+        { id: 'deadline', header: 'Hết hạn', cell: (g) => formatTime(g.deadline), sortingField: 'deadline' },
+      ]} />
+      <DataTable title="Lịch sử phiên" items={data?.history} trackBy="attempt" empty="Chưa có phiên nào." columns={[
+        { id: 'name', header: 'Máy', cell: (h) => h.name, sortingField: 'name' },
+        { id: 'minutes', header: 'Thời lượng', cell: (h) => `${h.minutes} phút` },
+        { id: 'state', header: 'Trạng thái', cell: (h) => sessionLabel(h, now) },
+        { id: 'deadline', header: 'Kết thúc', cell: (h) => formatTime(h.deadline), sortingField: 'deadline' },
+        { id: 'attempt', header: 'Mã lần kết nối', cell: (h) => <code title="Gửi mã này khi báo lỗi">{h.attempt.slice(0, 12)}</code> },
+      ]} />
+    </Page>
   );
 }

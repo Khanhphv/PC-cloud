@@ -410,6 +410,8 @@ test('SPA is served under /app with a strict CSP and asset paths cannot escape t
   const page = await fetch(url + '/app/host');
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy')!, /script-src 'self'/);
+  // Font Cloudscape nhúng base64 trong CSS: thiếu data: thì trình duyệt chặn font.
+  assert.match(page.headers.get('content-security-policy')!, /font-src 'self' data:/);
   const asset = await fetch(url + '/app/assets/app-1.js');
   assert.equal(asset.headers.get('content-type'), 'text/javascript; charset=utf-8');
   assert.equal((await fetch(url + '/app/assets/..%2F..%2Fpilot.db')).status, 404);

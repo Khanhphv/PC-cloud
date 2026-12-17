@@ -1,3 +1,8 @@
+import Button from '@cloudscape-design/components/button';
+import Form from '@cloudscape-design/components/form';
+import FormField from '@cloudscape-design/components/form-field';
+import Input from '@cloudscape-design/components/input';
+import SpaceBetween from '@cloudscape-design/components/space-between';
 import { FormEvent, useState } from 'react';
 import { api } from '../api';
 import { Notice, useAction } from '../ui';
@@ -12,10 +17,12 @@ export function ChangePasswordForm({ onDone }: { onDone?: () => void }) {
   const [confirm, setConfirm] = useState('');
   const { busy, message, run } = useAction();
   const mismatch = confirm !== '' && confirm !== next;
+  const tooShort = next !== '' && next.length < minLength;
+  const ready = current !== '' && next.length >= minLength && confirm === next;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (next.length < minLength || mismatch) return;
+    if (!ready) return;
     void run(() => api('/password', 'POST', { current, next }), 'Đã đổi mật khẩu').then((ok) => {
       if (!ok) return;
       setCurrent(''); setNext(''); setConfirm('');
@@ -24,20 +31,23 @@ export function ChangePasswordForm({ onDone }: { onDone?: () => void }) {
   };
 
   return (
-    <form className="grid-form" onSubmit={submit}>
-      <label>Mật khẩu hiện tại
-        <input type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
-      </label>
-      <label>Mật khẩu mới (≥ {minLength} ký tự)
-        <input type="password" autoComplete="new-password" required minLength={minLength} value={next} onChange={(e) => setNext(e.target.value)} />
-      </label>
-      <label>Nhập lại mật khẩu mới
-        <input type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)}
-          aria-invalid={mismatch} />
-      </label>
-      <button type="submit" disabled={busy || next.length < minLength || confirm !== next}>Đổi mật khẩu</button>
-      {mismatch && <p className="notice error">Mật khẩu nhập lại không khớp.</p>}
-      <Notice message={message} />
+    <form onSubmit={submit}>
+      <Form actions={<Button variant="primary" formAction="submit" loading={busy} disabled={!ready}>Đổi mật khẩu</Button>}>
+        <SpaceBetween size="m">
+          <FormField label="Mật khẩu hiện tại">
+            <Input type="password" autoComplete="current-password" value={current} onChange={({ detail }) => setCurrent(detail.value)} />
+          </FormField>
+          <FormField label="Mật khẩu mới" constraintText={`Tối thiểu ${minLength} ký tự.`}
+            errorText={tooShort ? `Mật khẩu mới cần ít nhất ${minLength} ký tự.` : undefined}>
+            <Input type="password" autoComplete="new-password" value={next} onChange={({ detail }) => setNext(detail.value)} />
+          </FormField>
+          <FormField label="Nhập lại mật khẩu mới" errorText={mismatch ? 'Mật khẩu nhập lại không khớp.' : undefined}>
+            <Input type="password" autoComplete="new-password" value={confirm} invalid={mismatch}
+              onChange={({ detail }) => setConfirm(detail.value)} />
+          </FormField>
+          <Notice message={message} />
+        </SpaceBetween>
+      </Form>
     </form>
   );
 }
