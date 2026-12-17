@@ -18,10 +18,10 @@
 
 | Thành phần | Trạng thái |
 |---|---|
-| `pc-server-nest` | Server chính, có CI. Đủ API client/admin, cập nhật, pilot, web 3 vai trò (SPA `/app/`). **Chưa deploy.** |
-| `pc-server` (Go) | Production trên EC2 (`server.pc-cloud.vsharp.net`, `:8080` + HTTPS/WSS qua Caddy `:8443`) tới khi cutover. Không còn CI. |
-| `pc-agent` + tray | Agent đang chạy trên 1 host Windows (`desktop-bkvhgv2`, RTX 5070) bản cũ. Tray Go/Win32 + agent GUI mới chỉ chạy trên máy dev. |
-| `pc-client` | "PC Cloud", FluentWinUI3 dark, giao diện pilot. Build Windows qua Actions + máy dev. |
+| `pc-server-nest` | Server chính, có CI, **production trên EC2 (autodeploy từ `main`)**. Đủ API client/admin, cập nhật (tự đọc GitHub Releases, `/download/*`), pilot, web 3 vai trò (SPA `/app/`), kích hoạt agent bằng Discord (token riêng từng máy, không còn `AGENT_TOKEN`). |
+| `pc-server` (Go) | Đã dừng trên EC2 (Nest thay từ 2026-12-15/17). Không còn CI. |
+| `pc-agent` + tray | Bản mới nhất `pc-agent-v0.5.0` (kích hoạt Discord, tray tự cập nhật cùng agent). Host `desktop-bkvhgv2` (RTX 5070) còn bản cũ, phải cài lại bằng `PCCloudAgentSetup.cmd`. |
+| `pc-client` | "PC Cloud" `v0.3.0`: nhớ đăng nhập 30 ngày, thẻ PC, nhắc giờ trong stream, Kết thúc phiên, tiếng Việt mặc định, cập nhật nền. Build Windows qua Actions. Chưa thử trên máy khách thật. |
 | Hạ tầng | EC2 Singapore (Terraform) + Headscale/derper/Caddy đã deploy, verify từ ngoài. |
 | Pilot | Code xong. Sunshine bản vá: release `sunshine-pilot-v2026.1216.54335-pc1` xong, SHA ghim trong agent (2026-12-17, nhánh `feat/sunshine-pilot-build`). Chờ merge + phát hành agent + thử trên host thật. |
 
