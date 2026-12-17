@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (quy tắc 5, `CLAUDE.md` § Memory bank). Lịch sử: `decisions-log.md`; bản chi tiết cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-18 (thêm đăng ký tự do cho người thuê, nhánh `feat/nest-open-signup`).
+Cập nhật lần cuối: 2026-12-18 (nhánh `feat/agent-enroll`: kích hoạt agent bằng Discord + rà UX client).
 
 ## Trọng tâm hiện tại
 
@@ -16,7 +16,7 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 
 ## Vừa làm (2026-12-17 → 18)
 
-- **Đang làm (nhánh `feat/agent-enroll`, Claude): rà UX chủ máy + người thuê theo kế hoạch 13 task (A1–D2), người dùng bảo làm liền một mạch.** Xong nhóm A: bỏ `AGENT_TOKEN`, agent tự kích hoạt bằng Discord trên tray, token riêng 24h tự gia hạn, Gỡ máy, bộ cài `PCCloudAgentSetup.cmd`. Còn: B1 server tự lấy release từ GitHub + `/download/*`, B2 web Chủ máy, C1–C6 client (nhớ đăng nhập, đồng hồ/kết thúc phiên, thẻ PC, Tailscale êm, tiếng Việt, cập nhật nền), D1 tray tự cập nhật, D2 review Opus + release. Sau deploy phải xoá `AGENT_TOKEN` khỏi `.env` EC2.
+- **Nhánh `feat/agent-enroll` (Claude, 2026-12-18): rà UX chủ máy + người thuê, code xong A1–D1, đang review Opus + chờ CI client.** Chủ máy: không còn `AGENT_TOKEN`, cài bằng `PCCloudAgentSetup.cmd` → tray tự mở trang kích hoạt Discord → token máy 24h tự gia hạn; web Chủ máy có hướng dẫn 3 bước, tải bộ cài (`/download/agent-setup`), Gỡ máy; tray tự cập nhật cùng agent (nhúng trong gói agent). Server tự đọc GitHub Releases (kiểm chữ ký). Người thuê: nhớ đăng nhập 30 ngày (DPAPI), thẻ PC, nhắc giờ khi stream + Ctrl+Alt+Shift+T, Kết thúc phiên, Tailscale báo trước UAC/hỏi khi đang ở mạng khác, mặc định tiếng Việt, cập nhật nền. Sau đó: merge (autodeploy Nest), release `pc-agent-v0.5.0` + `pc-client-v0.3.0`, người dùng xoá `AGENT_TOKEN` khỏi `.env` EC2. Agent ≤ v0.4.0 không kết nối được nữa (phải cài lại).
 - **Đã release `pc-agent-v0.4.0` + `pc-client-v0.2.0`** (GitHub Release, ký bằng khoá Ed25519 mới). Chưa cài lên host/máy khách; server chưa cấu hình `PC_CLOUD_UPDATE_KEY`/`RELEASE_CATALOG`. Xem `decisions-log.md` 2026-12-18.
 - **Đăng ký tự do cho người thuê (`PC_CLOUD_OPEN_SIGNUP`, mặc định tắt), nhánh `feat/nest-open-signup`, PR mở, chưa merge.** Ai đăng nhập Discord cũng thuê được, 1 lượt thử/tài khoản. `npm test` 32 pass trong Docker `node:24`. EC2: đã thêm `PC_CLOUD_OPEN_SIGNUP=1` vào `~/pc-cloud-deploy/current/.env` (backup `.env.bak-20261217171808`), có hiệu lực khi code này lên `main` và autodeploy chạy. Cloudscape đã merge (PR #10) + deploy 17:14 UTC. Xem `decisions-log.md` 2026-12-18.
 - **CD server Nest kiểu kéo (PR #8 đã merge, đã cài + bật trên EC2):** `pc-server-image.yml` đẩy `:main`, timer EC2 tự deploy (backup DB, smoke, HTTPS, tự quay lại). Lần deploy thật đầu tiên 16:11 UTC OK (~2s gián đoạn). Cách vận hành: `pc-server-nest/deploy/ec2/README.md`.
@@ -35,7 +35,7 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 
 1. Thử cài agent `v0.4.0` (đã gồm Sunshine bản vá) → cài đè Sunshine trên host pilot (`pc-agent/sunshine/README.md`).
 2. Đăng nhập `/app/login` bằng `admin`, đổi mật khẩu; test agent/tray/client thật với Nest `main` trên production (đăng nhập Discord, liên kết PC, relay PIN).
-3. Cài agent + tray bản mới lên host qua `install-release.ps1`/`install-agent.bat` (host cũ chỉ có tray khi chạy lại bộ cài — auto-update chỉ thay `pc-agent.exe`).
+3. Cài agent bản mới lên host bằng `PCCloudAgentSetup.cmd` (agent ≤ v0.4.0 phải cài lại: không còn token chung), kích hoạt bằng Discord trên tray.
 4. Nghiệm thu pilot V02–V05 (`docs/pilot-windows-run.md`).
 5. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
 
