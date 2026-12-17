@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (quy tắc 5, `CLAUDE.md` § Memory bank). Lịch sử: `decisions-log.md`; bản chi tiết cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-17 (sau khi merge PR #8 CD + cài autodeploy lên EC2 — `main` = `e9591cc`).
+Cập nhật lần cuối: 2026-12-18 (thêm đăng ký tự do cho người thuê, nhánh `feat/nest-open-signup`).
 
 ## Trọng tâm hiện tại
 
@@ -14,15 +14,14 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 - Từ 2026-12-15 tới khi nâng cấp chạy Nest `d6db80c` (không pilot/web), Go đã dừng. Lúc nâng cấp không agent nào online (lần cuối 2026-12-16 21:39 UTC). Đã dọn `pc-server-log-test` + tag Go release/rollback, đĩa `/` còn ~1.7G (79%); giữ `pc-server-server:latest` (container Go đã dừng) và `pc-server-nest:d6db80c`.
 - SSH: `ssh -i ~/.ssh/pc-cloud-sgp ubuntu@52.76.171.207`, Security Group chỉ mở cổng 22 cho IP cụ thể.
 
-## Vừa làm (2026-12-17)
+## Vừa làm (2026-12-17 → 18)
 
+- **Đăng ký tự do cho người thuê (`PC_CLOUD_OPEN_SIGNUP`, mặc định tắt), nhánh `feat/nest-open-signup`, PR mở, chưa merge.** Ai đăng nhập Discord cũng thuê được, 1 lượt thử/tài khoản. `npm test` 32 pass trong Docker `node:24`. EC2: đã thêm `PC_CLOUD_OPEN_SIGNUP=1` vào `~/pc-cloud-deploy/current/.env` (backup `.env.bak-20261217171808`), có hiệu lực khi code này lên `main` và autodeploy chạy. Cloudscape đã merge (PR #10) + deploy 17:14 UTC. Xem `decisions-log.md` 2026-12-18.
 - **CD server Nest kiểu kéo (PR #8 đã merge, đã cài + bật trên EC2):** `pc-server-image.yml` đẩy `:main`, timer EC2 tự deploy (backup DB, smoke, HTTPS, tự quay lại). Lần deploy thật đầu tiên 16:11 UTC OK (~2s gián đoạn). Cách vận hành: `pc-server-nest/deploy/ec2/README.md`.
 - **Tài khoản admin username/password cho web Nest (PR #6, đã merge + deploy EC2):** thay `PC_CLOUD_ADMIN_DISCORD_ID`; mật khẩu đầu in log lần chạy đầu, bắt đổi; quên thì `docker exec pc-server-nest node dist/src/reset-admin-password.js`. Xem `decisions-log.md`.
 - **Pipeline Sunshine bản vá pilot (nhánh `feat/sunshine-pilot-build`, chưa merge):** release `sunshine-pilot-v2026.1216.54335-pc1` đã có, SHA MSI ghim trong agent. `.github/workflows/sunshine-pilot-build.yml` build từ commit upstream ghim (`pc-agent/sunshine/upstream.env`, `v2026.1216.54335`) + `apply-pilot.py`, phát hành MSI ở Release repo này; agent cài đè Sunshine thiếu `PcCloudLeaseGate`; job CI `sunshine-patch`. Tag ghim cũ đã bị upstream xoá. Xem `decisions-log.md`.
 - **PR #2:** P0 web/pilot trên Nest (`src/pilot/`, `src/web/`, SPA React+Vite `web/`, `migrate-go-db.ts`, `docker-compose.yml` cổng 8080). Khác Go có chủ đích — xem `decisions-log.md` 2026-12-17. `npm test` 27 pass/1 skip trong Docker `node:24`.
-- **PR #1:** tray `pc-cloud-tray.exe` (Go/Win32) thay `pilot-tray.ps1`; `pc-agent.exe` build `-H windowsgui`; agent luôn ghi `pilot-status/state.json` (schema 2, `checks[]`). Chạy thật trên máy dev với state giả.
-- `pc-client` đổi tên "PC Cloud" + FluentWinUI3 dark (`530dd49`); CI chuyển sang test Nest (`308cc5b`).
-- **Web `/app/` chuyển sang Cloudscape (giao diện kiểu AWS Console, dark), nhánh `feat/web-cloudscape`, chưa merge.** Merge `main` là tự deploy lên production. `npm test` 31/31 pass (Docker `node:24`); đã chạy thử local các trang đăng nhập, đổi mật khẩu, Quản trị (desktop + mobile, font qua CSP OK). Trang Chủ máy/Người thuê chưa thử thật (cần tài khoản Discord có vai trò). Image `golang:1.26` (Debian) trên máy dev bị hỏng, build simulator bằng `golang:1.26-alpine`. Xem `decisions-log.md`.
+- **Web `/app/` chuyển sang Cloudscape (giao diện kiểu AWS Console, dark), đã merge (PR #10) và tự deploy lên production 2026-12-17 17:14 UTC.** `npm test` 32/32 pass (Docker `node:24`, gồm test đăng ký tự do); đã chạy thử local các trang đăng nhập, đổi mật khẩu, Quản trị (desktop + mobile, font qua CSP OK). Trang Chủ máy/Người thuê chưa thử thật (cần tài khoản Discord có vai trò). Image `golang:1.26` (Debian) trên máy dev bị hỏng, build simulator bằng `golang:1.26-alpine`. Xem `decisions-log.md`.
 
 ## Điểm chặn
 

@@ -9,7 +9,16 @@ import { DataTable, ErrorText, Page, Section, usePoll } from '../ui';
 interface Offer { agent: string; name: string; minutes: number; price: number }
 interface Grant { agent: string; name: string; minutes: number; attempt: string | null; deadline: number; wait_until: number }
 interface History { agent: string; name: string; attempt: string; minutes: number; wait_until: number; deadline: number; phase: string }
-interface Overview { offers: Offer[]; grants: Grant[]; history: History[] }
+// Lượt thử tự động khi bật đăng ký tự do (TrialStatus ở src/pilot/pilot-sessions.ts).
+type Trial = 'closed' | 'available' | 'reserved' | 'cleanup' | 'used';
+interface Overview { offers: Offer[]; grants: Grant[]; history: History[]; trial: Trial }
+
+const trialText: Record<Exclude<Trial, 'closed'>, string> = {
+  available: 'Bạn có 1 lượt thử miễn phí, dùng ở máy nào cũng được. Lượt chỉ tính khi đã lên hình.',
+  reserved: 'Bạn đang giữ máy bằng lượt thử miễn phí.',
+  cleanup: 'Chủ máy đang dọn máy bạn vừa giữ. Sau đó bạn chọn được máy khác.',
+  used: 'Bạn đã dùng lượt thử miễn phí.',
+};
 
 // Bản cài app client mới nhất (danh mục bản phát hành đã ký trên server).
 function useClientRelease() {
@@ -32,6 +41,7 @@ export function RenterPage() {
       <Section title="Mở máy">
         <SpaceBetween size="s">
           <span>Chọn máy và bắt đầu chơi trong app <strong>PC Cloud</strong> trên Windows, đăng nhập cùng tài khoản Discord này.</span>
+          {data && data.trial !== 'closed' && <Box color="text-body-secondary">{trialText[data.trial]}</Box>}
           {release ? <Button variant="primary" href={release.url} iconName="download">Tải PC Cloud {release.version}</Button>
             : <Box color="text-body-secondary">Chưa có bản cài công khai — hỏi quản trị link cài đặt.</Box>}
         </SpaceBetween>

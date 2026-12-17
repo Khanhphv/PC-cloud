@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { Database } from '../database';
-import { discordIdPattern } from '../settings';
+import { discordIdPattern, Settings } from '../settings';
 import { AttemptEvents } from './attempt-events';
 import { endSessions } from './pilot-leases';
 import { PilotError, transaction } from './transaction';
@@ -28,7 +28,7 @@ export function randomText(bytes = 16): string {
 export class PilotAccounts {
   private readonly db: DatabaseSync;
 
-  constructor(database: Database, private readonly events: AttemptEvents) {
+  constructor(database: Database, private readonly events: AttemptEvents, private readonly settings: Settings) {
     this.db = database.connection;
   }
 
@@ -62,6 +62,8 @@ export class PilotAccounts {
   // dành cho chủ máy và gắn PC vào tài khoản; đăng nhập thường nhận mọi vai trò.
   completeWebLogin(discord: string, claim?: Buffer): { token: string; roles: Role[] } {
     return transaction(this.db, () => {
+      // Đăng nhập từ tray (có claim) chỉ dành cho chủ máy, không tự tạo người thuê.
+      if (!claim) this.ensureRenter(discord);
       const roles = this.roles(discord);
       if (claim ? !roles.includes('owner') : roles.length === 0) {
         throw new PilotError(403, 'Tài khoản chưa được cấp quyền.');
@@ -94,9 +96,21 @@ export class PilotAccounts {
     this.db.prepare('DELETE FROM pilot_web_sessions WHERE hash=?').run(sha256(token));
   }
 
-  // Phiên đăng nhập của app client (token 32 byte, hex) — chỉ người thuê đã được mời.
+  // Đăng ký tự do (PC_CLOUD_OPEN_SIGNUP): tạo tài khoản người thuê cho Discord chưa có vai trò
+  // nào, trừ tài khoản đã bị thu hồi. Quản trị/chủ máy muốn thuê thì vẫn phải được mời (tránh
+  // chủ máy dùng lượt thử thuê chính PC mình). Gọi trong transaction của nơi gọi.
+  private ensureRenter(discord: string) {
+    if (!this.settings.openSignup || !discordIdPattern.test(discord)) return;
+    if (this.roles(discord).length) return;
+    if (this.db.prepare('SELECT 1 FROM pilot_signup_blocked WHERE discord=?').get(discord)) return;
+    this.db.prepare('INSERT INTO pilot_discord_accounts(discord_id,renter) VALUES(?,?) ON CONFLICT DO NOTHING').run(discord, randomText());
+  }
+
+  // Phiên đăng nhập của app client (token 32 byte, hex) — người thuê đã được mời, hoặc
+  // ai cũng được khi bật đăng ký tự do.
   clientLogin(discord: string): string {
     return transaction(this.db, () => {
+      this.ensureRenter(discord);
       const account = this.db.prepare('SELECT renter FROM pilot_discord_accounts WHERE discord_id=?').get(discord);
       if (!account) throw new PilotError(403, 'account not invited');
       const token = randomBytes(32);
@@ -130,6 +144,8 @@ export class PilotAccounts {
       if (legacy && !this.db.prepare('SELECT 1 FROM pilot_grants WHERE renter=?').get(legacy)) {
         throw new PilotError(400, 'Người thuê cũ không tồn tại');
       }
+      // Quản trị mời lại người đã bị thu hồi: bỏ chặn tự đăng ký.
+      this.db.prepare('DELETE FROM pilot_signup_blocked WHERE discord=?').run(discord);
       const renter = legacy || randomText();
       this.db.prepare('INSERT INTO pilot_discord_accounts(discord_id,renter) VALUES(?,?) ON CONFLICT DO NOTHING').run(discord, renter);
       if (legacy && this.renterForDiscord(discord) !== legacy) throw new PilotError(409, 'Tài khoản đã liên kết khác');
@@ -152,8 +168,8 @@ export class PilotAccounts {
     return true;
   }
 
-  // Thu hồi quyền thuê: ngắt mọi phiên (lease sang cleanup), xóa đăng nhập client.
-  // Trả về các PC cần đẩy lệnh lease ngay.
+  // Thu hồi quyền thuê: ngắt mọi phiên (lease sang cleanup), xóa đăng nhập client, chặn tự
+  // đăng ký lại (khi bật đăng ký tự do). Trả về các PC cần đẩy lệnh lease ngay.
   revokeRenter(discord: string): string[] {
     if (!discordIdPattern.test(discord)) throw new PilotError(400, 'Discord user ID không hợp lệ');
     return transaction(this.db, () => {
@@ -164,6 +180,7 @@ export class PilotAccounts {
       for (const lease of leases) this.events.record(String(lease.attempt), String(lease.agent), 'admin', 'revoke', 'thu hồi quyền thuê');
       this.db.prepare('DELETE FROM pilot_logins WHERE discord_id=?').run(discord);
       this.db.prepare('DELETE FROM pilot_discord_accounts WHERE discord_id=?').run(discord);
+      this.db.prepare('INSERT INTO pilot_signup_blocked VALUES(?) ON CONFLICT DO NOTHING').run(discord);
       return leases.map((lease) => String(lease.agent));
     });
   }
@@ -198,6 +215,8 @@ export class PilotAccounts {
         WHERE g.renter=? AND g.agent=? AND (s.deadline IS NULL OR s.deadline=0 OR s.deadline>unixepoch('subsec')*1000)`).get(renter, agent);
       if (existing) throw new PilotError(409, 'PC đã có lượt chưa dùng hoặc phiên đang chạy cho người thuê này');
       this.db.prepare('DELETE FROM pilot_sessions WHERE renter=? AND agent=?').run(renter, agent);
+      // Grant ở PC này giờ là của quản trị: tách lượt thử tự động ra để chuyển PC không xóa nhầm.
+      this.db.prepare("UPDATE pilot_signup_trials SET agent='' WHERE renter=? AND agent=?").run(renter, agent);
       this.db.prepare('INSERT INTO pilot_grants VALUES(?,?,?) ON CONFLICT(renter,agent) DO UPDATE SET minutes=excluded.minutes')
         .run(renter, agent, duration);
     });
@@ -213,7 +232,7 @@ export class PilotAccounts {
     const legacy = this.db.prepare(`SELECT DISTINCT g.renter FROM pilot_grants g
       LEFT JOIN pilot_discord_accounts a USING(renter) WHERE a.renter IS NULL ORDER BY g.renter`).all().map((row) => String(row.renter));
     const admins = this.db.prepare('SELECT discord AS discord_id, added_by, created FROM pilot_admins ORDER BY created, discord').all();
-    return { renters, owners, legacy, admins };
+    return { renters, owners, legacy, admins, open_signup: this.settings.openSignup };
   }
 
   // Lượt đã cấp; discord: chỉ lượt của 1 người thuê (khu /me).

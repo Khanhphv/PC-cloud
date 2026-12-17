@@ -3,11 +3,18 @@ import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { AgentSocket } from '../agent-socket';
 import { Database } from '../database';
+import { Settings } from '../settings';
 import { AttemptEvents } from './attempt-events';
 import { PilotHosts } from './pilot-hosts';
 import { PilotError, transaction } from './transaction';
 
 export type SessionAction = '' | 'reserve' | 'cancel' | 'frame' | 'resume';
+
+// Lượt thử tự động khi bật đăng ký tự do: closed = tắt hoặc không phải tài khoản Discord;
+// available = còn lượt (chưa nhận, hoặc đã giữ máy mà chưa lên hình và máy đã dọn xong);
+// reserved = đang giữ máy chờ hình; cleanup = chờ chủ máy dọn trước khi chuyển PC khác;
+// used = đã lên hình (hoặc bị ngắt), hết lượt.
+export type TrialStatus = 'closed' | 'available' | 'reserved' | 'cleanup' | 'used';
 
 // Hạn chờ hình đầu sau khi giữ máy (ms).
 const waitForFrameMs = 120_000;
@@ -30,15 +37,61 @@ export class PilotSessions {
     private readonly hosts: PilotHosts,
     private readonly sockets: AgentSocket,
     private readonly events: AttemptEvents,
+    private readonly settings: Settings,
   ) {
     this.db = database.connection;
   }
 
+  // 1 lượt thử tự động cho mỗi tài khoản Discord (docs/design-decisions.md § Đăng ký tự do).
+  trial(renter: string, now = Date.now()): { status: TrialStatus; agent?: string; trialRenter?: string } {
+    if (!this.settings.openSignup) return { status: 'closed' };
+    const row = this.db.prepare(`SELECT t.renter AS trial_renter, t.agent, t.used, s.attempt, s.deadline, s.wait_until,
+        (SELECT l.phase FROM pilot_leases l WHERE l.attempt=s.attempt) AS phase
+      FROM pilot_discord_accounts a
+      LEFT JOIN pilot_signup_trials t ON t.discord=a.discord_id
+      LEFT JOIN pilot_sessions s ON s.renter=t.renter AND s.agent=t.agent
+      WHERE a.renter=?`).get(renter);
+    if (!row) return { status: 'closed' };
+    if (row.agent === null) return { status: 'available' };
+    const claimed = { agent: String(row.agent), trialRenter: String(row.trial_renter) };
+    if (Number(row.used)) return { status: 'used', ...claimed };
+    if (row.attempt === null) return { status: 'available', ...claimed };
+    // Đã có hình đầu (deadline chốt khi host xác nhận 'committing') là hết lượt.
+    if (Number(row.deadline) > 0 || row.phase === 'committing' || row.phase === 'running') return { status: 'used', ...claimed };
+    // Đã hủy hoặc hết hạn chờ: máy phải được dọn xong mới chuyển lượt sang PC khác.
+    if (row.phase === 'cleanup' || row.phase === 'dirty') return { status: 'cleanup', ...claimed };
+    if (Number(row.wait_until) > now) return { status: 'reserved', ...claimed };
+    if (row.phase !== null) return { status: 'cleanup', ...claimed };
+    return { status: 'available', ...claimed };
+  }
+
+  // Nhận (hoặc chuyển) lượt thử tự động sang PC agent cho người thuê chưa có lượt ở PC đó.
+  // Gọi trong transaction của step(); reserve lỗi sau đó thì rollback luôn lượt vừa nhận.
+  private claimTrial(renter: string, agent: string, now: number): boolean {
+    const trial = this.trial(renter, now);
+    if (trial.status === 'cleanup') throw new PilotError(409, 'trial awaiting cleanup');
+    if (trial.status !== 'available') return false;
+    const pc = this.db.prepare('SELECT minutes FROM pilot_pcs WHERE agent=? AND owner IS NOT NULL AND enabled=1').get(agent);
+    if (!pc) throw new PilotError(409, 'PC closed for rental');
+    // Chuyển PC: bỏ lượt chưa dùng ở PC cũ để không thành 2 lượt. Giữ dòng pilot_sessions làm lịch sử.
+    if (trial.agent && trial.trialRenter) {
+      this.db.prepare('DELETE FROM pilot_grants WHERE renter=? AND agent=?').run(trial.trialRenter, trial.agent);
+    }
+    this.db.prepare(`INSERT INTO pilot_signup_trials(discord,renter,agent)
+      SELECT discord_id,renter,? FROM pilot_discord_accounts WHERE renter=?
+      ON CONFLICT(discord) DO UPDATE SET renter=excluded.renter, agent=excluded.agent`).run(agent, renter);
+    this.db.prepare('INSERT INTO pilot_grants VALUES(?,?,?)').run(renter, agent, Number(pc.minutes));
+    return true;
+  }
+
   // PC đang mở cho thuê và sẵn sàng; minutes = lượt thử còn lại của người thuê (0 nếu đã dùng/chưa cấp).
+  // Còn lượt thử tự động thì PC chưa cấp hiện thời lượng mặc định của PC.
   offers(renter: string, now = Date.now()) {
+    const trial = this.trial(renter, now).status === 'available';
     const rows = this.db.prepare(`SELECT a.agent_id,
         CASE WHEN EXISTS(SELECT 1 FROM pilot_sessions used WHERE used.renter=g.renter AND used.agent=g.agent AND used.deadline>0)
           THEN 0 ELSE coalesce(g.minutes,0) END AS minutes,
+        g.renter IS NULL AS ungranted, p.minutes AS pc_minutes,
         coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name, p.price
       FROM agents a JOIN pilot_pcs p ON p.agent=a.agent_id LEFT JOIN pilot_grants g ON g.renter=? AND g.agent=a.agent_id
       WHERE p.enabled=1 AND p.owner IS NOT NULL
@@ -46,7 +99,8 @@ export class PilotSessions {
         AND NOT EXISTS(SELECT 1 FROM pilot_sessions s WHERE s.agent=a.agent_id AND (s.deadline>? OR (s.deadline=0 AND s.wait_until>?)))
       ORDER BY a.agent_id`).all(renter, now, now);
     return rows.filter((row) => this.isReady(String(row.agent_id))).map((row) => ({
-      agent: String(row.agent_id), minutes: Number(row.minutes), name: String(row.name), price: Number(row.price),
+      agent: String(row.agent_id), minutes: trial && Number(row.ungranted) ? Number(row.pc_minutes) : Number(row.minutes),
+      name: String(row.name), price: Number(row.price),
     }));
   }
 
@@ -70,7 +124,7 @@ export class PilotSessions {
     const withCatalog = input.method === 'GET' && !!input.catalog;
 
     // Ưu tiên phiên đang chạy, rồi lượt chưa dùng. Yêu cầu giữ 1 PC cụ thể chọn đúng lượt đó.
-    const grant = this.db.prepare(`SELECT g.agent,g.minutes FROM pilot_grants g
+    const findGrant = () => this.db.prepare(`SELECT g.agent,g.minutes FROM pilot_grants g
       LEFT JOIN pilot_sessions s ON s.renter=g.renter AND s.agent=g.agent
       LEFT JOIN pilot_leases l ON l.attempt=s.attempt
       WHERE g.renter=? AND (?='' OR g.agent=? OR l.phase='committing' OR s.deadline>? OR (s.deadline=0 AND s.wait_until>?))
@@ -78,6 +132,9 @@ export class PilotSessions {
                     WHEN s.deadline IS NULL OR s.deadline=0 THEN 1 ELSE 2 END,
                CASE WHEN s.attempt=? THEN 0 ELSE 1 END, g.rowid LIMIT 1`)
       .get(renter, target, target, now, now, now, now, queryAttempt);
+    let grant = findGrant();
+    // Đăng ký tự do: giữ 1 PC chưa được cấp thì dùng lượt thử tự động.
+    if (!grant && action === 'reserve' && target && this.claimTrial(renter, target, now)) grant = findGrant();
     if (!grant) {
       if (withCatalog) return { leaseChanged: '', response: { status: 'empty', offers: this.offers(renter, now) } };
       throw new PilotError(403, 'no grant');
@@ -154,6 +211,8 @@ export class PilotSessions {
         if (action === 'frame') {
           if (s.status === 'pending' && lease.phase === 'armed') {
             this.db.prepare("UPDATE pilot_leases SET phase='committing',until_ms=? WHERE attempt=?").run(now + duration * 60_000, s.attempt);
+            // Lượt thử tự động ở PC này: lên hình là hết lượt.
+            this.db.prepare('UPDATE pilot_signup_trials SET used=1 WHERE renter=? AND agent=?').run(renter, agent);
             this.events.record(s.attempt, agent, 'client', 'frame', `hình đầu, hạn ${duration} phút`);
             s.status = 'committing';
             leaseChanged = agent;

@@ -77,6 +77,12 @@ CREATE TABLE IF NOT EXISTS pilot_web_flow(state TEXT PRIMARY KEY,verifier TEXT N
 CREATE TABLE IF NOT EXISTS pilot_web_sessions(hash BLOB PRIMARY KEY,discord TEXT NOT NULL,expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pilot_leases(agent TEXT PRIMARY KEY NOT NULL,attempt TEXT UNIQUE NOT NULL,phase TEXT NOT NULL,until_ms INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pilot_grant_requests(request_id TEXT PRIMARY KEY NOT NULL);
+-- Đăng ký tự do (PC_CLOUD_OPEN_SIGNUP, server Go không có): lượt thử tự động của mỗi tài khoản
+-- Discord (khóa theo Discord ID để thu hồi rồi mời lại không sinh lượt mới; renter là mã người
+-- thuê lúc nhận lượt, để tìm đúng phiên; agent='' khi quản trị cấp tay đè lên PC đó; used=1 từ
+-- lúc lên hình, không suy từ pilot_sessions vì grant() xóa dòng đó) và danh sách bị thu hồi.
+CREATE TABLE IF NOT EXISTS pilot_signup_trials(discord TEXT PRIMARY KEY NOT NULL,renter TEXT NOT NULL,agent TEXT NOT NULL,used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS pilot_signup_blocked(discord TEXT PRIMARY KEY NOT NULL);
 CREATE TABLE IF NOT EXISTS attempt_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   attempt TEXT NOT NULL, agent TEXT NOT NULL,

@@ -22,6 +22,7 @@ async function main() {
       legacyPublic: process.env.PC_CLOUD_LEGACY_PUBLIC === '1',
       releaseCatalog: process.env.RELEASE_CATALOG,
       updateKey: process.env.PC_CLOUD_UPDATE_KEY,
+      openSignup: process.env.PC_CLOUD_OPEN_SIGNUP === '1',
       discord: {
         clientId: process.env.DISCORD_CLIENT_ID,
         secret: process.env.DISCORD_CLIENT_SECRET,

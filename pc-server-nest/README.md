@@ -83,6 +83,7 @@ Headscale và DERP chạy như các dịch vụ riêng. Cấu hình Caddy của 
 | `HEADSCALE_CLIENT_API_KEY` | Key của API Headscale để tạo preauth key dùng một lần cho client. |
 | `HEADSCALE_CLIENT_USER_ID` | ID người dùng Headscale dành cho client. |
 | `PC_CLOUD_AUTO_GRANT_HOSTS` | Mặc định tắt. Đặt `1` cho thử nghiệm kín để thiết bị đã đăng ký tự có quyền với mọi host. |
+| `PC_CLOUD_OPEN_SIGNUP` | Mặc định tắt. Đặt `1` để ai đăng nhập Discord cũng thành người thuê, mỗi tài khoản 1 lượt thử tự động dùng ở PC nào cũng được. Người bị thu hồi không tự đăng ký lại được. |
 
 `POST /api/v1/clients/enroll` đăng ký thiết bị. `POST /api/v1/hosts/:id/headscale-key` cấp key dùng một lần, hết hạn sau 5 phút. Endpoint kiểm tra quyền thiết bị, chế độ kết nối của host và chính sách phiên bản client trong SQLite. Cấp và thu hồi quyền thủ công qua `/admin/clients`. Giao diện cũng hiển thị lịch sử relay PIN và kết quả Moonlight.
 

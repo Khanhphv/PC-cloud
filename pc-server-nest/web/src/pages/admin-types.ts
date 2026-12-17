@@ -6,6 +6,8 @@ export interface Users {
   owners: Array<{ discord_id: string; pcs: number }>;
   legacy: string[];
   admins: Array<{ discord_id: string; added_by: string; created: number }>;
+  // Đăng ký tự do (PC_CLOUD_OPEN_SIGNUP): ai đăng nhập Discord cũng thành người thuê.
+  open_signup: boolean;
 }
 export interface Agent { agent_id: string; hostname: string; version: string; host_stage: string; connect_mode: string; last_seen: number; online: boolean; pilot: boolean }
 export interface Fleet { pcs: Pc[]; agents: Agent[] }

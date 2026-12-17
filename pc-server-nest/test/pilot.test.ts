@@ -44,12 +44,13 @@ async function fakeDiscord(t: TestContext) {
   return `http://127.0.0.1:${address.port}`;
 }
 
-async function pilotServer(t: TestContext) {
+async function pilotServer(t: TestContext, options: { openSignup?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pc-pilot-'));
   const database = join(dir, 'pilot.db');
   const apiBase = await fakeDiscord(t);
   const settings = new Settings('test-agent', 'test-api', database, proxy, {}, false, {
     discord: { clientId: 'client', secret: 'secret', webRedirect: 'https://pc.test/pilot/callback', apiBase },
+    openSignup: options.openSignup,
   });
   // Ẩn log mật khẩu admin mặc định (test riêng ở dưới).
   const warn = t.mock.method(console, 'warn', () => {});
@@ -193,7 +194,9 @@ test('web login gives each Discord account its roles and rejects uninvited or cr
   assert.deepEqual((await renterApi('/me')).body.roles, ['renter']);
   assert.equal((await renterApi('/admin/users')).status, 403);
   assert.equal((await renterApi('/host/pcs')).status, 403);
-  assert.equal((await renterApi('/renter/overview')).status, 200);
+  const overview = await renterApi('/renter/overview');
+  assert.equal(overview.status, 200);
+  assert.equal(overview.body.trial, 'closed', 'không bật đăng ký tự do');
 
   const crossSite = await fetch(url + '/api/web/admin/invites', {
     method: 'POST', headers: { ...secure, Cookie: '__Host-pc-web=' + admin.session, 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json' },
@@ -286,6 +289,7 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
   t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
   const { url, admin, owner, agent, renter, renter2 } = await rentablePc(t);
   assert.equal((await clientToken(url, 'stranger-code')).status, 403, 'chưa được mời');
+  assert.equal((await renter('/session/reserve?agent=host-2', 'POST')).status, 403, 'tắt đăng ký tự do: PC chưa cấp vẫn không giữ được');
 
   const catalog = await renter('/session?catalog=1');
   assert.equal(catalog.status, 200);
@@ -392,6 +396,95 @@ test('revoking a renter stops the running lease and invalidates the client login
   assert.equal((await admin('/admin/owners/200', 'DELETE')).status, 200);
   assert.ok(!(await admin('/admin/pcs')).body.pcs[0].enabled, 'PC của chủ máy bị bỏ vai trò thôi cho thuê');
   assert.deepEqual((await renter2('/session?catalog=1')).body.offers, []);
+});
+
+test('open signup gives any Discord account one free trial on any PC and keeps revoked accounts out', { timeout: 20_000 }, async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const { url, ws, db } = await pilotServer(t, { openSignup: true });
+  const admin = web(url, (await webLogin(url, 'admin-code')).session!);
+  await admin('/admin/invites', 'POST', { discord: '200', role: 'owner' });
+  assert.equal((await admin('/admin/users')).body.open_signup, true);
+  assert.deepEqual((await admin('/me')).body.roles, ['admin'], 'quản trị/chủ máy không tự thành người thuê');
+  const agents: Agent[] = [];
+  let owner = admin;
+  for (const [id, install, proof, minutes] of [['host-1', hex('a'), claimProof, 30], ['host-2', hex('d'), hex('e'), 20]] as const) {
+    const agent = await connectAgent(ws, id, install, createHash('sha256').update(Buffer.from(proof, 'hex')).digest('hex'));
+    owner = web(url, (await webLogin(url, 'owner-code', proof)).session!);
+    assert.equal((await owner(`/host/pcs/${id}`, 'PUT', { name: id, price: 1000, minutes, enabled: true })).status, 200);
+    db.prepare("UPDATE agents SET connect_mode='tailscale', connect_addr='100.64.0.9' WHERE agent_id=?").run(id);
+    health(agent);
+    await eventually(() => assert.ok(agent.messages.some((m) => m.type === 'pilot.status')));
+    agents.push(agent);
+  }
+  const pcs = (renter: (path: string) => Promise<{ body: { offers: Array<{ agent: string; minutes: number }> } }>) =>
+    renter('/session?catalog=1').then((r) => r.body.offers.map((o) => [o.agent, o.minutes]));
+
+  // Discord chưa được mời: đăng nhập web lẫn app đều thành người thuê, mọi PC hiện lượt thử.
+  const signedUp = await webLogin(url, 'stranger-code');
+  assert.equal(signedUp.status, 303);
+  const strangerWeb = web(url, signedUp.session!);
+  const trial = async () => (await strangerWeb('/renter/overview')).body.trial;
+  assert.deepEqual((await strangerWeb('/me')).body.roles, ['renter']);
+  assert.equal(await trial(), 'available');
+  const login = await clientToken(url, 'stranger-code');
+  assert.equal(login.status, 200);
+  const renter = client(url, login.token);
+  assert.deepEqual(await pcs(renter), [['host-1', 30], ['host-2', 20]]);
+
+  // Giữ host-1 bằng lượt tự động; đang giữ thì không giữ thêm máy khác.
+  const first = await renter('/session/reserve?agent=host-1', 'POST');
+  assert.equal(first.status, 200);
+  assert.equal(first.body.status, 'arming');
+  assert.equal(await trial(), 'reserved');
+  assert.equal((await renter('/session/reserve?agent=host-2', 'POST')).status, 409);
+
+  // Hủy trước khi có hình: chờ chủ máy dọn, rồi hết hạn chờ thì chuyển lượt sang host-2 được.
+  await lastLease(agents[0], 'arming');
+  assert.equal((await renter('/session/cancel?attempt=' + first.body.attempt, 'POST')).status, 200);
+  assert.equal(await trial(), 'cleanup');
+  const cleanup = await lastLease(agents[0], 'cleanup');
+  agents[0].socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: cleanup }));
+  await eventually(async () => assert.equal((await owner('/host/pcs')).body.find((pc: { agent: string }) => pc.agent === 'host-1').lease?.phase, 'dirty'));
+  db.prepare('UPDATE pilot_sessions SET wait_until=1').run(); // giả lập đã qua 120s chờ hình
+  assert.equal(await trial(), 'cleanup', 'chưa dọn xong');
+  assert.equal((await renter('/session/reserve?agent=host-2', 'POST')).status, 409);
+  assert.equal((await owner('/host/pcs/host-1/clean', 'POST', { attempt: cleanup.attempt })).status, 200);
+  assert.equal(await trial(), 'available', 'chưa lên hình thì chưa tính lượt');
+  for (const agent of agents) health(agent);
+  assert.deepEqual(await pcs(renter), [['host-1', 30], ['host-2', 20]]);
+  const second = await renter('/session/reserve?agent=host-2', 'POST');
+  assert.equal(second.status, 200);
+  assert.deepEqual((await strangerWeb('/renter/overview')).body.grants.map((g: { agent: string }) => g.agent), ['host-2'], 'không thành 2 lượt');
+
+  // Lên hình là hết lượt: sau khi phiên kết thúc không giữ được máy nào nữa.
+  const arming = await lastLease(agents[1], 'arming');
+  agents[1].socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: arming }));
+  await eventually(async () => assert.equal((await renter('/session')).body.status, 'pending'));
+  assert.equal((await renter('/session/frame?attempt=' + second.body.attempt, 'POST')).body.status, 'committing');
+  assert.equal(await trial(), 'used');
+  assert.equal((await admin(`/admin/sessions/${second.body.attempt}/stop`, 'POST')).status, 200);
+  assert.equal((await renter('/session/reserve?agent=host-1', 'POST')).status, 403);
+  assert.deepEqual(await pcs(renter), [['host-1', 0]]);
+
+  // Quản trị cấp thêm lượt ở đúng PC đã dùng lượt thử: lượt thử không sống lại, grant của quản trị
+  // không bị chuyển sang PC khác.
+  const cleanup2 = await lastLease(agents[1], 'cleanup');
+  agents[1].socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: cleanup2 }));
+  await eventually(async () => assert.equal((await owner('/host/pcs')).body.find((pc: { agent: string }) => pc.agent === 'host-2').lease?.phase, 'dirty'));
+  assert.equal((await owner('/host/pcs/host-2/clean', 'POST', { attempt: cleanup2.attempt })).status, 200);
+  assert.equal((await admin('/admin/grants', 'POST', { discord: '999', agent: 'host-2', minutes: 45, request: 'request-999-host2-000' })).status, 200);
+  assert.equal(await trial(), 'used');
+  assert.equal((await renter('/session/reserve?agent=host-1', 'POST')).status, 403);
+  assert.deepEqual((await strangerWeb('/renter/overview')).body.grants.map((g: { agent: string; minutes: number }) => [g.agent, g.minutes]), [['host-2', 45]]);
+
+  // Thu hồi: không tự đăng ký lại được. Quản trị mời lại thì vào được nhưng không có lượt mới.
+  assert.equal((await admin('/admin/revoke', 'POST', { discord: '999' })).status, 200);
+  assert.equal((await clientToken(url, 'stranger-code')).status, 403);
+  assert.equal((await webLogin(url, 'stranger-code')).status, 403);
+  assert.equal((await admin('/admin/invites', 'POST', { discord: '999', role: 'renter' })).status, 200);
+  const again = await clientToken(url, 'stranger-code');
+  assert.equal(again.status, 200);
+  assert.equal((await client(url, again.token)('/session/reserve?agent=host-1', 'POST')).status, 403, 'mời lại không sinh lượt mới');
 });
 
 test('SPA is served under /app with a strict CSP and asset paths cannot escape the build', async (t) => {

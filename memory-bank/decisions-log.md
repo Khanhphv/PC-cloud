@@ -2,6 +2,10 @@
 
 > Nhật ký các quyết định/thay đổi quan trọng theo thời gian, mới nhất lên đầu. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì chuyển vào `CLAUDE.md` § Quyết định thiết kế, chỉ ghi ở đây một dòng trỏ tới đó. Mục cũ hơn 2026-12-10: xem `decisions-log-archive.md`.
 
+## 2026-12-18
+
+- **Đăng ký tự do cho người thuê, tùy chọn `PC_CLOUD_OPEN_SIGNUP` (mặc định tắt)** (người dùng chọn: tự đăng ký + lượt tự động, 1 lượt/tài khoản Discord, làm trên nhánh `feat/web-cloudscape`). Ai đăng nhập Discord cũng thành người thuê; giữ PC chưa cấp thì tự tạo lượt; chưa lên hình thì chuyển PC được sau khi dọn; thu hồi thì chặn tự đăng ký lại. Chi tiết `docs/design-decisions.md`. `npm test` 32 pass trong Docker `node:24`.
+
 ## 2026-12-17
 
 - **UI web `/app/` dùng Cloudscape** (người dùng muốn giống AWS Console, chọn làm toàn bộ): viết lại 6 trang bằng component Cloudscape, giữ nguyên API/router/`lib/format.ts`; `confirm()` thành Modal, timeline phiên mở ở split panel; CSP SPA thêm `font-src 'self' data:`. Chi tiết `docs/design-decisions.md`. Nhánh `feat/web-cloudscape`.
