@@ -2,14 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { Database } from '../database';
-import { discordIdPattern, Settings } from '../settings';
+import { discordIdPattern } from '../settings';
 import { AttemptEvents } from './attempt-events';
 import { endSessions } from './pilot-leases';
 import { PilotError, transaction } from './transaction';
 
 export type Role = 'admin' | 'owner' | 'renter';
 
-const webSessionSeconds = 8 * 3600;
+export const webSessionSeconds = 8 * 3600;
 const clientLoginSeconds = 2 * 86400;
 
 export function sha256(value: string | Buffer): Buffer {
@@ -22,20 +22,19 @@ export function randomText(bytes = 16): string {
 
 // Tài khoản Discord, vai trò, phiên đăng nhập web/client và lời mời (port từ
 // pc-server/pilot_web.go, pilot_admin.go, discord_login.go).
-// Vai trò: admin theo pilot_admins (seed từ PC_CLOUD_ADMIN_DISCORD_ID), owner theo pilot_owners,
-// renter theo pilot_discord_accounts. Một tài khoản có thể có nhiều vai trò.
+// Vai trò: admin theo pilot_admins, owner theo pilot_owners, renter theo pilot_discord_accounts.
+// Một tài khoản có thể có nhiều vai trò. Quản trị username/password: src/web/admin-accounts.ts.
 @Injectable()
 export class PilotAccounts {
   private readonly db: DatabaseSync;
 
-  constructor(database: Database, private readonly settings: Settings, private readonly events: AttemptEvents) {
+  constructor(database: Database, private readonly events: AttemptEvents) {
     this.db = database.connection;
   }
 
   roles(discord: string): Role[] {
     const roles: Role[] = [];
-    // ID cấu hình luôn là admin, kể cả khi dòng DB bị xoá ngoài app (tới lần khởi động sau mới seed lại).
-    if (this.settings.isAdmin(discord) || this.db.prepare('SELECT 1 FROM pilot_admins WHERE discord=?').get(discord)) roles.push('admin');
+    if (this.db.prepare('SELECT 1 FROM pilot_admins WHERE discord=?').get(discord)) roles.push('admin');
     if (this.db.prepare('SELECT 1 FROM pilot_owners WHERE discord=?').get(discord)) roles.push('owner');
     if (this.db.prepare('SELECT 1 FROM pilot_discord_accounts WHERE discord_id=?').get(discord)) roles.push('renter');
     return roles;
@@ -73,11 +72,16 @@ export class PilotAccounts {
         ).run(discord, claim, discord);
         if (linked.changes !== 1) throw new PilotError(409, 'PC chưa kết nối hoặc đã thuộc tài khoản khác.');
       }
-      const token = randomText(32);
-      this.db.prepare('DELETE FROM pilot_web_sessions WHERE expires<=unixepoch()').run();
-      this.db.prepare('INSERT INTO pilot_web_sessions VALUES(?,?,unixepoch()+?)').run(sha256(token), discord, webSessionSeconds);
-      return { token, roles };
+      return { token: this.createWebSession(discord), roles };
     });
+  }
+
+  // Phiên web 8 giờ cho một danh tính (Discord ID hoặc local:<username>). Trả token cho cookie.
+  createWebSession(identity: string): string {
+    const token = randomText(32);
+    this.db.prepare('DELETE FROM pilot_web_sessions WHERE expires<=unixepoch()').run();
+    this.db.prepare('INSERT INTO pilot_web_sessions VALUES(?,?,unixepoch()+?)').run(sha256(token), identity, webSessionSeconds);
+    return token;
   }
 
   webIdentity(token: string | undefined): string | undefined {
@@ -132,11 +136,7 @@ export class PilotAccounts {
     });
   }
 
-  adminCount(): number {
-    return Number(this.db.prepare('SELECT count(*) AS n FROM pilot_admins').get()?.n);
-  }
-
-  // Thêm quản trị. by: Discord ID của admin thực hiện (ghi vào added_by).
+  // Thêm quản trị Discord. by: danh tính admin thực hiện (ghi vào added_by).
   addAdmin(discord: string, by: string) {
     if (!discordIdPattern.test(discord)) throw new PilotError(400, 'Discord user ID không hợp lệ');
     if (this.db.prepare('INSERT INTO pilot_admins(discord,added_by) VALUES(?,?) ON CONFLICT DO NOTHING').run(discord, by).changes) {
@@ -144,19 +144,12 @@ export class PilotAccounts {
     }
   }
 
-  // Bỏ quyền quản trị. Không bỏ được ID cấu hình (lần khởi động sau sẽ seed lại) và
-  // admin cuối cùng (không ai vào /app/admin được nữa).
+  // Bỏ quyền quản trị Discord. Không cần chặn "quản trị cuối cùng": tài khoản username/password
+  // (web_admin_accounts) luôn vào được /app/admin.
   removeAdmin(discord: string, by: string): boolean {
-    if (this.settings.isAdmin(discord)) {
-      throw new PilotError(409, 'Quản trị này đang cấu hình trong PC_CLOUD_ADMIN_DISCORD_ID; bỏ khỏi cấu hình trước');
-    }
-    return transaction(this.db, () => {
-      if (!this.db.prepare('SELECT 1 FROM pilot_admins WHERE discord=?').get(discord)) return false;
-      if (this.adminCount() <= 1) throw new PilotError(409, 'Không bỏ được quản trị cuối cùng');
-      this.db.prepare('DELETE FROM pilot_admins WHERE discord=?').run(discord);
-      console.warn(`Quản trị ${by} đã bỏ quyền quản trị ${discord}.`);
-      return true;
-    });
+    if (!this.db.prepare('DELETE FROM pilot_admins WHERE discord=?').run(discord).changes) return false;
+    console.warn(`Quản trị ${by} đã bỏ quyền quản trị ${discord}.`);
+    return true;
   }
 
   // Thu hồi quyền thuê: ngắt mọi phiên (lease sang cleanup), xóa đăng nhập client.
@@ -219,8 +212,7 @@ export class PilotAccounts {
         (SELECT count(*) FROM pilot_pcs p WHERE p.owner=o.discord) AS pcs FROM pilot_owners o ORDER BY o.discord`).all();
     const legacy = this.db.prepare(`SELECT DISTINCT g.renter FROM pilot_grants g
       LEFT JOIN pilot_discord_accounts a USING(renter) WHERE a.renter IS NULL ORDER BY g.renter`).all().map((row) => String(row.renter));
-    const admins = this.db.prepare('SELECT discord AS discord_id, added_by, created FROM pilot_admins ORDER BY created, discord').all()
-      .map((row) => ({ ...row, configured: this.settings.isAdmin(String(row.discord_id)) }));
+    const admins = this.db.prepare('SELECT discord AS discord_id, added_by, created FROM pilot_admins ORDER BY created, discord').all();
     return { renters, owners, legacy, admins };
   }
 

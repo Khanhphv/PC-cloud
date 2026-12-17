@@ -20,8 +20,6 @@ export interface ServerOptions {
   releaseCatalog?: string;
   updateKey?: string;
   discord?: DiscordSettings;
-  // Discord user ID có quyền quản trị web (PC_CLOUD_ADMIN_DISCORD_ID, phân cách bằng dấu phẩy).
-  adminDiscordIds?: string[];
 }
 
 export const discordIdPattern = /^[1-9][0-9]{0,19}$/;
@@ -56,9 +54,6 @@ export class Settings {
       }
     }
     this.headscale = { ...headscale, loginServer: loginServer && new URL(loginServer).origin };
-    for (const id of options.adminDiscordIds ?? []) {
-      if (!discordIdPattern.test(id)) throw new Error('PC_CLOUD_ADMIN_DISCORD_ID must list Discord user IDs');
-    }
     const redirect = options.discord?.webRedirect;
     if (redirect && !webRedirect(redirect)) {
       throw new Error('DISCORD_WEB_REDIRECT_URI must be an HTTPS URL ending in /pilot/callback');
@@ -67,11 +62,6 @@ export class Settings {
 
   get discord(): DiscordSettings {
     return this.options.discord ?? {};
-  }
-
-  // ID quản trị cấu hình (admin mặc định). Vai trò admin thật đọc từ bảng pilot_admins.
-  isAdmin(discordId: string): boolean {
-    return !!discordId && (this.options.adminDiscordIds ?? []).includes(discordId);
   }
 }
 

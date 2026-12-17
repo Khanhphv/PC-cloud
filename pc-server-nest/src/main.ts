@@ -1,7 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createApp } from './app';
-import { PilotAccounts } from './pilot/pilot-accounts';
 import { Settings } from './settings';
 
 async function main() {
@@ -28,7 +27,6 @@ async function main() {
         secret: process.env.DISCORD_CLIENT_SECRET,
         webRedirect: process.env.DISCORD_WEB_REDIRECT_URI,
       },
-      adminDiscordIds: (process.env.PC_CLOUD_ADMIN_DISCORD_ID ?? '').split(',').map((id) => id.trim()).filter(Boolean),
     },
   );
   if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true });
@@ -38,9 +36,6 @@ async function main() {
 
   const app = await createApp(settings);
   app.enableShutdownHooks();
-  if (!app.get(PilotAccounts).adminCount()) {
-    console.warn('Chưa có quản trị nào (PC_CLOUD_ADMIN_DISCORD_ID trống): không ai vào được /app/admin (mời, cấp lượt, thu hồi pilot).');
-  }
   try {
     await app.listen(port, process.env.HOST ?? '127.0.0.1');
   } catch (error) {

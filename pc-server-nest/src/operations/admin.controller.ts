@@ -173,8 +173,9 @@ export class AdminController {
   private login(request: IncomingMessage, response: ServerResponse, tls = true) {
     response.setHeader('Cache-Control', 'no-store');
     if (tls && !isSecure(request, this.settings.proxySecret)) throw new ForbiddenException('HTTPS required');
-    // Quản trị đã đăng nhập Discord trên web vào được luôn, không cần Basic auth.
-    if (this.web.user(request)?.roles.includes('admin')) return;
+    // Quản trị đã đăng nhập web (Discord hoặc tài khoản admin đã đổi mật khẩu đầu) vào được luôn, không cần Basic auth.
+    const user = this.web.user(request);
+    if (user?.roles.includes('admin') && !user.mustChange) return;
     const match = request.headers.authorization?.match(/^Basic ([A-Za-z0-9+/]+=*)$/i);
     const supplied = match && Buffer.from(match[1], 'base64').toString('utf8');
     if (!matchingToken(supplied || undefined, 'admin:' + this.settings.apiToken)) {

@@ -3,12 +3,13 @@ import { api } from '../api';
 import { formatTime, phaseLabel, requestId, sessionLabel, stateLabel, validDiscordId } from '../lib/format';
 import { Badge, Empty, Notice, Section, useAction, usePoll } from '../ui';
 import type { Pc } from './Host';
+import { ChangePasswordForm } from './Password';
 
 interface Users {
   renters: Array<{ discord_id: string; renter: string; grants: number; client_login_expires: number | null }>;
   owners: Array<{ discord_id: string; pcs: number }>;
   legacy: string[];
-  admins: Array<{ discord_id: string; added_by: string; created: number; configured: boolean }>;
+  admins: Array<{ discord_id: string; added_by: string; created: number }>;
 }
 interface Agent { agent_id: string; hostname: string; version: string; host_stage: string; connect_mode: string; last_seen: number; online: boolean; pilot: boolean }
 interface Grant { discord_id: string; agent: string; name: string; minutes: number; attempt: string | null; deadline: number; wait_until: number }
@@ -18,7 +19,7 @@ interface Event { source: string; kind: string; detail: string; at_ms: number }
 const tabs = [['users', 'Người dùng'], ['fleet', 'Đội máy'], ['grants', 'Lượt thử'], ['sessions', 'Phiên']] as const;
 type Tab = typeof tabs[number][0];
 
-export function AdminPage() {
+export function AdminPage({ local }: { local: boolean }) {
   const [tab, setTab] = useState<Tab>('sessions');
   return (
     <>
@@ -30,7 +31,7 @@ export function AdminPage() {
         <span className="spacer" />
         <a href="/admin/logs">Log server</a><a href="/admin/logs/devices">Log thiết bị</a><a href="/admin/updates">Cập nhật</a>
       </nav>
-      {tab === 'users' && <UsersTab />}
+      {tab === 'users' && <UsersTab local={local} />}
       {tab === 'fleet' && <FleetTab />}
       {tab === 'grants' && <GrantsTab />}
       {tab === 'sessions' && <SessionsTab />}
@@ -38,7 +39,7 @@ export function AdminPage() {
   );
 }
 
-function UsersTab() {
+function UsersTab({ local }: { local: boolean }) {
   const { data, error, refresh } = usePoll(() => api<Users>('/admin/users'), 30_000);
   const [discord, setDiscord] = useState('');
   const [legacy, setLegacy] = useState('');
@@ -109,14 +110,19 @@ function UsersTab() {
           <table>
             <thead><tr><th>Discord ID</th><th>Thêm bởi</th><th>Từ</th><th /></tr></thead>
             <tbody>{data.admins.map((a) => (
-              <tr key={a.discord_id}><td>{a.discord_id}</td><td>{a.configured ? 'Cấu hình server' : a.added_by || '—'}</td>
+              <tr key={a.discord_id}><td>{a.discord_id}</td><td>{a.added_by.replace(/^local:/, 'tài khoản ') || '—'}</td>
                 <td>{formatTime(a.created * 1000)}</td>
-                <td>{!a.configured && <button className="ghost" disabled={busy} onClick={() => removeAdmin(a.discord_id)}>Bỏ quyền</button>}</td></tr>
+                <td><button className="ghost" disabled={busy} onClick={() => removeAdmin(a.discord_id)}>Bỏ quyền</button></td></tr>
             ))}</tbody>
           </table>
         )}
-        <p className="hint">Quản trị mặc định lấy từ PC_CLOUD_ADMIN_DISCORD_ID trên server, chỉ bỏ được sau khi xóa khỏi cấu hình.</p>
+        <p className="hint">Quản trị Discord thêm ở ô phía trên. Tài khoản quản trị username/password (mặc định <code>admin</code>) luôn vào được trang này; quên mật khẩu thì chạy <code>reset-admin-password</code> trên server.</p>
       </Section>
+      {local && (
+        <Section title="Mật khẩu tài khoản quản trị">
+          <ChangePasswordForm />
+        </Section>
+      )}
     </>
   );
 }

@@ -40,20 +40,27 @@ Kế hoạch tính năng: [`docs/web-plan.md`](../docs/web-plan.md). Đăng nh�
 |---|---|---|
 | `/app/me` | Người thuê (được mời) | Máy sẵn sàng, lượt thử, lịch sử phiên kèm mã lần kết nối, link tải app |
 | `/app/host` | Chủ máy (được mời, PC liên kết từ tray) | Trạng thái PC + lý do cần xử lý, tên/giá/lượt thử/bật cho thuê, xác nhận desktop sạch, giám sát CPU/GPU/RTT, test mạng |
-| `/app/admin` | Discord ID trong bảng `pilot_admins` (seed từ `PC_CLOUD_ADMIN_DISCORD_ID` mỗi lần khởi động) | Thêm/bỏ quản trị, mời/thu hồi, đội máy, cấp lượt thử, phiên đang chạy + ngắt, timeline từng lần kết nối, link sang log/cập nhật |
+| `/app/admin` | Tài khoản quản trị username/password (mặc định `admin`) hoặc Discord ID trong bảng `pilot_admins` | Thêm/bỏ quản trị, mời/thu hồi, đội máy, cấp lượt thử, phiên đang chạy + ngắt, timeline từng lần kết nối, link sang log/cập nhật |
 
 - SPA React + Vite ở `web/`, build vào `dist/web-app` (`npm run build` build cả server lẫn web), server phục vụ tại `/app/`. `/admin/*` vẫn là các trang render từ server; quản trị đã đăng nhập Discord vào được không cần Basic auth.
 - API JSON cho SPA ở `/api/web/*` (`src/web/web-api.controller.ts`): yêu cầu HTTPS (TLS trực tiếp hoặc qua Caddy với `PC_CLOUD_PROXY_SECRET`), cookie phiên `__Host-pc-web` (8 giờ), chặn request ghi khác origin, kiểm tra vai trò ở mỗi request.
 - Luồng pilot chuyển từ server Go, **giữ nguyên đường dẫn và mã HTTP** để `pc-client`/`pc-agent` hiện tại không phải sửa: `/api/v1/pilot/discord|session|pair|hosts/:id/headscale-key`, `/pilot/login|callback|connect`, `/owner` (chuyển sang `/app/host`), WebSocket `X-PC-Install`/`X-PC-Claim`, `pilot.status`, `pilot.lease`, `pilot.lease-ack`. Mã ở `src/pilot/`.
 - Bảng `attempt_events` ghi timeline mỗi lần kết nối (giữ máy, host xác nhận, ghép nối, hình đầu, hết hạn, ngắt, dọn), giữ 90 ngày.
 
-Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_WEB_REDIRECT_URI` (https, path `/pilot/callback`), `PC_CLOUD_ADMIN_DISCORD_ID` (admin mặc định, nhiều ID phân cách bằng dấu phẩy; seed vào `pilot_admins`, ID còn trong biến thì không bỏ qua web được; bỏ khỏi biến rồi khởi động lại là thu hồi, trừ quản trị cuối cùng). Sau cutover kiểm tra log khởi động không có cảnh báo "Chưa có quản trị nào".
+Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_WEB_REDIRECT_URI` (https, path `/pilot/callback`).
+
+### Tài khoản quản trị (username/password)
+
+- Lần đầu server chạy trên DB chưa có tài khoản nào, server tạo `admin` với mật khẩu ngẫu nhiên và in **một lần** vào log: `docker compose logs server | grep "quản trị mặc định"`. Đọc ngay sau lần `up` đầu — container tạo lại (đổi image) là mất log đó, khi ấy dùng script reset bên dưới. Đăng nhập ở `/app/login` → "Quản trị đăng nhập bằng mật khẩu", server bắt đổi mật khẩu (≥ 12 ký tự) trước khi dùng được API/trang quản trị nào khác.
+- Mật khẩu lưu hash scrypt (bảng `web_admin_accounts`), phiên dùng chung cookie `__Host-pc-web` với Discord. Sai 5 lần từ một IP thì IP đó bị khóa 15 phút. Đổi mật khẩu ở `/app/admin` → Người dùng; đổi xong các phiên khác của tài khoản bị đăng xuất.
+- Quên mật khẩu (hoặc tạo thêm tài khoản): `docker compose exec server node dist/src/reset-admin-password.js [username]` in mật khẩu mới, bắt đổi ở lần đăng nhập sau.
+- Quản trị Discord thêm/bỏ ở `/app/admin`. `PC_CLOUD_ADMIN_DISCORD_ID` của bản trước **không còn dùng** (bị bỏ qua); các ID đã seed trước đó vẫn là quản trị Discord thường, bỏ được trên web. Xóa tài khoản username/password chưa có giao diện: `DELETE FROM web_admin_accounts WHERE username=...` trong SQLite.
 
 ## Chuyển từ server Go
 
 `docker-compose.yml` dùng cùng cổng `8080` với compose của server Go, nên Caddy không cần sửa.
 
-1. Dừng hẳn server Go: `(cd pc-server && docker compose down)` (dừng sạch để SQLite gộp WAL vào file chính; script mở DB nguồn chỉ đọc). Kiểm tra `.env` có `PC_CLOUD_ADMIN_DISCORD_ID` — thiếu thì không ai quản trị pilot được trên web mới.
+1. Dừng hẳn server Go: `(cd pc-server && docker compose down)` (dừng sạch để SQLite gộp WAL vào file chính; script mở DB nguồn chỉ đọc). Sau khi bật server Nest, lấy mật khẩu admin mặc định trong log (mục Tài khoản quản trị ở trên).
 2. Chuyển DB (bản sao nhất quán, kiểm tra số dòng các bảng pilot, không ghi đè DB đích đã có):
 
    ```sh
