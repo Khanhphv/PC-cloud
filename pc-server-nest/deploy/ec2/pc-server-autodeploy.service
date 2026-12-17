@@ -1,0 +1,16 @@
+[Unit]
+Description=PC Cloud: tự deploy pc-server-nest khi có image mới
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=HOME=@HOME@
+ExecStart=@DEPLOY_DIR@/autodeploy.sh
+# Deploy có backup DB + smoke + kiểm tra HTTPS; 10 phút là dư.
+TimeoutStartSec=10min
+# Khi stop/timeout chỉ gửi SIGTERM cho bash (trap quay lại bản cũ), không giết docker con giữa chừng;
+# cho rollback đủ thời gian (stop 15s + restore DB + up + smoke 60s).
+KillMode=mixed
+TimeoutStopSec=5min

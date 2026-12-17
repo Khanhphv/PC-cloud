@@ -1,0 +1,2 @@
+# Script chạy trên EC2 Linux: luôn LF kể cả khi checkout trên Windows (scp từ máy dev).
+* text=auto eol=lf

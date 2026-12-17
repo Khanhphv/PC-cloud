@@ -129,6 +129,10 @@ jobs:
         run: |
           npm ci
           PC_SIMULATOR_BIN="$RUNNER_TEMP/pc-simulator" npm test
+      - name: Test EC2 autodeploy scripts
+        run: |
+          shellcheck -x -P pc-server-nest/deploy/ec2 pc-server-nest/deploy/ec2/*.sh pc-server-nest/deploy/ec2/test/run.sh
+          bash pc-server-nest/deploy/ec2/test/run.sh
 
   client-tests:
     needs: detect-changes

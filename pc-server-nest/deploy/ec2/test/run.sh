@@ -1,0 +1,270 @@
+#!/bin/bash
+# Test autodeploy.sh / deploy.sh / backup.py, không cần Docker hay EC2 thật:
+# docker/curl/sudo/python3 được thay bằng stub ghi lại lệnh và giả lập trạng thái.
+# Chạy: bash pc-server-nest/deploy/ec2/test/run.sh   (Linux, cần bash + flock; python3 cho test backup.py)
+# Biểu thức kiểm tra viết trong nháy đơn có chủ đích (expect eval lúc chạy).
+# shellcheck disable=SC2016,SC2034
+set -uo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+src=$(cd "$here/.." && pwd)
+real_python=$(command -v python3 || true)
+fails=0
+passes=0
+
+ok() { passes=$((passes + 1)); echo "  ok  $1"; }
+bad() { fails=$((fails + 1)); echo "  FAIL $1"; }
+expect() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+
+REPO=ghcr.io/test/pc-server-nest
+OLD=sha256:old
+NEW=sha256:new
+DIGEST=$REPO@sha256:feed
+
+write_stubs() {
+  mkdir -p "$1"
+  # Mô phỏng 1 container pc-server-nest: running = image ID (có file là container tồn tại),
+  # stopped = đã dừng, owner = "compose" nếu do compose project mới tạo (down chỉ xoá loại này;
+  # container cũ thuộc project khác thì compose up báo trùng tên như Docker thật).
+  cat >"$1/docker" <<'EOF'
+#!/bin/bash
+S=$STUB_DIR
+echo "docker $*" >>"$S/calls"
+# Tag cục bộ lưu ở file tag_<tên>; ref khác coi như image của kênh.
+resolve() {
+  local f="$S/tag_${1//[:\/@]/_}"
+  case $1 in sha256:*) echo "$1" ;; *) if [ -f "$f" ]; then cat "$f"; else cat "$S/channel_id"; fi ;; esac
+}
+remove_container() { rm -f "$S/running" "$S/stopped" "$S/owner"; }
+case $1 in
+  pull) [ ! -f "$S/pull_fail" ] ;;
+  image)
+    case $2 in
+      inspect)
+        case "$4" in
+          *RepoDigests*) cat "$S/channel_digest"; echo ;;
+          *.Id*) resolve "$5" ;;
+        esac ;;
+      ls) cat "$S/images" ;;
+    esac ;;
+  inspect) [ -f "$S/running" ] && cat "$S/running" ;;
+  tag) id=$(resolve "$2"); echo "$id" >"$S/tag_${3//[:\/@]/_}" ;;
+  stop) touch "$S/stopped" ;;
+  start) [ -f "$S/running" ] && rm -f "$S/stopped" ;;
+  rm) [ -f "$S/running" ] || [ "$2" = -f ] || exit 1; remove_container ;;
+  rmi) echo "$2" >>"$S/removed" ;;
+  exec)
+    cat >/dev/null
+    [ -f "$S/running" ] && [ ! -f "$S/stopped" ] || exit 1
+    [ -f "$S/smoke_fail_all" ] && exit 1
+    [ "$(cat "$S/running")" != "$(cat "$S/smoke_fail_id" 2>/dev/null)" ] ;;
+  compose)
+    for a in "$@"; do
+      case $a in
+        up)
+          if [ -f "$S/running" ]; then echo 'Conflict. The container name "/pc-server-nest" is already in use' >&2; exit 1; fi
+          echo "$PC_SERVER_IMAGE" >>"$S/ups"
+          resolve "$PC_SERVER_IMAGE" >"$S/running"
+          echo compose >"$S/owner" ;;
+        down) [ "$(cat "$S/owner" 2>/dev/null)" = compose ] && remove_container ;;
+      esac
+    done
+    exit 0 ;;
+esac
+EOF
+  cat >"$1/curl" <<'EOF'
+#!/bin/bash
+echo "curl ${*: -1}" >>"$STUB_DIR/calls"
+[ -f "$STUB_DIR/tls_fail" ] && { printf 502; exit 0; }
+case ${*: -1} in
+  */api/agents|*/api/web/me) printf 401 ;;
+  *) printf 200 ;;
+esac
+EOF
+  cat >"$1/sudo" <<'EOF'
+#!/bin/bash
+[ "$1" = -n ] && shift
+exec "$@"
+EOF
+  cat >"$1/python3" <<'EOF'
+#!/bin/bash
+echo "python3 ${*:2}" >>"$STUB_DIR/calls"
+if [ "$2" = backup ]; then
+  [ -f "$STUB_DIR/backup_fail" ] && exit 1
+  touch "$4"
+fi
+exit 0
+EOF
+  chmod +x "$1"/*
+}
+
+# Mỗi ca chạy trong thư mục tạm riêng.
+setup() {
+  T=$(mktemp -d)
+  export STUB_DIR="$T/stub" PC_DEPLOY_DIR="$T/deploy"
+  export PC_SERVER_IMAGE_REPO=$REPO PC_DEPLOY_ROLLBACK_REF=pc-server-nest-local:previous
+  export PC_SERVER_DATA_DIR="$T/data" PC_DEPLOY_BACKUP_DIR="$T/backups" PC_DEPLOY_STATE_DIR="$T/state"
+  export PC_DEPLOY_TLS_HOST=server.test PC_DEPLOY_BACKUP_KEEP=3
+  unset PC_DEPLOY_LOCK_HELD
+  mkdir -p "$STUB_DIR" "$PC_DEPLOY_DIR" "$PC_SERVER_DATA_DIR" "$PC_DEPLOY_BACKUP_DIR"
+  cp "$src"/{common.sh,autodeploy.sh,deploy.sh,smoke.cjs,compose.yaml} "$PC_DEPLOY_DIR/"
+  write_stubs "$T/bin"
+  export PATH="$T/bin:$ORIG_PATH"
+  echo "$OLD" >"$STUB_DIR/running"
+  echo "$NEW" >"$STUB_DIR/channel_id"
+  printf '%s' "$DIGEST" >"$STUB_DIR/channel_digest"
+  printf '%s\n' "$OLD" "$NEW" sha256:stale >"$STUB_DIR/images"
+  : >"$STUB_DIR/calls"
+}
+calls() { cat "$STUB_DIR/calls"; }
+run_auto() { OUT=$(bash "$PC_DEPLOY_DIR/autodeploy.sh" 2>&1); RC=$?; }
+ORIG_PATH=$PATH
+
+echo "autodeploy: không có bản mới"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+run_auto
+expect "thoát 0" '[ $RC = 0 ]'
+expect "báo không đổi" '[[ $OUT == *"Không có bản mới"* ]]'
+expect "không dừng container" '! calls | grep -q "docker stop"'
+
+echo "autodeploy: bản mới, smoke + HTTPS OK"
+setup
+for i in 1 2 3 4; do touch -d "2026-01-0$i" "$PC_DEPLOY_BACKUP_DIR/before-old-$i.db"; done
+run_auto
+expect "thoát 0" '[ $RC = 0 ] || { echo "$OUT"; false; }'
+expect "deploy theo digest" '[ "$(cat "$STUB_DIR/ups")" = "$DIGEST" ]'
+expect "đánh tag bản cũ để quay lại" '[ "$(cat "$STUB_DIR/tag_pc-server-nest-local_previous")" = "$OLD" ]'
+expect "dừng trước khi backup" 'calls | grep -n "" | grep -E "docker stop|python3 backup" | head -1 | grep -q "docker stop"'
+expect "backup DB đúng file" 'calls | grep -q "python3 backup $PC_SERVER_DATA_DIR/pcdata.db $PC_DEPLOY_BACKUP_DIR/before-deploy-"'
+expect "chạy smoke" 'calls | grep -q "docker exec -i pc-server-nest node -"'
+expect "kiểm tra 4 URL HTTPS" '[ "$(calls | grep -c "^curl https://server.test:8443/")" = 4 ]'
+expect "ghi current-image" '[ "$(cat "$PC_DEPLOY_STATE_DIR/current-image")" = "$DIGEST" ]'
+expect "chỉ xoá image không dùng" '[ "$(grep sha256 "$STUB_DIR/removed")" = sha256:stale ]'
+expect "giữ 3 backup mới nhất" '[ "$(ls "$PC_DEPLOY_BACKUP_DIR" | wc -l)" = 3 ] && [ -z "$(ls "$PC_DEPLOY_BACKUP_DIR" | grep -E "old-(1|2)")" ] && ls "$PC_DEPLOY_BACKUP_DIR" | grep -q before-deploy-'
+
+echo "autodeploy: smoke lỗi → khôi phục DB + quay lại"
+setup
+echo "$NEW" >"$STUB_DIR/smoke_fail_id"
+run_auto
+expect "thoát khác 0" '[ $RC != 0 ]'
+expect "khôi phục DB từ backup vừa tạo" 'calls | grep -q "python3 restore $PC_DEPLOY_BACKUP_DIR/before-deploy-.* $PC_SERVER_DATA_DIR/pcdata.db"'
+expect "chạy lại bản cũ" '[ "$(tail -1 "$STUB_DIR/ups")" = pc-server-nest-local:previous ] && [ "$(cat "$STUB_DIR/running")" = "$OLD" ]'
+expect "smoke lại bản cũ" '[[ $OUT == *"Đã quay lại bản cũ"* ]]'
+expect "ghi failed-image theo image ID" '[ "$(cat "$PC_DEPLOY_STATE_DIR/failed-image")" = "$NEW" ]'
+expect "không ghi current-image" '[ ! -f "$PC_DEPLOY_STATE_DIR/current-image" ]'
+expect "không dọn image" '[ ! -f "$STUB_DIR/removed" ]'
+
+echo "autodeploy: thử lại 1 lần, lỗi lần 2 thì thôi"
+: >"$STUB_DIR/calls"
+run_auto
+expect "lần 2 vẫn deploy" 'calls | grep -q "docker stop"'
+expect "đếm 2 lần lỗi" '[ "$(grep -c "$NEW" "$PC_DEPLOY_STATE_DIR/failed-image")" = 2 ]'
+: >"$STUB_DIR/calls"
+run_auto
+expect "lần 3 thoát 0" '[ $RC = 0 ]'
+expect "báo bỏ qua" '[[ $OUT == *"Bỏ qua $DIGEST"* ]]'
+expect "không dừng container" '! calls | grep -q "docker stop"'
+
+echo "autodeploy: bản mới hơn sau bản lỗi thì deploy và xoá failed-image"
+echo sha256:newer >"$STUB_DIR/channel_id"
+printf '%s' "$REPO@sha256:beef" >"$STUB_DIR/channel_digest"
+run_auto
+expect "thoát 0" '[ $RC = 0 ] || { echo "$OUT"; false; }'
+expect "chạy bản mới hơn" '[ "$(cat "$STUB_DIR/running")" = sha256:newer ]'
+expect "xoá failed-image" '[ ! -f "$PC_DEPLOY_STATE_DIR/failed-image" ]'
+
+echo "deploy: backup lỗi khi container cũ thuộc compose project khác → bật lại container cũ"
+setup
+touch "$STUB_DIR/backup_fail"
+run_auto
+expect "thoát khác 0" '[ $RC != 0 ]'
+expect "bật lại container cũ bằng docker start" 'calls | grep -q "docker start pc-server-nest"'
+expect "không compose up" '[ ! -f "$STUB_DIR/ups" ]'
+expect "không khôi phục DB" '! calls | grep -q "python3 restore"'
+expect "bản cũ đang chạy" '[ "$(cat "$STUB_DIR/running")" = "$OLD" ] && [ ! -f "$STUB_DIR/stopped" ]'
+expect "ghi failed-image" '[ "$(cat "$PC_DEPLOY_STATE_DIR/failed-image")" = "$NEW" ]'
+
+echo "deploy: bản cũ cũng không qua smoke → báo PRODUCTION DOWN"
+setup
+touch "$STUB_DIR/smoke_fail_all"
+run_auto
+expect "thoát khác 0" '[ $RC != 0 ]'
+expect "báo PRODUCTION DOWN" '[[ $OUT == *"PRODUCTION DOWN"* ]]'
+
+echo "deploy: HTTPS sai mã → quay lại"
+setup
+touch "$STUB_DIR/tls_fail"
+run_auto
+expect "thoát khác 0" '[ $RC != 0 ]'
+expect "chạy lại bản cũ" '[ "$(cat "$STUB_DIR/running")" = "$OLD" ]'
+
+echo "deploy: không có container đang chạy → không làm gì"
+setup
+rm "$STUB_DIR/running"
+OUT=$(bash "$PC_DEPLOY_DIR/deploy.sh" "$DIGEST" 2>&1); RC=$?
+expect "thoát khác 0" '[ $RC != 0 ]'
+expect "không compose up" '[ ! -f "$STUB_DIR/ups" ]'
+
+echo "deploy tay: quay về pc-server-nest-local:previous"
+setup
+echo sha256:older >"$STUB_DIR/tag_pc-server-nest-local_previous"
+OUT=$(bash "$PC_DEPLOY_DIR/deploy.sh" pc-server-nest-local:previous 2>&1); RC=$?
+expect "thoát 0" '[ $RC = 0 ] || { echo "$OUT"; false; }'
+expect "chạy bản trước, không phải bản đang chạy" '[ "$(cat "$STUB_DIR/running")" = sha256:older ]'
+expect "previous giờ là bản vừa thay" '[ "$(cat "$STUB_DIR/tag_pc-server-nest-local_previous")" = "$OLD" ]'
+
+echo "deploy: thiếu tham số"
+OUT=$(bash "$PC_DEPLOY_DIR/deploy.sh" 2>&1); RC=$?
+expect "thoát 2" '[ $RC = 2 ]'
+
+echo "autodeploy: lần khác đang giữ khoá"
+setup
+mkdir -p "$PC_DEPLOY_STATE_DIR"
+flock "$PC_DEPLOY_STATE_DIR/lock" sleep 5 &
+holder=$!
+sleep 0.5
+run_auto
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+expect "thoát 0" '[ $RC = 0 ]'
+expect "không kéo image" '! calls | grep -q "docker pull"'
+flock "$PC_DEPLOY_STATE_DIR/lock" sleep 5 &
+holder=$!
+sleep 0.5
+OUT=$(bash "$PC_DEPLOY_DIR/deploy.sh" "$DIGEST" 2>&1); RC=$?
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+expect "deploy tay khi bận thì thoát khác 0" '[ $RC != 0 ] && ! calls | grep -q "docker stop"'
+
+echo "autodeploy: kéo image lỗi → production không bị đụng"
+setup
+touch "$STUB_DIR/pull_fail"
+run_auto
+expect "thoát khác 0" '[ $RC != 0 ]'
+expect "không dừng container" '! calls | grep -q "docker stop"'
+
+echo "backup.py: sao lưu rồi khôi phục SQLite WAL"
+if [ -z "$real_python" ]; then
+  bad "cần python3 để test backup.py"
+else
+  T=$(mktemp -d)
+  db="$T/pcdata.db"
+  "$real_python" - "$db" <<'EOF'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1]); c.execute('PRAGMA journal_mode=WAL')
+for t in ('agents', 'clients', 'client_host_access', 'pair_attempts'):
+    c.execute(f'CREATE TABLE {t} (id INTEGER)')
+c.execute("INSERT INTO agents VALUES (1)"); c.commit()
+EOF
+  "$real_python" "$src/backup.py" backup "$db" "$T/b.db" >/dev/null
+  expect "tạo file backup" '[ -s "$T/b.db" ]'
+  "$real_python" -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('INSERT INTO agents VALUES (2)'); c.commit()" "$db"
+  "$real_python" "$src/backup.py" restore "$T/b.db" "$db" >/dev/null
+  n=$("$real_python" -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('SELECT count(*) FROM agents').fetchone()[0])" "$db")
+  expect "khôi phục về đúng nội dung backup" '[ "$n" = 1 ]'
+  "$real_python" "$src/backup.py" backup "$db" "$T/b.db" >/dev/null 2>&1; RC=$?
+  expect "không ghi đè backup đã có" '[ $RC != 0 ]'
+fi
+
+echo
+echo "$passes pass, $fails fail"
+[ "$fails" = 0 ]

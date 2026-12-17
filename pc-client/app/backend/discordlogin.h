@@ -30,7 +30,8 @@ inline bool matchesCallback(const QUrl& target, const QByteArray& state)
     const QUrlQuery query(target);
     return !state.isEmpty() && target.isRelative() && target.authority().isEmpty()
             && target.path() == callback.path()
-            && query.allQueryItemValues("state") == QStringList{QString::fromLatin1(state)}
-            && (!query.hasQueryItem("iss") || query.queryItemValue("iss") == "https://discord.com");
+            && query.allQueryItemValues("state", QUrl::FullyDecoded) == QStringList{QString::fromLatin1(state)}
+            // Discord gửi iss=https%3A%2F%2Fdiscord.com; mặc định PrettyDecoded giữ nguyên %3A/%2F.
+            && (!query.hasQueryItem("iss") || query.queryItemValue("iss", QUrl::FullyDecoded) == "https://discord.com");
 }
 }

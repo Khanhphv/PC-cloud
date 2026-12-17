@@ -16,7 +16,7 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 
 ## Vừa làm (2026-12-17)
 
-- **CD image server Nest:** `.github/workflows/pc-server-image.yml` test rồi đẩy image `ghcr.io/khanhphv/pc-server-nest` (push `main` → `:main`; tag `pc-server-vX.Y.Z` → `:X.Y.Z`/`:latest`). Chưa tự deploy. Compose nhận `PC_SERVER_IMAGE`. Chưa chạy thật trên Actions (chỉ chạy khi push `main`/tag).
+- **CD server Nest kiểu kéo (nhánh `feat/nest-ec2-autodeploy`, chưa merge, chưa cài lên EC2):** `pc-server-image.yml` đẩy `:main` (đã chạy thật OK); `pc-server-nest/deploy/ec2/` = systemd timer 5 phút + `autodeploy.sh`/`deploy.sh` (backup DB, smoke, HTTPS, tự quay lại). Test stub 52 pass, đã sửa theo review Opus. Sau khi merge: cài theo `deploy/ec2/README.md` § Cài.
 - **Tài khoản admin username/password cho web Nest (PR #6, đã merge + deploy EC2):** thay `PC_CLOUD_ADMIN_DISCORD_ID`; mật khẩu đầu in log lần chạy đầu, bắt đổi; quên thì `docker exec pc-server-nest node dist/src/reset-admin-password.js`. Xem `decisions-log.md`.
 - **Pipeline Sunshine bản vá pilot (nhánh `feat/sunshine-pilot-build`, chưa merge):** release `sunshine-pilot-v2026.1216.54335-pc1` đã có, SHA MSI ghim trong agent. `.github/workflows/sunshine-pilot-build.yml` build từ commit upstream ghim (`pc-agent/sunshine/upstream.env`, `v2026.1216.54335`) + `apply-pilot.py`, phát hành MSI ở Release repo này; agent cài đè Sunshine thiếu `PcCloudLeaseGate`; job CI `sunshine-patch`. Tag ghim cũ đã bị upstream xoá. Xem `decisions-log.md`.
 - **PR #2:** P0 web/pilot trên Nest (`src/pilot/`, `src/web/`, SPA React+Vite `web/`, `migrate-go-db.ts`, `docker-compose.yml` cổng 8080). Khác Go có chủ đích — xem `decisions-log.md` 2026-12-17. `npm test` 27 pass/1 skip trong Docker `node:24`.
@@ -32,6 +32,7 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 
 ## Tiếp theo
 
+0. Merge `feat/nest-ec2-autodeploy` → cài autodeploy lên EC2 (cần operator đồng ý: đổi production), dọn image Go cũ cho đủ đĩa.
 1. Merge `feat/sunshine-pilot-build` → phát hành agent mới → thử cài đè Sunshine trên host pilot (`pc-agent/sunshine/README.md`).
 2. Đăng nhập `/app/login` bằng `admin`, đổi mật khẩu; test agent/tray/client thật với Nest `main` trên production (đăng nhập Discord, liên kết PC, relay PIN).
 3. Cài agent + tray bản mới lên host qua `install-release.ps1`/`install-agent.bat` (host cũ chỉ có tray khi chạy lại bộ cài — auto-update chỉ thay `pc-agent.exe`).
