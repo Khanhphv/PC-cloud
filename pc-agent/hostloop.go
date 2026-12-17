@@ -12,7 +12,7 @@ import (
 
 // hostLoop: kiểm tra/cài/cấu hình Sunshine định kỳ và gửi trạng thái về server.
 func hostLoop(ctx context.Context, agentID string, ob *outbox, mgr *hostsetup.Manager,
-	every time.Duration, refresh <-chan struct{}) {
+	every time.Duration, refresh <-chan struct{}, tray *trayPublisher) {
 
 	run := func() {
 		st := mgr.Ensure(ctx)
@@ -33,6 +33,7 @@ func hostLoop(ctx context.Context, agentID string, ob *outbox, mgr *hostsetup.Ma
 			log.Printf("host: nghi vấn subnet route lạ trong tailnet (đè lên dải CGNAT 100.64.0.0/10): %v", st.Tailscale.SuspiciousRoutes)
 		}
 		ob.Push(envelope(agentID, proto.TypeHostStatus, st))
+		tray.SetHost(st)
 	}
 	select {
 	case <-time.After(3 * time.Second):

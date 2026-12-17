@@ -48,9 +48,11 @@ func nvidiaSMI() ([]nvRow, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bin,
+	cmd := exec.CommandContext(ctx, bin,
 		"--query-gpu=index,name,driver_version,memory.total,memory.used,utilization.gpu,temperature.gpu,encoder.stats.sessionCount",
-		"--format=csv,noheader,nounits").Output()
+		"--format=csv,noheader,nounits")
+	hideWindow(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		return nil, err
 	}

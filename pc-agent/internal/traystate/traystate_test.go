@@ -1,0 +1,359 @@
+package traystate
+
+import (
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf16"
+
+	"pc-agent/internal/proto"
+)
+
+func healthyHost() *proto.HostStatus {
+	return &proto.HostStatus{
+		Supported: true, Elevated: true, Hostname: "DESKTOP-1", Stage: "ready",
+		Sunshine:  proto.SunshineStatus{Installed: true, Running: true, APIOK: true, Version: "2026.1210.14002"},
+		Firewall:  proto.FirewallStatus{Checked: true, Open: true, Profiles: []string{"Private"}},
+		Tailscale: proto.TailscaleStatus{Installed: true, IP: "100.64.0.2"},
+	}
+}
+
+func check(t *testing.T, st State, id string) Check {
+	t.Helper()
+	for _, c := range st.Checks {
+		if c.ID == id {
+			return c
+		}
+	}
+	t.Fatalf("không có check %q trong %+v", id, st.Checks)
+	return Check{}
+}
+
+func TestComposeLevels(t *testing.T) {
+	cases := []struct {
+		name   string
+		in     Inputs
+		level  string
+		advice string // chuỗi con mong đợi trong Advice
+	}{
+		{"chưa kết nối", Inputs{Conn: ConnConnecting, Host: healthyHost()}, LevelChecking, ""},
+		{"chưa có host status", Inputs{Conn: ConnConnected}, LevelChecking, ""},
+		{"mất kết nối", Inputs{Conn: ConnDisconnected, Host: healthyHost()}, LevelOffline, "Internet"},
+		{"bình thường", Inputs{Conn: ConnConnected, Host: healthyHost()}, LevelReady, ""},
+		{"firewall chặn", Inputs{Conn: ConnConnected, Host: func() *proto.HostStatus {
+			h := healthyHost()
+			h.Firewall.Open, h.Firewall.Blocking = false, []string{"x"}
+			return h
+		}()}, LevelAttention, "Firewall"},
+		{"thiếu quyền admin", Inputs{Conn: ConnConnected, Host: func() *proto.HostStatus {
+			h := healthyHost()
+			h.Stage = "need_admin"
+			return h
+		}()}, LevelAttention, "Administrator"},
+	}
+	for _, c := range cases {
+		st := Compose(c.in)
+		if st.Level != c.level || st.Status != StatusText(c.level) {
+			t.Errorf("%s: level=%q status=%q, muốn %q", c.name, st.Level, st.Status, c.level)
+		}
+		if !strings.Contains(st.Advice, c.advice) {
+			t.Errorf("%s: advice=%q, muốn chứa %q", c.name, st.Advice, c.advice)
+		}
+		if st.Schema != SchemaVersion {
+			t.Errorf("%s: schema=%d", c.name, st.Schema)
+		}
+	}
+}
+
+func TestComposeMergesServerStatus(t *testing.T) {
+	srv := &ServerStatus{Status: "Cần xử lý", Advice: "Đăng nhập Discord để liên kết PC.", Name: "PC phòng khách", Account: "owner#1", LoginResult: "denied", LoginUpdated: 7}
+	st := Compose(Inputs{Pilot: true, Conn: ConnConnected, Host: healthyHost(), Server: srv})
+	if st.Level != LevelAttention || st.Advice != srv.Advice {
+		t.Fatalf("server nặng hơn phải thắng: %+v", st)
+	}
+	if st.Name != "PC phòng khách" || st.Account != "owner#1" || st.LoginResult != "denied" || st.LoginUpdated != 7 {
+		t.Fatalf("thiếu field từ server: %+v", st)
+	}
+
+	// Server báo sẵn sàng nhưng local thấy firewall chặn → local thắng.
+	h := healthyHost()
+	h.Firewall.Open = false
+	st = Compose(Inputs{Pilot: true, Conn: ConnConnected, Host: h, Server: &ServerStatus{Status: "Sẵn sàng"}})
+	if st.Level != LevelAttention || !strings.Contains(st.Advice, "Firewall") {
+		t.Fatalf("local nặng hơn phải thắng: %+v", st)
+	}
+
+	// Đã mất kết nối: trạng thái server cũ không còn giá trị nhưng tài khoản vẫn giữ.
+	st = Compose(Inputs{Pilot: true, Conn: ConnDisconnected, Host: healthyHost(), Server: srv})
+	if st.Level != LevelOffline || st.Account != "owner#1" {
+		t.Fatalf("mất kết nối: %+v", st)
+	}
+}
+
+func TestChecks(t *testing.T) {
+	st := Compose(Inputs{Conn: ConnConnected})
+	if c := check(t, st, "sunshine"); c.Level != CheckPending {
+		t.Errorf("chưa có host: %+v", c)
+	}
+
+	h := healthyHost()
+	h.Sunshine.PairedClients = 2
+	h.Tailscale = proto.TailscaleStatus{}
+	h.SecuritySoftware = []string{"Kaspersky"}
+	st = Compose(Inputs{Conn: ConnConnected, Host: h})
+	if c := check(t, st, "sunshine"); c.Level != CheckOK || !strings.Contains(c.Detail, "2026.1210.14002") || !strings.Contains(c.Detail, "2 thiết bị") {
+		t.Errorf("sunshine: %+v", c)
+	}
+	if c := check(t, st, "tailscale"); c.Level != CheckSkip {
+		t.Errorf("tailscale chưa cài phải là skip: %+v", c)
+	}
+	if c := check(t, st, "security"); c.Level != CheckWarn || !strings.Contains(c.Detail, "Kaspersky") {
+		t.Errorf("security: %+v", c)
+	}
+	if st.Level != LevelReady {
+		t.Errorf("warn không được làm đổi level: %s", st.Level)
+	}
+
+	h = healthyHost()
+	h.Tailscale.ShieldsUp = true
+	if c := check(t, Compose(Inputs{Conn: ConnConnected, Host: h}), "tailscale"); c.Level != CheckFail || c.Hint == "" {
+		t.Errorf("shields up: %+v", c)
+	}
+
+	h = healthyHost()
+	h.Sunshine.Running = false
+	if c := check(t, Compose(Inputs{Conn: ConnConnected, Host: h}), "sunshine"); c.Level != CheckFail {
+		t.Errorf("sunshine không chạy: %+v", c)
+	}
+
+	h = healthyHost()
+	h.Stage, h.Error = "error", "nâng cấp Sunshine lỗi: 1638"
+	if c := check(t, Compose(Inputs{Conn: ConnConnected, Host: h}), "sunshine"); c.Level != CheckFail || !strings.Contains(c.Detail, "1638") {
+		t.Errorf("lỗi nâng cấp: %+v", c)
+	}
+
+	h = healthyHost()
+	h.Stage, h.Error = "error", "Windows Firewall đang chặn port stream của Sunshine"
+	h.Firewall.Open = false
+	st = Compose(Inputs{Conn: ConnConnected, Host: h})
+	if c := check(t, st, "sunshine"); c.Level != CheckOK {
+		t.Errorf("lỗi firewall không được tính vào sunshine: %+v", c)
+	}
+
+	h = healthyHost()
+	h.Stage, h.Firewall = "disabled", proto.FirewallStatus{}
+	if c := check(t, Compose(Inputs{Conn: ConnConnected, Host: h}), "firewall"); c.Level != CheckSkip {
+		t.Errorf("sunshine off thì firewall không áp dụng: %+v", c)
+	}
+
+	st = Compose(Inputs{Conn: ConnDisconnected, ConnError: "dial tcp: timeout"})
+	if c := check(t, st, "server"); c.Level != CheckFail || !strings.Contains(c.Detail, "timeout") {
+		t.Errorf("server: %+v", c)
+	}
+}
+
+func TestRedact(t *testing.T) {
+	ts := "2026/12/17 10:00:00 "
+	lines := []string{
+		ts + "sunshine: [DEV] tài khoản quản trị: user=pcagent pass=abc123",
+		ts + "kết nối https://server.example:8443/pilot/connect#deadbeefdeadbeefdeadbeefdeadbeef",
+		ts + "Authorization: Bearer xyz",
+		ts + "tailscale up --auth-key tskey-auth-abc",
+		ts + "claim 0123456789abcdef0123456789abcdef0123",
+		ts + "GET https://x.example/a?code=qwerty ok",
+		"",
+		ts + "host: stage=ready",
+	}
+	out := strings.Join(RedactLines(lines), "\n")
+	for _, bad := range []string{"abc123", "deadbeef", "xyz", "tskey", "0123456789abcdef0123", "qwerty"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("lọt %q:\n%s", bad, out)
+		}
+	}
+	if !strings.Contains(out, "host: stage=ready") || !strings.Contains(out, "đã ẩn 3 dòng") {
+		t.Errorf("kết quả lọc sai:\n%s", out)
+	}
+}
+
+func TestDiagnosticsExcludesLinks(t *testing.T) {
+	st := Compose(Inputs{AgentVersion: "1.2.3", AgentID: "desktop-abc", Conn: ConnConnected, Host: healthyHost()})
+	st.Login = "https://server.example/pilot/connect#cafebabecafebabecafebabecafebabe"
+	st.Manage = "https://server.example/owner"
+	st.Updated = 100
+	var tr Tracker
+	v := tr.Present(&st, time.Unix(110, 0))
+	d := Diagnostics(st, v, []string{"line1", "pass=zzz"}, time.Unix(110, 0))
+	for _, bad := range []string{"cafebabe", "/owner", "pass=zzz"} {
+		if strings.Contains(d, bad) {
+			t.Errorf("chẩn đoán lọt %q:\n%s", bad, d)
+		}
+	}
+	for _, want := range []string{"1.2.3", "desktop-abc", "Sunshine", "line1", "Sẵn sàng"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("chẩn đoán thiếu %q:\n%s", want, d)
+		}
+	}
+}
+
+func TestTailLines(t *testing.T) {
+	got := TailLines("cut-off\r\na\nb\nc\n\n", 2, true)
+	if strings.Join(got, ",") != "b,c" {
+		t.Fatalf("got %v", got)
+	}
+	got = TailLines("a\nb", 5, false)
+	if strings.Join(got, ",") != "a,b" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestPresentAndLoginTracking(t *testing.T) {
+	var tr Tracker
+	now := time.Unix(1000, 0)
+	if v := tr.Present(nil, now); v.Level != LevelChecking || !strings.Contains(v.Detail, "chờ agent") {
+		t.Fatalf("chưa có file: %+v", v)
+	}
+
+	st := &State{Name: "PC1", Status: "Cần xử lý", Advice: "Đăng nhập Discord để liên kết PC.", Updated: 1000, LoginResult: "cancelled", LoginUpdated: 5}
+	if v := tr.Present(st, now); v.Level != LevelAttention || v.Title != "PC1" {
+		t.Fatalf("schema cũ (không có level) phải suy từ status: %+v", v)
+	}
+
+	tr.StartLogin(st, now)
+	if v := tr.Present(st, now.Add(10*time.Second)); !strings.Contains(v.Detail, "Đang chờ đăng nhập") {
+		t.Fatalf("đang chờ: %+v", v)
+	}
+	// Kết quả đăng nhập cũ (trước khi bấm) không được tính.
+	st2 := *st
+	st2.LoginResult, st2.LoginUpdated = "denied", 6
+	st2.Updated = 1020
+	if v := tr.Present(&st2, now.Add(20*time.Second)); !strings.Contains(v.Detail, "chưa có quyền chủ máy") {
+		t.Fatalf("bị từ chối: %+v", v)
+	}
+	// Thông báo đăng nhập còn giữ cho tới khi có tài khoản.
+	st2.Updated = 1030
+	if v := tr.Present(&st2, now.Add(30*time.Second)); !strings.Contains(v.Detail, "chưa có quyền chủ máy") {
+		t.Fatalf("giữ thông báo: %+v", v)
+	}
+	st2.Account = "owner#1"
+	if v := tr.Present(&st2, now.Add(30*time.Second)); v.Title != "PC1 · owner#1" || strings.Contains(v.Detail, "quyền chủ máy") {
+		t.Fatalf("đã liên kết: %+v", v)
+	}
+
+	// Hết hạn chờ.
+	tr = Tracker{}
+	tr.StartLogin(st, now)
+	st3 := *st
+	st3.Updated = 1000 + 200
+	if v := tr.Present(&st3, now.Add(200*time.Second)); !strings.Contains(v.Detail, "chưa hoàn tất") {
+		t.Fatalf("hết hạn chờ: %+v", v)
+	}
+
+	// File cũ quá StaleAfter giây (tray đã chạy từ trước khi file cũ đi → không còn grace).
+	tr = Tracker{}
+	tr.Present(st, now)
+	if v := tr.Present(st, now.Add((StaleAfter+1)*time.Second)); v.Level != LevelOffline || !strings.Contains(v.Detail, "không phản hồi") {
+		t.Fatalf("stale: %+v", v)
+	}
+}
+
+func TestNotify(t *testing.T) {
+	var tr Tracker
+	if n := tr.Notify(View{Level: LevelChecking}); n.Title != "" {
+		t.Fatal("checking không báo")
+	}
+	if n := tr.Notify(View{Level: LevelReady}); n.Title != "" {
+		t.Fatal("lần đầu sẵn sàng không báo")
+	}
+	if n := tr.Notify(View{Level: LevelReady}); n.Title != "" {
+		t.Fatal("không đổi level không báo")
+	}
+	if n := tr.Notify(View{Level: LevelChecking}); n.Title != "" {
+		t.Fatal("checking không báo")
+	}
+	if n := tr.Notify(View{Level: LevelAttention, Detail: "x"}); !n.Warning || n.Text != "x" {
+		t.Fatalf("cần xử lý phải báo: %+v", n)
+	}
+	if n := tr.Notify(View{Level: LevelReady}); n.Title == "" || n.Warning {
+		t.Fatalf("hồi phục phải báo: %+v", n)
+	}
+	var tr2 Tracker
+	if n := tr2.Notify(View{Level: LevelOffline, Detail: "y"}); !n.Warning {
+		t.Fatalf("lần đầu mà lỗi thì báo: %+v", n)
+	}
+}
+
+func TestSafeLink(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://server.example/owner":         true,
+		"https://server.example:8443/p#abc":    true,
+		"http://server.example/owner":          false,
+		"file:///C:/Windows/System32/calc.exe": false,
+		"https://user:pw@server.example/":      false,
+		"https://server.example/\" & calc":     false,
+		"https://":                             false,
+	} {
+		if got := SafeLink(raw); got != want {
+			t.Errorf("SafeLink(%q)=%v", raw, got)
+		}
+	}
+}
+
+func TestStartupGraceForOldStateFile(t *testing.T) {
+	var tr Tracker
+	start := time.Unix(10_000, 0)
+	old := &State{Name: "PC1", Level: LevelReady, Status: "Sẵn sàng", Updated: 9_000} // từ phiên trước
+	v := tr.Present(old, start)
+	if v.Level != LevelChecking || !strings.Contains(v.Detail, "chờ agent") {
+		t.Fatalf("vừa đăng nhập, file cũ: %+v", v)
+	}
+	if n := tr.Notify(v); n.Title != "" {
+		t.Fatalf("không được báo mất kết nối lúc khởi động: %+v", n)
+	}
+	// Quá thời gian chờ mà agent vẫn không ghi → báo thật.
+	if v = tr.Present(old, start.Add(StartupGrace+time.Second)); v.Level != LevelOffline {
+		t.Fatalf("hết grace: %+v", v)
+	}
+	// Agent ghi được rồi mới chết → không được grace nữa.
+	var tr2 Tracker
+	tr2.Present(&State{Updated: 10_000, Level: LevelReady}, start)
+	if v = tr2.Present(&State{Updated: 10_000, Level: LevelReady}, start.Add(60*time.Second)); v.Level != LevelOffline {
+		t.Fatalf("file mới rồi stale phải offline: %+v", v)
+	}
+}
+
+func TestTooltipUTF16Limit(t *testing.T) {
+	long := strings.Repeat("😀", 100) // mỗi emoji 2 đơn vị UTF-16
+	tip := tooltip("PC Cloud", long)
+	if n := len(utf16.Encode([]rune(tip))); n > 127 {
+		t.Fatalf("tooltip %d đơn vị UTF-16", n)
+	}
+	if !strings.HasSuffix(tip, "…") {
+		t.Fatal("phải có dấu …")
+	}
+	if tooltip("PC Cloud", "ngắn") != "PC Cloud\nngắn" {
+		t.Fatal("chuỗi ngắn không được cắt")
+	}
+}
+
+func TestRedactMoreCases(t *testing.T) {
+	out := strings.Join(RedactLines([]string{
+		"2026/12/17 10:00:00 pc-agent 0.3.0, server=wss://server.example:8443/ws?k=zzz#frag",
+		"2026/12/17 10:00:01 Task Scheduler từ chối: exit 1 token=abc",
+		"dòng output nối tiếp chứa bí mật xyz",
+		"2026/12/17 10:00:02 bình thường",
+	}), "\n")
+	for _, bad := range []string{"zzz", "frag", "xyz", "abc"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("lọt %q:\n%s", bad, out)
+		}
+	}
+	if !strings.Contains(out, "wss://server.example:8443/ws?[ẩn]") || !strings.Contains(out, "bình thường") || !strings.Contains(out, "đã ẩn 2 dòng") {
+		t.Errorf("kết quả:\n%s", out)
+	}
+
+	st := State{Checks: []Check{{Label: "Sunshine", Level: CheckFail, Detail: "đặt tài khoản (--creds): pcagent hunter2"}}}
+	d := Diagnostics(st, View{Detail: "Cần xử lý"}, nil, time.Unix(0, 0))
+	if strings.Contains(d, "hunter2") || !strings.Contains(d, "đã ẩn") {
+		t.Errorf("chi tiết check nhạy cảm phải bị ẩn:\n%s", d)
+	}
+}

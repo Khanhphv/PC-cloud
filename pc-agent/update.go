@@ -300,6 +300,7 @@ func (u *agentUpdater) stage(ctx context.Context, job updateRequest) error {
 	defer cancel()
 	cmd := exec.CommandContext(scheduleCtx, powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
 		helper.Name(), "-AgentPID", strconv.Itoa(os.Getpid()), "-Stage", stage.Name(), "-Job", strconv.FormatInt(job.ID, 10), "-Schedule")
+	hideChild(cmd)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		log.Printf("Task Scheduler từ chối lịch cập nhật: %v %s", err, output)
 		return errors.New("không chạy được tác vụ cài cập nhật Windows")

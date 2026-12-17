@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 )
 
@@ -25,14 +26,30 @@ func exeDir() string {
 // xem logship.go), rồi trả về 1 logger riêng chỉ ghi console + agent.log (không qua extra) —
 // dùng cho nội dung không được phép rời máy host (vd mật khẩu quản trị Sunshine, xem
 // hostsetup.Config.CredsLog) mà không phải lọc bằng chuỗi ký tự, dễ bỏ sót/lọc nhầm.
-func setupLog(path string, extra io.Writer) *log.Logger {
+//
+// console là writer từ setupConsole (io.Discard khi agent chạy nền không có console). Ghi file
+// trước console: io.MultiWriter dừng ở writer lỗi đầu tiên.
+func setupLog(path string, console, extra io.Writer) *log.Logger {
+	console = ignoreErrors{console}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
-		return log.Default()
+		log.SetOutput(io.MultiWriter(console, extra))
+		return log.New(console, "", log.LstdFlags)
 	}
-	local := io.MultiWriter(os.Stdout, f)
+	// Agent GUI chạy nền không có stderr: panic/fatal của runtime ghi thêm vào agent.log.
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+	local := io.MultiWriter(f, console)
 	log.SetOutput(io.MultiWriter(local, extra))
 	return log.New(local, "", log.LstdFlags)
+}
+
+// ignoreErrors: console có thể hỏng giữa chừng (vd `pc-agent.exe | more` rồi thoát more) —
+// io.MultiWriter dừng ở writer lỗi đầu tiên nên lỗi console không được chặn file/log tập trung.
+type ignoreErrors struct{ w io.Writer }
+
+func (e ignoreErrors) Write(p []byte) (int, error) {
+	_, _ = e.w.Write(p)
+	return len(p), nil
 }
 
 func loadOrCreateID(path string) (string, error) {

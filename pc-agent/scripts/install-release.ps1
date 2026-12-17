@@ -1,7 +1,8 @@
 #Requires -RunAsAdministrator
 param(
     [string]$Server,
-    [string]$AgentExe = (Join-Path $PSScriptRoot 'pc-agent-windows-x64.exe')
+    [string]$AgentExe = (Join-Path $PSScriptRoot 'pc-agent-windows-x64.exe'),
+    [string]$TrayExe = (Join-Path $PSScriptRoot 'pc-cloud-tray.exe')
 )
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:ProgramFiles 'PC Cloud Agent'
@@ -12,6 +13,9 @@ if ($update -and $update.State -eq 'Running') { throw 'Wait for the active agent
 
 if (!(Test-Path -LiteralPath $AgentExe -PathType Leaf)) {
     throw 'Place pc-agent-windows-x64.exe alongside this script.'
+}
+if (!(Test-Path -LiteralPath $TrayExe -PathType Leaf)) {
+    throw 'Place pc-cloud-tray.exe alongside this script.'
 }
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 if ($Server) {
@@ -61,9 +65,14 @@ foreach ($folder in @('pilot-private','pilot-status')) {
     }
     Set-Acl $subdir $acl
 }
-$trayPath = Join-Path $dir 'pilot-tray.ps1'
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'pilot-tray.ps1') -Destination $trayPath -Force
-$trayAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $trayPath + '"')
+# Tray: pc-cloud-tray.exe (Go/Win32) thay cho pilot-tray.ps1 cu. Dung tray cu truoc khi chep de
+# khong bi khoa file, va xoa script cu khoi thu muc cai.
+$trayExe = Join-Path $dir 'pc-cloud-tray.exe'
+Stop-ScheduledTask -TaskName 'pc-cloud-tray' -ErrorAction SilentlyContinue
+Get-Process -Name 'pc-cloud-tray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Copy-Item -LiteralPath $TrayExe -Destination $trayExe -Force
+Remove-Item -LiteralPath (Join-Path $dir 'pilot-tray.ps1') -Force -ErrorAction SilentlyContinue
+$trayAction = New-ScheduledTaskAction -Execute $trayExe -WorkingDirectory $dir
 $trayUser = New-ScheduledTaskPrincipal -UserId $desktopSid -LogonType Interactive -RunLevel Limited
 $trayTrigger = New-ScheduledTaskTrigger -AtLogOn -User $desktopSid
 $traySettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries

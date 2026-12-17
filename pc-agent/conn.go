@@ -15,6 +15,7 @@ import (
 
 	"pc-agent/internal/hostsetup"
 	"pc-agent/internal/proto"
+	"pc-agent/internal/traystate"
 )
 
 // maxLogEnvelopesPerIteration: số envelope agent.log gửi tối đa mỗi vòng trước khi quay lại xét
@@ -33,16 +34,18 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 		}
 		h.Set("X-PC-Install", cmds.installKey)
 		h.Set("X-PC-Claim", claimDigest(cmds.claim))
-		defer publishTray(exeDir(), url, cmds.claim, trayState{Name: agentID, Status: "Mất kết nối", Advice: "Kiểm tra kết nối tới server."})
-		_ = publishTray(exeDir(), url, cmds.claim, trayState{Name: agentID, Status: "Đang kiểm tra"})
 	}
+	cmds.tray.SetConn(traystate.ConnConnecting, nil)
 	d := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
 	conn, _, err := d.DialContext(ctx, url, h)
 	if err != nil {
+		cmds.tray.SetConn(traystate.ConnDisconnected, err)
 		return err
 	}
 	defer conn.Close()
 	log.Println("đã kết nối server")
+	cmds.tray.SetConn(traystate.ConnConnected, nil)
+	defer func() { cmds.tray.SetConn(traystate.ConnDisconnected, nil) }()
 
 	if err := writeEnv(conn, envelope(agentID, proto.TypeHello, hello)); err != nil {
 		return err
@@ -168,14 +171,15 @@ type cmdHandler struct {
 	netTrigger                chan<- string
 	hostRefresh               chan<- struct{}
 	updater                   *agentUpdater
+	tray                      *trayPublisher
 }
 
 func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 	switch cmd.Type {
 	case "pilot.status":
-		var state trayState
+		var state traystate.ServerStatus
 		if h.installKey != "" && json.Unmarshal(cmd.Data, &state) == nil {
-			_ = publishTray(exeDir(), h.server, h.claim, state)
+			h.tray.SetServer(state)
 		}
 	case "pilot.lease":
 		var g pilotGuard

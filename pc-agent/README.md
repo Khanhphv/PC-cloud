@@ -13,8 +13,24 @@ Agent chạy trên máy host (Windows + GPU NVIDIA). Agent tự kết nối ra s
 Chạy tay để test:
 ```
 pc-agent.exe -server ws://<dia-chi-server>/ws -token <AGENT_TOKEN>
-pc-agent.exe -once        # in toàn bộ số liệu + trạng thái Sunshine rồi thoát, không cài hay sửa gì
+pc-agent.exe -once | Out-Host   # in toàn bộ số liệu + trạng thái Sunshine rồi thoát, không cài hay sửa gì
 ```
+`pc-agent.exe` bản Windows build dạng GUI (`-H windowsgui`) để chạy nền qua Task Scheduler không bật cửa sổ console. Chạy tay từ cmd/PowerShell thì agent tự gắn vào console của terminal, nhưng terminal không đợi agent chạy xong — thêm `| Out-Host` (PowerShell) hoặc `| more` (cmd) để terminal chờ và output không lẫn với dấu nhắc lệnh. Log đầy đủ luôn nằm trong `agent.log`.
+
+## Tray (icon khay hệ thống)
+`pc-cloud-tray.exe` (`cmd/pc-cloud-tray`, Go/Win32 thuần, không CGO) chạy quyền user thường trong phiên desktop, chỉ đọc `pilot-status\state.json` do agent ghi (định dạng ở `internal/traystate`). Thoát tray không ảnh hưởng agent.
+
+| | |
+|---|---|
+| Icon | Màn hình + chấm màu: xanh lá **Sẵn sàng**, xanh dương **Đang kiểm tra**, vàng **Cần xử lý**, đỏ **Mất kết nối** (hoặc agent không ghi file quá 45 giây) |
+| Thông báo | Khi trạng thái đổi (bỏ qua "Đang kiểm tra"; lần đầu mở chỉ báo nếu đang lỗi) |
+| Click trái | Cửa sổ **Chi tiết**: từng mục kiểm tra (server, Sunshine, Windows Firewall, Tailscale, phần mềm bảo mật) kèm bước xử lý; tự cập nhật khi đang mở |
+| Menu chuột phải | Xem chi tiết, Đăng nhập Discord (pilot), Mở quản lý PC (pilot), Sao chép chẩn đoán, Mở thư mục agent, Thoát tray |
+| Sao chép chẩn đoán | Trạng thái + 40 dòng cuối `agent.log`; bỏ dòng có mật khẩu/token/auth key, che chuỗi hex dài và phần `#`/`?` của URL; không chứa link đăng nhập |
+
+Agent ghi `state.json` ngay khi khởi động, mỗi khi trạng thái đổi và ít nhất 10 giây/lần, kể cả khi không ở chế độ pilot (khi đó không có link đăng nhập/quản lý).
+
+**Nâng cấp từ tray cũ (`pilot-tray.ps1`):** agent tự cập nhật chỉ thay `pc-agent.exe`, không thay tray. Tray PowerShell cũ vẫn đọc được `state.json` mới, nhưng muốn có tray mới thì chạy lại `install-release.ps1` (hoặc `install-agent.bat`).
 
 ## Flag
 | Flag | Mặc định | |
