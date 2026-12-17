@@ -2047,6 +2047,17 @@ void Session::exec()
                 m_PilotClock.confirmDeadline(confirmed);
             if (confirmed < 0 || m_PilotClock.expired(QDateTime::currentMSecsSinceEpoch()))
                 goto DispatchDeferredCleanup;
+            // Nhắc giờ bằng overlay trạng thái; nhường khi chế độ chuột tay cầm đang dùng overlay đó.
+            if (m_MouseEmulationRefCount == 0 &&
+                m_PilotReminder.update(m_PilotClock.deadline(), QDateTime::currentMSecsSinceEpoch(), m_PilotShowTime.exchange(false))) {
+                if (m_PilotReminder.text().isEmpty()) {
+                    m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+                }
+                else {
+                    m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, m_PilotReminder.text().constData());
+                    m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
+                }
+            }
         }
 #if SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
         // SDL 2.0.18 has a proper wait event implementation that uses platform

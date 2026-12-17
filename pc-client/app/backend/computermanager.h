@@ -243,8 +243,9 @@ public:
     QVariantList cloudCatalog() const { return m_CloudCatalog; }
     bool cloudCatalogLoaded() const { return m_CatalogLoaded; }
     bool cloudTailscaleSetupAvailable() const { return m_PcCloudClient->tailscaleSetupAvailable(); }
-    Q_INVOKABLE void setupPilotTailscale(const QString& agent, const QString& token, const QString& attempt)
-    { m_PcCloudClient->setupTailscale(agent, token, attempt); }
+    Q_INVOKABLE void setupPilotTailscale(const QString& agent, const QString& token, const QString& attempt, bool allowSwitch = false)
+    { m_PcCloudClient->setupTailscale(agent, token, attempt, allowSwitch); }
+    Q_INVOKABLE bool cloudTailscaleInstalled() const { return m_PcCloudClient->tailscaleInstalled(); }
     Q_INVOKABLE void setupCloudTailscale(const QString& agentId) { m_PcCloudClient->setupTailscale(agentId); }
     Q_INVOKABLE void cancelCloudPair(const QString& agent);
     Q_INVOKABLE void loadPilotHost(QVariantMap details);
@@ -282,6 +283,7 @@ signals:
     void cloudCatalogChanged();
     void cloudLogChanged();
     void cloudTailscaleSetupFinished(QString agentId, QString error);
+    void cloudTailscaleSwitchNeeded(QString agentId);
     void cloudResolveEnded(QString error);
 
     void quitAppCompleted(QVariant error);

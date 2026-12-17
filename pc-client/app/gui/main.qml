@@ -475,9 +475,7 @@ ApplicationWindow {
         id: wow64Dialog
         standardButtons: Dialog.Ok | Dialog.Cancel
         text: qsTr("This version of PC Cloud isn't optimized for your PC. Please download the '%1' version of PC Cloud for the best streaming performance.").arg(SystemProperties.friendlyNativeArchName)
-        onAccepted: {
-            Qt.openUrlExternally("https://github.com/moonlight-stream/moonlight-qt/releases");
-        }
+        // PC Cloud chỉ phát hành bản x64; không mở trang release của Moonlight.
     }
 
     ErrorMessageDialog {

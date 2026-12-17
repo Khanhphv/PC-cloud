@@ -131,6 +131,23 @@ TestCase {
         compare(page.session, "failed")
     }
 
+    function test_offerCardText() {
+        compare(page.pingText(null), "")
+        compare(page.pingText(7.6), "Độ trễ ~8 ms")
+        compare(page.priceText(0), "Miễn phí")
+        verify(page.priceText(15000).indexOf("đ/giờ") > 0)
+        compare(page.trialText(30), "Lượt thử 30 phút")
+        compare(page.trialText(0), "Đã dùng hết lượt thử")
+        compare(page.remainingText(125), "2 phút 5 giây")
+        compare(page.remainingText(9), "9 giây")
+        verify(page.applyRemote({status: "empty", offers: [{agent: "a", minutes: 0}, {agent: "b", minutes: 10}]}, 1000))
+        verify(!page.canPlay(0))
+        verify(page.canPlay(1))
+        verify(!page.canPlay(2))
+        verify(page.applyRemote({status: "active", agent: "b", attempt: "x", deadline: 5000, offers: page.offers}, 1000))
+        verify(!page.canPlay(1), "đang có phiên thì không giữ PC khác")
+    }
+
     function test_appStyle() {
         // Màn hình khách dùng FluentWinUI3 ở chế độ tối (appstyle.cpp)
         compare(quickStyleName, "FluentWinUI3")

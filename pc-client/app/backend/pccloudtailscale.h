@@ -25,6 +25,16 @@ inline bool pcCloudTailscaleProfileMatches(const QByteArray& prefsJson, const QU
            pcCloudTailscaleSameOrigin(server, QUrl(prefs.value("ControlURL").toString(), QUrl::StrictMode));
 }
 
+// Tailscale đang đăng nhập một mạng khác (tailnet riêng của người thuê, Tailscale cloud...):
+// phải hỏi trước khi chuyển sang Headscale của PC Cloud, không tự đè.
+inline bool pcCloudTailscaleOtherNetwork(const QByteArray& prefsJson, const QUrl& server)
+{
+    const auto prefs = QJsonDocument::fromJson(prefsJson).object();
+    const auto control = prefs.value("ControlURL").toString();
+    return prefs.value("LoggedOut") == QJsonValue(false) && !control.isEmpty() &&
+           !pcCloudTailscaleSameOrigin(server, QUrl(control, QUrl::StrictMode));
+}
+
 inline QStringList pcCloudTailscaleLoginArguments(const QUrl& configuredServer, const QUrl& loginServer,
                                                  const QString& keyFile)
 {

@@ -10,6 +10,9 @@
 #include <QNetworkReply>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QVersionNumber>
 #include <memory>
@@ -167,6 +170,8 @@ void AutoUpdateChecker::start()
             m_Hash = release.value("sha256").toString();
             finish(m_Required ? tr("Cập nhật bắt buộc lên bản %1.").arg(latest) :
                                 tr("Có bản cập nhật %1.").arg(latest));
+            if (!m_Required)
+                prefetch();
         } else {
             finish(m_Required ? tr("Bản hiện tại đã hết hỗ trợ. Chưa có gói cài phù hợp.") :
                                 tr("PC Cloud đã ở phiên bản mới nhất."));
@@ -223,6 +228,98 @@ void AutoUpdateChecker::install()
         directory->setAutoRemove(false);
         QCoreApplication::quit();
     });
+#endif
+}
+
+static const char* pendingVersionKey = "pccloud/pendingUpdateVersion";
+static const char* pendingPathKey = "pccloud/pendingUpdatePath";
+static const char* pendingHashKey = "pccloud/pendingUpdateSha256";
+
+static QByteArray fileSha256(const QString& path)
+{
+    QFile file(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    return file.open(QIODevice::ReadOnly) && hash.addData(&file) ? hash.result().toHex() : QByteArray();
+}
+
+// Tải ngầm bản mới vào %LOCALAPPDATA%\PC Cloud\updates; lần mở app sau installPendingUpdate() cài.
+void AutoUpdateChecker::prefetch()
+{
+#ifdef Q_OS_WIN
+    if (m_Prefetching || m_AvailableVersion.isEmpty() || !m_URL.isValid())
+        return;
+    QSettings settings;
+    if (settings.value(pendingVersionKey).toString() == m_AvailableVersion &&
+        fileSha256(settings.value(pendingPathKey).toString()) == m_Hash.toLatin1()) {
+        m_Status = tr("Bản %1 đã tải sẵn, sẽ cài khi mở lại PC Cloud.").arg(m_AvailableVersion);
+        emit changed();
+        return;
+    }
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/updates";
+    if (!QDir().mkpath(dir))
+        return;
+    auto file = std::make_shared<QSaveFile>(dir + "/PCCloud-" + m_AvailableVersion + ".msi");
+    if (!file->open(QIODevice::WriteOnly))
+        return;
+    m_Prefetching = true;
+    auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
+    const QString version = m_AvailableVersion;
+    const QByteArray expected = m_Hash.toLatin1();
+    QNetworkRequest request(m_URL);
+    request.setTransferTimeout(60000);
+    auto reply = m_Network.get(request);
+    auto save = [reply, file, hash]() {
+        const auto bytes = reply->readAll();
+        if (file->size() + bytes.size() > 512 * 1024 * 1024 || file->write(bytes) != bytes.size())
+            return false;
+        hash->addData(bytes);
+        return true;
+    };
+    connect(reply, &QNetworkReply::readyRead, this, [reply, save]() {
+        if (!save())
+            reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, file, hash, expected, version, save]() {
+        reply->deleteLater();
+        m_Prefetching = false;
+        if (reply->error() != QNetworkReply::NoError || !save() || hash->result().toHex() != expected || !file->commit()) {
+            file->cancelWriting();
+            return;
+        }
+        QSettings settings;
+        settings.setValue(pendingVersionKey, version);
+        settings.setValue(pendingPathKey, file->fileName());
+        settings.setValue(pendingHashKey, QString::fromLatin1(expected));
+        if (!m_Busy && version == m_AvailableVersion) {
+            m_Status = tr("Bản %1 đã tải sẵn, sẽ cài khi mở lại PC Cloud.").arg(version);
+            emit changed();
+        }
+    });
+#endif
+}
+
+bool AutoUpdateChecker::installPendingUpdate()
+{
+#ifdef Q_OS_WIN
+    QSettings settings;
+    const auto pending = settings.value(pendingVersionKey).toString();
+    const auto path = settings.value(pendingPathKey).toString();
+    const auto expected = settings.value(pendingHashKey).toString().toLatin1();
+    if (pending.isEmpty())
+        return false;
+    // Xoá ghi chú trước khi cài: cài lỗi thì lần mở sau không lặp lại mãi.
+    settings.remove(pendingVersionKey);
+    settings.remove(pendingPathKey);
+    settings.remove(pendingHashKey);
+    settings.sync();
+    if (!supported() || !isVersion(pending) || !pendingIsNewer(pending, version()) ||
+        expected.size() != 64 || fileSha256(path) != expected) {
+        QFile::remove(path);
+        return false;
+    }
+    return launchInstaller(path);
+#else
+    return false;
 #endif
 }
 

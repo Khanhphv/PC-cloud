@@ -133,6 +133,12 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].scanCode = SDL_SCANCODE_K;
     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].enabled = WMUtils::isRunningDesktopEnvironment();
 
+    // PC Cloud: xem thời gian thuê còn lại.
+    m_SpecialKeyCombos[KeyComboPilotTime].keyCombo = KeyComboPilotTime;
+    m_SpecialKeyCombos[KeyComboPilotTime].keyCode = SDLK_t;
+    m_SpecialKeyCombos[KeyComboPilotTime].scanCode = SDL_SCANCODE_T;
+    m_SpecialKeyCombos[KeyComboPilotTime].enabled = true;
+
     m_OldIgnoreDevices = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES);
     m_OldIgnoreDevicesExcept = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT);
 

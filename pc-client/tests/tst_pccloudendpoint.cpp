@@ -146,6 +146,68 @@ private slots:
         QVERIFY(!reconnect.expired(1499999));
         QVERIFY(reconnect.expired(1500000));
     }
+    void pilotRemembersLoginEncrypted()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QCoreApplication::setOrganizationName("PcCloudLoginTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        MockNetwork network;
+        PilotApi api(nullptr, &network);
+        QCOMPARE(api.savedLogin(), QString());
+        const QString token(64, 'c');
+        api.rememberLogin(token);
+        QCOMPARE(api.savedLogin(), token);
+        {
+            QSettings settings;
+            QVERIFY(!settings.value("pccloud/pilotLogin").toByteArray().contains(token.toLatin1()));
+        }
+        api.rememberLogin("short");
+        QCOMPARE(api.savedLogin(), token);
+        api.logout(token);
+        QCOMPARE(api.savedLogin(), QString());
+        QTRY_COMPARE(network.urls.size(), 1);
+        QCOMPARE(network.urls.last().path(), "/api/v1/pilot/logout");
+        QCOMPARE(network.tokens.last(), "Bearer " + token.toLatin1());
+    }
+
+    void pendingUpdateOnlyWhenNewer()
+    {
+        QVERIFY(AutoUpdateChecker::pendingIsNewer("0.3.0", "0.2.0"));
+        QVERIFY(AutoUpdateChecker::pendingIsNewer("0.10.0", "0.9.9"));
+        QVERIFY(!AutoUpdateChecker::pendingIsNewer("0.2.0", "0.2.0"));
+        QVERIFY(!AutoUpdateChecker::pendingIsNewer("0.1.9", "0.2.0"));
+        QVERIFY(!AutoUpdateChecker::pendingIsNewer("", "0.2.0"));
+    }
+
+    void pilotReminderWarnsBeforeDeadline()
+    {
+        QCOMPARE(PilotReminder::clock(299), QByteArray("4:59"));
+        QCOMPARE(PilotReminder::clock(3725), QByteArray("1:02:05"));
+        PilotReminder reminder;
+        const qint64 end = 1000000;
+        QVERIFY(!reminder.update(end, end - 600000, false));
+        QVERIFY(reminder.text().isEmpty());
+        QVERIFY(reminder.update(end, end - 600000, true));
+        QCOMPARE(reminder.text(), QByteArray("PC Cloud: con 10:00 (Ctrl+Alt+Shift+Q de thoat)"));
+        QVERIFY(reminder.update(end, end - 594000, false));
+        QVERIFY(reminder.text().isEmpty());
+        QVERIFY(reminder.update(end, end - 300000, false));
+        QCOMPARE(reminder.text(), QByteArray("PC Cloud: con 5:00 (Ctrl+Alt+Shift+Q de thoat)"));
+        QVERIFY(reminder.update(end, end - 289000, false));
+        QVERIFY(reminder.text().isEmpty());
+        QVERIFY(!reminder.update(end, end - 120000, false));
+        QVERIFY(reminder.update(end, end - 59500, false));
+        QCOMPARE(reminder.text(), QByteArray("PC Cloud: con 60 giay, het gio PC se tu ngat"));
+        QVERIFY(reminder.update(end, end - 1, false));
+        QCOMPARE(reminder.text(), QByteArray("PC Cloud: con 1 giay, het gio PC se tu ngat"));
+        QVERIFY(reminder.update(0, end, true));
+        QVERIFY(reminder.text().isEmpty());
+        PilotReminder reconnect;
+        QVERIFY(reconnect.update(end, end - 200000, false));
+        QCOMPARE(reconnect.text(), QByteArray("PC Cloud: con 3:20 (Ctrl+Alt+Shift+Q de thoat)"));
+    }
     void headscaleLoginRequiresKeyForConfiguredOrigin();
     void headscaleReusesOnlySignedInProfileForConfiguredOrigin();
     void headscaleKeyRequest();
@@ -493,6 +555,12 @@ void TestPcCloudEndpoint::headscaleReusesOnlySignedInProfileForConfiguredOrigin(
     QVERIFY(!pcCloudTailscaleProfileMatches(signedOut, server));
     QVERIFY(!pcCloudTailscaleProfileMatches(personal, server));
     QVERIFY(!pcCloudTailscaleProfileMatches("invalid JSON", server));
+    // Mạng Tailscale khác đang đăng nhập: phải hỏi người dùng trước khi chuyển.
+    QVERIFY(pcCloudTailscaleOtherNetwork(personal, server));
+    QVERIFY(!pcCloudTailscaleOtherNetwork(signedIn, server));
+    QVERIFY(!pcCloudTailscaleOtherNetwork(signedOut, server));
+    QVERIFY(!pcCloudTailscaleOtherNetwork(R"({"ControlURL":"","LoggedOut":false})", server));
+    QVERIFY(!pcCloudTailscaleOtherNetwork("invalid JSON", server));
 }
 
 void TestPcCloudEndpoint::headscaleKeyRequest()

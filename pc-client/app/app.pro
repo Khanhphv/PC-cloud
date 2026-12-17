@@ -231,6 +231,7 @@ HEADERS += \
     backend/pccloudclient.h \
     backend/pccloudendpoint.h \
     backend/pccloudtailscale.h \
+    backend/pccloudsecret.h \
     backend/boxartmanager.h \
     backend/richpresencemanager.h \
     cli/commandlineparser.h \

@@ -221,6 +221,8 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
         }
         emit cloudTailscaleSetupFinished(agentId, error);
     });
+    connect(m_PcCloudClient, &PcCloudClient::tailscaleSwitchNeeded,
+            this, &ComputerManager::cloudTailscaleSwitchNeeded);
     connect(m_PcCloudClient, &PcCloudClient::hostsReady,
             this, &ComputerManager::handlePcCloudHostsReady);
 

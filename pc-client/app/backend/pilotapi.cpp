@@ -2,6 +2,9 @@
 #include "discordlogin.h"
 #include <QTcpSocket>
 #include "pccloudclient.h"
+#include "pccloudsecret.h"
+#include <QRegularExpression>
+#include <QSettings>
 #include <QEventLoop>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -80,6 +83,43 @@ void PilotApi::submitFrame(QString token, QString attempt, std::shared_ptr<std::
 }
 
 
+static const char* loginKey = "pccloud/pilotLogin";
+
+QString PilotApi::savedLogin() const
+{
+    QSettings settings;
+    const auto token = QString::fromLatin1(PcCloudSecret::unprotect(QByteArray::fromBase64(settings.value(loginKey).toByteArray())));
+    static const QRegularExpression hex("^[0-9a-f]{64}$");
+    return hex.match(token).hasMatch() ? token : QString();
+}
+
+void PilotApi::rememberLogin(QString token)
+{
+    QSettings settings;
+    const auto sealed = PcCloudSecret::protect(token.toLatin1());
+    if (token.size() == 64 && !sealed.isEmpty())
+        settings.setValue(loginKey, sealed.toBase64());
+}
+
+void PilotApi::forgetLogin()
+{
+    QSettings settings;
+    settings.remove(loginKey);
+}
+
+void PilotApi::logout(QString token)
+{
+    forgetLogin();
+    QNetworkRequest req(QUrl(PcCloudClient::serverUrl() + "/api/v1/pilot/logout"));
+    if (req.url().scheme() != "https" || token.size() != 64)
+        return;
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    req.setRawHeader("Authorization", "Bearer " + token.toLatin1());
+    req.setTransferTimeout(5000);
+    auto reply = network->post(req, QByteArray());
+    connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+}
+
 PilotApi::PilotApi(QObject* parent, QNetworkAccessManager* manager)
     : QObject(parent), network(manager ? manager : new QNetworkAccessManager(this))
 {
@@ -145,6 +185,16 @@ void PilotApi::finishLogin(const QString& token, const QString& error)
     emit discordFinished(token, error);
 }
 
+// Trang trình duyệt thấy sau khi đăng nhập Discord: tiếng Việt, nền tối giống app.
+static QByteArray loginDonePage()
+{
+    return QStringLiteral(
+        "<!doctype html><html lang=\"vi\"><meta charset=\"utf-8\"><title>PC Cloud</title>"
+        "<body style=\"background:#202020;color:#fff;font-family:Segoe UI,sans-serif;text-align:center;padding-top:15vh\">"
+        "<h1>Đã đăng nhập PC Cloud</h1><p>Bạn có thể đóng tab này và quay lại app PC Cloud.</p>"
+        "<script>setTimeout(function(){window.close()},1500)</script></body></html>").toUtf8();
+}
+
 void PilotApi::acceptCallback()
 {
     while (auto socket = listener.nextPendingConnection()) {
@@ -158,8 +208,8 @@ void PilotApi::acceptCallback()
             const bool valid = parts.size() == 3 && parts.first() == "GET" &&
                     DiscordLogin::matchesCallback(target, loginState);
             socket->disconnect(this);
-            socket->write(valid ? "HTTP/1.0 200 OK\r\nCache-Control: no-store\r\n\r\nReturn to PC Cloud."
-                                : "HTTP/1.0 400 Bad Request\r\n\r\n");
+            socket->write(valid ? QByteArray("HTTP/1.0 200 OK\r\nCache-Control: no-store\r\nContent-Type: text/html; charset=utf-8\r\n\r\n") + loginDonePage()
+                                : QByteArray("HTTP/1.0 400 Bad Request\r\n\r\n"));
             socket->disconnectFromHost();
             if (!valid)
                 return;

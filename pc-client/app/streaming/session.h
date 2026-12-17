@@ -132,6 +132,8 @@ public:
         m_PilotAttempt = attempt;
     }
     void videoFramePresented();
+    // Ctrl+Alt+Shift+T: hiện thời gian thuê còn lại (chạy trên luồng SDL, vòng lặp đọc cờ).
+    void requestPilotTime() { m_PilotShowTime = true; }
 
     void flushWindowEvents();
 
@@ -157,6 +159,8 @@ signals:
 
 private:
     PilotClock m_PilotClock;
+    PilotReminder m_PilotReminder;
+    std::atomic_bool m_PilotShowTime{false};
     QString m_PilotToken, m_PilotAttempt;
     std::atomic_bool m_FrameSubmitted{false};
     std::shared_ptr<std::atomic<qint64>> m_FrameResult = std::make_shared<std::atomic<qint64>>(0);

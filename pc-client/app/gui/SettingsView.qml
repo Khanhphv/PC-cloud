@@ -15,6 +15,9 @@ Flickable {
 
     signal languageChanged()
 
+    // PC Cloud: mặc định chỉ hiện Chất lượng, Âm thanh, Tay cầm, Cập nhật; còn lại trong "Nâng cao".
+    property bool showAdvanced: false
+
     boundsBehavior: Flickable.OvershootBounds
 
     contentWidth: settingsColumn1.width > settingsColumn2.width ? settingsColumn1.width : settingsColumn2.width
@@ -127,6 +130,11 @@ Flickable {
                     enabled: !AutoUpdateChecker.busy
                     text: qsTr("Tải và cài")
                     onClicked: AutoUpdateChecker.install()
+                }
+                CheckBox {
+                    text: qsTr("Hiện cài đặt nâng cao")
+                    checked: settingsPage.showAdvanced
+                    onToggled: settingsPage.showAdvanced = checked
                 }
             }
         }
@@ -1002,6 +1010,7 @@ Flickable {
 
         GroupBox {
             id: hostSettingsGroupBox
+            visible: settingsPage.showAdvanced
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Host Settings") + "</font>"
@@ -1042,6 +1051,7 @@ Flickable {
 
         GroupBox {
             id: uiSettingsGroupBox
+            visible: settingsPage.showAdvanced
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("UI Settings") + "</font>"
@@ -1351,6 +1361,7 @@ Flickable {
 
         GroupBox {
             id: inputSettingsGroupBox
+            visible: settingsPage.showAdvanced
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Input Settings") + "</font>"
@@ -1574,6 +1585,7 @@ Flickable {
 
         GroupBox {
             id: advancedSettingsGroupBox
+            visible: settingsPage.showAdvanced
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
             padding: 12
             title: "<font color=\"skyblue\">" + qsTr("Advanced Settings") + "</font>"
