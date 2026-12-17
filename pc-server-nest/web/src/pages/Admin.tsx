@@ -8,7 +8,7 @@ interface Users {
   renters: Array<{ discord_id: string; renter: string; grants: number; client_login_expires: number | null }>;
   owners: Array<{ discord_id: string; pcs: number }>;
   legacy: string[];
-  admins: string[];
+  admins: Array<{ discord_id: string; added_by: string; created: number; configured: boolean }>;
 }
 interface Agent { agent_id: string; hostname: string; version: string; host_stage: string; connect_mode: string; last_seen: number; online: boolean; pilot: boolean }
 interface Grant { discord_id: string; agent: string; name: string; minutes: number; attempt: string | null; deadline: number; wait_until: number }
@@ -45,17 +45,23 @@ function UsersTab() {
   const [invalid, setInvalid] = useState(false);
   const { busy, message, run } = useAction();
 
-  const invite = (role: 'renter' | 'owner') => (event?: FormEvent) => {
+  const invite = (role: 'renter' | 'owner' | 'admin') => (event?: FormEvent) => {
     event?.preventDefault();
     setInvalid(!validDiscordId(discord));
     if (!validDiscordId(discord)) return;
-    void run(() => api('/admin/invites', 'POST', { discord: discord.trim(), role, legacy: role === 'renter' ? legacy : '' }),
-      role === 'owner' ? 'Đã mời chủ máy' : 'Đã mời người thuê').then((ok) => { if (ok) { setDiscord(''); refresh(); } });
+    if (role === 'admin' && !confirm(`Cấp toàn quyền quản trị cho ${discord.trim()}? Người này thêm/bỏ được quản trị khác.`)) return;
+    const request = role === 'admin'
+      ? () => api('/admin/admins', 'POST', { discord: discord.trim() })
+      : () => api('/admin/invites', 'POST', { discord: discord.trim(), role, legacy: role === 'renter' ? legacy : '' });
+    const done = { renter: 'Đã mời người thuê', owner: 'Đã mời chủ máy', admin: 'Đã thêm quản trị' }[role];
+    void run(request, done).then((ok) => { if (ok) { setDiscord(''); refresh(); } });
   };
   const revoke = (id: string) => confirm(`Thu hồi quyền thuê của ${id} và ngắt phiên đang chạy?`) &&
     void run(() => api('/admin/revoke', 'POST', { discord: id }), 'Đã thu hồi quyền thuê').then(refresh);
   const removeOwner = (id: string) => confirm(`Bỏ vai trò chủ máy của ${id}? PC đã liên kết vẫn giữ chủ cũ.`) &&
     void run(() => api(`/admin/owners/${id}`, 'DELETE'), 'Đã bỏ vai trò chủ máy').then(refresh);
+  const removeAdmin = (id: string) => confirm(`Bỏ quyền quản trị của ${id}?`) &&
+    void run(() => api(`/admin/admins/${id}`, 'DELETE'), 'Đã bỏ quyền quản trị').then(refresh);
 
   return (
     <>
@@ -71,6 +77,7 @@ function UsersTab() {
           )}
           <button disabled={busy}>Mời người thuê</button>
           <button type="button" className="ghost" disabled={busy} onClick={() => invite('owner')()}>Mời chủ máy</button>
+          <button type="button" className="ghost" disabled={busy} onClick={() => invite('admin')()}>Thêm quản trị</button>
         </form>
         <p className="hint">Discord user ID lấy trong Discord: Cài đặt → Nâng cao → bật Chế độ nhà phát triển, rồi chuột phải vào tên → Sao chép ID.</p>
         {invalid ? <p className="notice error">Discord user ID không hợp lệ</p> : <Notice message={message} />}
@@ -96,7 +103,19 @@ function UsersTab() {
             ))}</tbody>
           </table>
         )}
-        <p className="hint">Quản trị: {data?.admins.join(', ') || '—'} (cấu hình PC_CLOUD_ADMIN_DISCORD_ID trên server).</p>
+      </Section>
+      <Section title="Quản trị">
+        {!data ? <Empty>Đang tải…</Empty> : data.admins.length === 0 ? <Empty>Chưa có quản trị nào.</Empty> : (
+          <table>
+            <thead><tr><th>Discord ID</th><th>Thêm bởi</th><th>Từ</th><th /></tr></thead>
+            <tbody>{data.admins.map((a) => (
+              <tr key={a.discord_id}><td>{a.discord_id}</td><td>{a.configured ? 'Cấu hình server' : a.added_by || '—'}</td>
+                <td>{formatTime(a.created * 1000)}</td>
+                <td>{!a.configured && <button className="ghost" disabled={busy} onClick={() => removeAdmin(a.discord_id)}>Bỏ quyền</button>}</td></tr>
+            ))}</tbody>
+          </table>
+        )}
+        <p className="hint">Quản trị mặc định lấy từ PC_CLOUD_ADMIN_DISCORD_ID trên server, chỉ bỏ được sau khi xóa khỏi cấu hình.</p>
       </Section>
     </>
   );

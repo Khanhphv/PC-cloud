@@ -10,6 +10,7 @@ import { test, TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createApp } from '../src/app';
+import { Database } from '../src/database';
 import { migrateGoDatabase } from '../src/migrate-go-db';
 import { pairingSchemaV1, pilotSchema } from '../src/schema';
 import { Settings } from '../src/settings';
@@ -414,6 +415,78 @@ test('SPA is served under /app with a strict CSP and asset paths cannot escape t
   assert.equal((await fetch(url + '/app/')).status, 503);
 });
 
+test('configured admin is seeded into the database and admins are managed on the web', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-admins-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const database = join(dir, 'pilot.db');
+  const apiBase = await fakeDiscord(t);
+  const start = async (adminDiscordIds: string[]) => {
+    const app = await createApp(new Settings('test-agent', 'test-api', database, proxy, {}, false, {
+      discord: { clientId: 'client', secret: 'secret', webRedirect: 'https://pc.test/pilot/callback', apiBase }, adminDiscordIds,
+    }), false);
+    await app.listen(0, '127.0.0.1');
+    return { app, url: await app.getUrl() };
+  };
+
+  let server = await start(['100']);
+  const db = () => new DatabaseSync(database, { readOnly: true });
+  const seeded = db();
+  assert.deepEqual({ ...seeded.prepare('SELECT discord, added_by FROM pilot_admins').get() }, { discord: '100', added_by: 'env' });
+  seeded.close();
+
+  const admin = web(server.url, (await webLogin(server.url, 'admin-code')).session!);
+  assert.equal((await webLogin(server.url, 'renter2-code')).status, 403, 'chưa là admin');
+  assert.equal((await admin('/admin/invites', 'POST', { discord: '200', role: 'owner' })).status, 200);
+  const owner = web(server.url, (await webLogin(server.url, 'owner-code')).session!);
+  assert.equal((await owner('/admin/admins', 'POST', { discord: '200' })).status, 403, 'chủ máy không tự thành admin');
+  assert.equal((await owner('/admin/admins/100', 'DELETE')).status, 403);
+  assert.equal((await admin('/admin/admins', 'POST', { discord: 'abc' })).status, 400);
+  assert.equal((await admin('/admin/admins', 'POST', { discord: '301' })).status, 200);
+  const second = await webLogin(server.url, 'renter2-code');
+  assert.equal(second.status, 303);
+  const secondApi = web(server.url, second.session!);
+  assert.deepEqual((await secondApi('/me')).body.roles, ['admin']);
+  const { admins } = (await admin('/admin/users')).body;
+  assert.deepEqual(admins.map((a: { discord_id: string; added_by: string; configured: boolean }) => [a.discord_id, a.added_by, a.configured]),
+    [['100', 'env', true], ['301', '100', false]]);
+
+  assert.equal((await secondApi('/admin/admins/100', 'DELETE')).status, 409, 'admin cấu hình không bỏ qua web được');
+  assert.equal((await admin('/admin/admins/999', 'DELETE')).status, 404);
+  assert.equal((await admin('/admin/admins/301', 'DELETE')).status, 200);
+  assert.equal((await secondApi('/admin/users')).status, 403, 'bỏ quyền có hiệu lực ngay');
+  assert.equal((await admin('/admin/admins', 'POST', { discord: '301' })).status, 200);
+
+  // Dòng của admin cấu hình bị xoá ngoài app: vẫn là admin nhờ biến môi trường.
+  const raw = new DatabaseSync(database);
+  raw.prepare("DELETE FROM pilot_admins WHERE discord='100'").run();
+  raw.close();
+  assert.deepEqual((await admin('/me')).body.roles, ['admin']);
+  await server.app.close();
+
+  // Khởi động lại khi bỏ 100 khỏi cấu hình: 100 mất quyền (thu hồi qua .env), admin thêm qua web giữ nguyên.
+  new Database(new Settings('a', 'b', database, '', {}, false, { adminDiscordIds: ['100'] })).onApplicationShutdown();
+  server = await start([]);
+  const restarted = web(server.url, (await webLogin(server.url, 'renter2-code')).session!);
+  assert.deepEqual((await restarted('/me')).body.roles, ['admin']);
+  assert.equal((await webLogin(server.url, 'admin-code')).status, 403, 'admin bị bỏ khỏi cấu hình không còn quyền');
+  assert.equal((await restarted('/admin/admins/301', 'DELETE')).status, 409, 'không bỏ được admin cuối cùng');
+  await server.app.close();
+});
+
+test('removing the last configured admin from the environment keeps it rather than locking everyone out', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-admins-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const database = join(dir, 'pilot.db');
+  const open = (adminDiscordIds: string[]) => new Database(new Settings('a', 'b', database, '', {}, false, { adminDiscordIds }));
+  open(['100', '101']).onApplicationShutdown();
+  let db = open(['101']);
+  assert.deepEqual(db.connection.prepare('SELECT discord FROM pilot_admins').all().map((row) => row.discord), ['101']);
+  db.onApplicationShutdown();
+  db = open([]);
+  assert.deepEqual(db.connection.prepare('SELECT discord FROM pilot_admins').all().map((row) => row.discord), ['101'], 'không khoá hết quản trị');
+  db.onApplicationShutdown();
+});
+
 test('settings reject invalid admin IDs and web redirect URLs', () => {
   assert.throws(() => new Settings('a', 'b', ':memory:', '', {}, false, { adminDiscordIds: ['admin'] }));
   assert.throws(() => new Settings('a', 'b', ':memory:', '', {}, false, { discord: { webRedirect: 'http://pc.test/pilot/callback' } }));
@@ -430,7 +503,8 @@ test('Go database migrates to Nest with pilot owners, PCs, grants and leases int
   // Dạng DB của server Go: agents chưa có cột kết nối, pairing v1, bảng pilot cùng tên.
   go.exec(`CREATE TABLE agents (agent_id TEXT PRIMARY KEY, hostname TEXT, version TEXT, cpu_model TEXT, ram_mb INTEGER,
       gpu_name TEXT, gpu_vendor TEXT, gpu_encoder TEXT, hello_json TEXT, remote_addr TEXT, first_seen INTEGER, last_seen INTEGER);
-    PRAGMA journal_mode=WAL;` + pilotSchema.replace(/CREATE TABLE IF NOT EXISTS attempt_events[\s\S]*$/, '') + pairingSchemaV1 + `
+    PRAGMA journal_mode=WAL;` + pilotSchema.replace(/CREATE TABLE IF NOT EXISTS pilot_admins[^\n]*\n/, '')
+    .replace(/CREATE TABLE IF NOT EXISTS attempt_events[\s\S]*$/, '') + pairingSchemaV1 + `
     INSERT INTO agents(agent_id,hostname) VALUES('host-1','PC A');
     INSERT INTO pilot_owners VALUES('200');
     INSERT INTO pilot_discord_accounts VALUES('300','renter-key');
@@ -451,6 +525,7 @@ test('Go database migrates to Nest with pilot owners, PCs, grants and leases int
   assert.equal(nest.prepare('PRAGMA user_version').get()?.user_version, 2);
   assert.equal(nest.prepare("SELECT name FROM pilot_pcs WHERE owner='200'").get()?.name, 'Máy A');
   assert.ok(nest.prepare("SELECT 1 FROM sqlite_master WHERE name='attempt_events'").get());
+  assert.ok(nest.prepare("SELECT 1 FROM sqlite_master WHERE name='pilot_admins'").get(), 'DB Go chưa có bảng admin, Nest tự tạo');
 
   const old = join(dir, 'old.db');
   const legacyGrants = new DatabaseSync(old);

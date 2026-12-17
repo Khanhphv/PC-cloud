@@ -5,6 +5,10 @@
 services:
   server:
     build: .
+    # Mặc định build tại chỗ. Dùng image CI đã build (workflow pc-server-image.yml): đặt
+    # PC_SERVER_IMAGE=ghcr.io/khanhphv/pc-server-nest:<tag> trong .env rồi
+    # `docker compose pull && docker compose up -d --no-build` (README § Image từ CI).
+    image: ${PC_SERVER_IMAGE:-pc-server-nest:local}
     container_name: pc-server-nest
     restart: unless-stopped
     environment:

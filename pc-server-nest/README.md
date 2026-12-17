@@ -40,14 +40,14 @@ Kế hoạch tính năng: [`docs/web-plan.md`](../docs/web-plan.md). Đăng nh�
 |---|---|---|
 | `/app/me` | Người thuê (được mời) | Máy sẵn sàng, lượt thử, lịch sử phiên kèm mã lần kết nối, link tải app |
 | `/app/host` | Chủ máy (được mời, PC liên kết từ tray) | Trạng thái PC + lý do cần xử lý, tên/giá/lượt thử/bật cho thuê, xác nhận desktop sạch, giám sát CPU/GPU/RTT, test mạng |
-| `/app/admin` | Discord ID trong `PC_CLOUD_ADMIN_DISCORD_ID` | Mời/thu hồi, đội máy, cấp lượt thử, phiên đang chạy + ngắt, timeline từng lần kết nối, link sang log/cập nhật |
+| `/app/admin` | Discord ID trong bảng `pilot_admins` (seed từ `PC_CLOUD_ADMIN_DISCORD_ID` mỗi lần khởi động) | Thêm/bỏ quản trị, mời/thu hồi, đội máy, cấp lượt thử, phiên đang chạy + ngắt, timeline từng lần kết nối, link sang log/cập nhật |
 
 - SPA React + Vite ở `web/`, build vào `dist/web-app` (`npm run build` build cả server lẫn web), server phục vụ tại `/app/`. `/admin/*` vẫn là các trang render từ server; quản trị đã đăng nhập Discord vào được không cần Basic auth.
 - API JSON cho SPA ở `/api/web/*` (`src/web/web-api.controller.ts`): yêu cầu HTTPS (TLS trực tiếp hoặc qua Caddy với `PC_CLOUD_PROXY_SECRET`), cookie phiên `__Host-pc-web` (8 giờ), chặn request ghi khác origin, kiểm tra vai trò ở mỗi request.
 - Luồng pilot chuyển từ server Go, **giữ nguyên đường dẫn và mã HTTP** để `pc-client`/`pc-agent` hiện tại không phải sửa: `/api/v1/pilot/discord|session|pair|hosts/:id/headscale-key`, `/pilot/login|callback|connect`, `/owner` (chuyển sang `/app/host`), WebSocket `X-PC-Install`/`X-PC-Claim`, `pilot.status`, `pilot.lease`, `pilot.lease-ack`. Mã ở `src/pilot/`.
 - Bảng `attempt_events` ghi timeline mỗi lần kết nối (giữ máy, host xác nhận, ghép nối, hình đầu, hết hạn, ngắt, dọn), giữ 90 ngày.
 
-Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_WEB_REDIRECT_URI` (https, path `/pilot/callback`), `PC_CLOUD_ADMIN_DISCORD_ID` (nhiều ID phân cách bằng dấu phẩy).
+Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_WEB_REDIRECT_URI` (https, path `/pilot/callback`), `PC_CLOUD_ADMIN_DISCORD_ID` (admin mặc định, nhiều ID phân cách bằng dấu phẩy; seed vào `pilot_admins`, ID còn trong biến thì không bỏ qua web được; bỏ khỏi biến rồi khởi động lại là thu hồi, trừ quản trị cuối cùng). Sau cutover kiểm tra log khởi động không có cảnh báo "Chưa có quản trị nào".
 
 ## Chuyển từ server Go
 
@@ -106,3 +106,15 @@ docker run --rm --name pc-server-nest -p 127.0.0.1:8081:8080   --env-file /path/
 3. Khi staging đã đạt, dừng tiến trình ghi Go trước khi chuyển database đang dùng sang NestJS. Sao lưu lại và chỉ cho một server ghi vào database. Đổi upstream Caddy, xác nhận agent kết nối lại và chạy smoke test. Nếu cần quay lại, dừng tiến trình ghi NestJS rồi đưa upstream về Go. Dùng bản sao trước cutover nếu cần phục hồi trạng thái tại thời điểm đó.
 
 Bộ test tự động kiểm tra simulator Go và giao thức với agent giả lập. Cần kết quả kiểm thử Windows và Headscale thật trước khi cắt lưu lượng.
+
+## Image từ CI (CD)
+
+Workflow [`.github/workflows/pc-server-image.yml`](../.github/workflows/pc-server-image.yml) chạy test rồi build image và đẩy lên `ghcr.io/khanhphv/pc-server-nest`. Workflow chỉ publish image, **không tự deploy**.
+
+| Kích hoạt | Tag image |
+|---|---|
+| Push `main` có đổi `pc-server-nest/` | `main`, `sha-<7 ký tự>` |
+| Tag `pc-server-vX.Y.Z` | `X.Y.Z`, `latest`, `sha-<7 ký tự>` |
+| Chạy tay (Actions → Run workflow) | `sha-<7 ký tự>` (thêm `main` nếu chạy trên `main`) |
+
+Dùng trên máy chủ: package GHCR mặc định private, nên đăng nhập một lần bằng PAT có quyền `read:packages` (`docker login ghcr.io -u <github-user>`). Đặt `PC_SERVER_IMAGE=ghcr.io/khanhphv/pc-server-nest:<tag>` trong `.env`, rồi chạy `docker compose pull && docker compose up -d --no-build`. Không đặt biến này thì compose vẫn build tại chỗ như cũ.

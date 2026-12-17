@@ -10,6 +10,8 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 
 ## Vừa làm (2026-12-17)
 
+- **CD image server Nest:** `.github/workflows/pc-server-image.yml` test rồi đẩy image `ghcr.io/khanhphv/pc-server-nest` (push `main` → `:main`; tag `pc-server-vX.Y.Z` → `:X.Y.Z`/`:latest`). Chưa tự deploy. Compose nhận `PC_SERVER_IMAGE`. Chưa chạy thật trên Actions (chỉ chạy khi push `main`/tag).
+- **Admin web lưu trong DB (`pilot_admins`, Nest):** `PC_CLOUD_ADMIN_DISCORD_ID` giờ là admin mặc định, seed vào bảng mỗi lần khởi động; admin thêm/bỏ admin khác ở `/app/admin`. Đã commit trên nhánh `feat/sunshine-pilot-build`. Xem `decisions-log.md`.
 - **Pipeline Sunshine bản vá pilot (nhánh `feat/sunshine-pilot-build`, chưa merge):** release `sunshine-pilot-v2026.1216.54335-pc1` đã có, SHA MSI ghim trong agent. `.github/workflows/sunshine-pilot-build.yml` build từ commit upstream ghim (`pc-agent/sunshine/upstream.env`, `v2026.1216.54335`) + `apply-pilot.py`, phát hành MSI ở Release repo này; agent cài đè Sunshine thiếu `PcCloudLeaseGate`; job CI `sunshine-patch`. Tag ghim cũ đã bị upstream xoá. Xem `decisions-log.md`.
 - **PR #2:** P0 web/pilot trên Nest (`src/pilot/`, `src/web/`, SPA React+Vite `web/`, `migrate-go-db.ts`, `docker-compose.yml` cổng 8080). Khác Go có chủ đích — xem `decisions-log.md` 2026-12-17. `npm test` 27 pass/1 skip trong Docker `node:24`.
 - **PR #1:** tray `pc-cloud-tray.exe` (Go/Win32) thay `pilot-tray.ps1`; `pc-agent.exe` build `-H windowsgui`; agent luôn ghi `pilot-status/state.json` (schema 2, `checks[]`). Chạy thật trên máy dev với state giả.
@@ -19,7 +21,7 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 ## Điểm chặn
 
 - **Sunshine bản vá pilot: đã build + release, SHA đã ghim.** Còn: merge PR, phát hành agent mới, thử cài đè trên host thật (`/serverinfo` có gate). Chặn V04.
-- **Discord app thật chưa cấu hình** cho Nest (`DISCORD_*`, redirect `http://127.0.0.1:47831/discord/callback` + `https://…:8443/pilot/callback`, `PC_CLOUD_ADMIN_DISCORD_ID` bắt buộc — thiếu thì không ai vào `/app/admin`).
+- **Discord app thật:** đã có `DISCORD_CLIENT_ID`/`SECRET` trong `pc-server-nest/.env` máy dev (chưa lên EC2). Còn thiếu: `PC_CLOUD_ADMIN_DISCORD_ID` (admin mặc định, seed vào `pilot_admins`) và khai báo 2 redirect `http://127.0.0.1:47831/discord/callback` + `https://server.pc-cloud.vsharp.net:8443/pilot/callback` trên Developer Portal.
 - Agent Windows thật chưa xác nhận trỏ `wss://server.pc-cloud.vsharp.net:8443/ws` (không có WSS thì không relay PIN).
 
 ## Tiếp theo

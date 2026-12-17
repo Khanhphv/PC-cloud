@@ -155,6 +155,25 @@ export class WebApiController {
     });
   }
 
+  @Post('admin/admins')
+  addAdmin(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Body) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request, 'admin');
+      bounded(request);
+      this.accounts.addAdmin(str(body?.discord), user.discord);
+      return { ok: true };
+    });
+  }
+
+  @Delete('admin/admins/:discord')
+  removeAdmin(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('discord') discord: string) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request, 'admin');
+      if (!this.accounts.removeAdmin(discord, user.discord)) throw new PilotError(404, 'admin not found');
+      return { ok: true };
+    });
+  }
+
   @Get('admin/grants')
   grants(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
     return replyAsync(response, async () => {

@@ -65,6 +65,9 @@ CREATE TABLE IF NOT EXISTS pilot_logins(token_hash BLOB PRIMARY KEY NOT NULL,dis
 CREATE TABLE IF NOT EXISTS pilot_grants(renter TEXT NOT NULL,agent TEXT NOT NULL,minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 1440),PRIMARY KEY(renter,agent));
 CREATE TABLE IF NOT EXISTS pilot_sessions(renter TEXT NOT NULL,agent TEXT NOT NULL,attempt TEXT NOT NULL UNIQUE,minutes INTEGER NOT NULL,wait_until INTEGER NOT NULL,deadline INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(renter,agent));
 CREATE TABLE IF NOT EXISTS pilot_owners(discord TEXT PRIMARY KEY);
+-- Quản trị web. Server Go không có bảng này; ID trong PC_CLOUD_ADMIN_DISCORD_ID được seed
+-- vào mỗi lần khởi động (added_by='env'), admin khác thêm qua /app/admin.
+CREATE TABLE IF NOT EXISTS pilot_admins(discord TEXT PRIMARY KEY NOT NULL,added_by TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL DEFAULT (unixepoch()));
 CREATE TABLE IF NOT EXISTS pilot_pcs(agent TEXT PRIMARY KEY,install_hash BLOB NOT NULL,claim BLOB UNIQUE NOT NULL,owner TEXT,name TEXT NOT NULL DEFAULT '',price REAL NOT NULL DEFAULT 0,minutes INTEGER NOT NULL DEFAULT 10,enabled INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pilot_tray_login(claim BLOB PRIMARY KEY NOT NULL,status TEXT NOT NULL,updated INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pilot_web_flow(state TEXT PRIMARY KEY,verifier TEXT NOT NULL,claim BLOB,expires INTEGER NOT NULL);
