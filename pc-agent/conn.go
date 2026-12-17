@@ -8,7 +8,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -28,17 +27,13 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+token)
 	h.Set("X-Agent-ID", agentID)
-	if cmds.installKey != "" {
-		if !strings.HasPrefix(url, "wss://") {
-			return errors.New("pilot requires WSS")
-		}
-		h.Set("X-PC-Install", cmds.installKey)
-		h.Set("X-PC-Claim", claimDigest(cmds.claim))
-	}
 	cmds.tray.SetConn(traystate.ConnConnecting, nil)
 	d := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
-	conn, _, err := d.DialContext(ctx, url, h)
+	conn, resp, err := d.DialContext(ctx, url, h)
 	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
+			err = errUnauthorized
+		}
 		cmds.tray.SetConn(traystate.ConnDisconnected, err)
 		return err
 	}

@@ -32,28 +32,22 @@ Log khi cần gửi cho quản trị: `%TEMP%\PCCloud-*.log`.
 
 ### PC Cloud Agent (chủ máy)
 
-Cần quyền Administrator. Bạn cần nhận `AGENT_TOKEN` từ quản trị viên.
+Cần tài khoản Administrator trên máy và một tài khoản Discord. Không cần xin token hay chờ quản trị duyệt.
 
-1. Tải 3 file từ release `pc-agent-v…` vào cùng một thư mục, ví dụ `C:\Users\<bạn>\Downloads\pc-agent`:
-   `pc-agent-windows-x64.exe`, `pc-cloud-tray.exe`, `install-release.ps1`.
-2. Mở **PowerShell bằng quyền Administrator** (chuột phải Start → Terminal (Admin)), chuyển vào thư mục đó rồi chạy:
+1. Vào [trang Chủ máy](https://server.pc-cloud.vsharp.net:8443/app/host), đăng nhập Discord, bấm **Tải bộ cài** (hoặc tải `PCCloudAgentSetup.cmd` từ release `pc-agent-v…`).
+2. Nháy đúp `PCCloudAgentSetup.cmd`, bấm **Yes** ở hộp UAC.
+3. Trình duyệt tự mở trang kích hoạt → **Authorize** trên Discord. PC hiện ngay trên trang Chủ máy: đặt tên, giá rồi bật **Mở cho thuê**.
 
-   ```powershell
-   cd "$env:USERPROFILE\Downloads\pc-agent"
-   Unblock-File .\*
-   powershell -ExecutionPolicy Bypass -File .\install-release.ps1 -Server wss://server.pc-cloud.vsharp.net:8443/ws
-   ```
-
-3. Nhập `AGENT_TOKEN` khi được hỏi (ký tự không hiện ra khi gõ).
-
-Script làm các việc sau:
+Bộ cài tự tải agent và tray của đúng bản đó và kiểm SHA-256 trước khi cài. Sau đó nó:
 - Cài agent vào `C:\Program Files\PC Cloud Agent\`.
 - Tạo scheduled task `pc-agent` (quyền cao nhất) và `pc-cloud-tray` (quyền user), chạy khi đăng nhập Windows.
-- Khởi động ngay cả hai.
+- Khởi động ngay cả hai. Agent tự cài Sunshine bản vá pilot; icon PC Cloud hiện ở khay hệ thống.
 
-Sau đó agent tự cài Sunshine bản vá pilot. Icon PC Cloud sẽ hiện ở khay hệ thống.
+Lỡ đóng trình duyệt: bấm icon PC Cloud ở khay → **Kích hoạt PC (đăng nhập Discord)**.
 
-- **Nâng cấp hoặc cài lại:** tải bản mới rồi chạy lại script. Có thể bỏ `-Server` nếu muốn giữ cấu hình server và token cũ. Agent cũng tự cập nhật khi server phát bản mới, nhưng chỉ thay `pc-agent.exe`. Vì vậy muốn cập nhật tray thì phải chạy lại script.
+- **Nâng cấp hoặc cài lại:** tải `PCCloudAgentSetup.cmd` của bản mới và nháy đúp; máy đã kích hoạt thì không phải đăng nhập lại. Agent cũng tự cập nhật khi server phát bản mới (chỉ thay `pc-agent.exe`; muốn cập nhật tray thì chạy lại bộ cài).
+- **Chuyển máy cho tài khoản khác / ngừng cho thuê hẳn:** trên trang Chủ máy bấm **Gỡ máy**. PC về trạng thái chưa kích hoạt; đăng nhập Discord trên tray để gắn lại.
+- **Đổi server:** tải `pc-agent-windows-x64.exe`, `pc-cloud-tray.exe`, `install-release.ps1` vào cùng thư mục, rồi trong PowerShell Admin chạy `powershell -ExecutionPolicy Bypass -File .\install-release.ps1 -Server wss://<server>/ws`.
 - **Log:** `C:\Program Files\PC Cloud Agent\agent.log`.
 - **Gỡ cài đặt** (PowerShell Admin):
 

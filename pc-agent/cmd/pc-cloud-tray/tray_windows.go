@@ -186,6 +186,9 @@ func (a *trayApp) refresh() {
 	if n := a.tracker.Notify(a.view); n.Title != "" {
 		a.balloon(n)
 	}
+	if a.tracker.AutoLogin(a.state, time.Now()) {
+		shellOpen(a.hwnd, a.state.Login, "")
+	}
 }
 
 func (a *trayApp) balloon(n traystate.Notification) {
@@ -232,7 +235,9 @@ func (a *trayApp) showMenu(x, y int32) {
 	appendMenu(menu, mfString, cmdDetails, "Xem chi tiết…")
 	if a.state != nil && traystate.SafeLink(a.state.Login) {
 		label := "Đăng nhập Discord"
-		if a.state.Account != "" {
+		if a.state.NeedsLogin {
+			label = "Kích hoạt PC (đăng nhập Discord)"
+		} else if a.state.Account != "" {
 			label = "Đăng nhập lại Discord"
 		}
 		appendMenu(menu, mfString, cmdLogin, label)

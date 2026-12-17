@@ -235,7 +235,7 @@ test('agent activates through a Discord login on the tray, renews its own token 
   const { url, ws, db } = await pilotServer(t);
   const pending = await enroll(url, 'host-9', hex('a'), claimDigest);
   assert.equal(pending.status, 200);
-  assert.deepEqual(pending.body, { status: 'pending' }, 'chưa có chủ thì chưa có token');
+  assert.deepEqual(pending.body, { status: 'pending', login_result: '', login_updated: 0 }, 'chưa có chủ thì chưa có token');
 
   // Tài khoản Discord chưa được mời vẫn kích hoạt được PC của mình (tự nhận vai trò chủ máy).
   const linked = await webLogin(url, 'stranger-code', claimProof);
@@ -267,7 +267,7 @@ test('agent activates through a Discord login on the tray, renews its own token 
     socket.on('open', () => { socket.terminate(); resolve(101); });
   });
   assert.equal(refused, 401);
-  assert.deepEqual((await enroll(url, 'host-9', hex('a'), claimDigest)).body, { status: 'pending' });
+  assert.deepEqual((await enroll(url, 'host-9', hex('a'), claimDigest)).body, { status: 'pending', login_result: '', login_updated: 0 });
   assert.deepEqual((await owner('/host/pcs')).body, []);
   assert.equal((await owner('/host/pcs/host-9', 'DELETE')).status, 403, 'gỡ lại PC không còn của mình');
 
@@ -276,8 +276,9 @@ test('agent activates through a Discord login on the tray, renews its own token 
   assert.equal((await enroll(url, 'host-9', hex('a'), claimDigest)).body.status, 'active');
   const admin = web(url, (await webLogin(url, 'admin-code')).session!);
   assert.deepEqual((await admin('/admin/owners/999', 'DELETE')).body, { ok: true, released: 1 });
-  assert.deepEqual((await enroll(url, 'host-9', hex('a'), claimDigest)).body, { status: 'pending' });
+  assert.equal((await enroll(url, 'host-9', hex('a'), claimDigest)).body.status, 'pending');
   assert.equal((await webLogin(url, 'stranger-code', claimProof)).status, 403);
+  assert.equal((await enroll(url, 'host-9', hex('a'), claimDigest)).body.login_result, 'denied', 'tray thấy lý do bị từ chối');
   assert.equal((await admin('/admin/invites', 'POST', { discord: '999', role: 'owner' })).status, 200);
   assert.equal((await webLogin(url, 'stranger-code', claimProof)).status, 303);
   assert.equal((await admin('/admin/pcs/host-9', 'DELETE')).status, 200, 'quản trị gỡ máy');

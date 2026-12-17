@@ -124,6 +124,14 @@ export class PilotHosts {
     return !!this.db.prepare('SELECT 1 FROM pilot_pcs WHERE agent=? AND owner IS NOT NULL').get(agent);
   }
 
+  // Kết quả đăng nhập Discord gần nhất từ tray của PC (chưa kích hoạt thì agent chưa có
+  // WebSocket để nhận pilot.status, nên trả qua phản hồi enroll).
+  trayLogin(agent: string): { login_result: string; login_updated: number } {
+    const row = this.db.prepare(`SELECT t.status, t.updated FROM pilot_pcs p JOIN pilot_tray_login t ON t.claim=p.claim
+      WHERE p.agent=?`).get(agent);
+    return { login_result: row ? String(row.status) : '', login_updated: row ? Number(row.updated) : 0 };
+  }
+
   saveTrayLogin(claim: Buffer, status: string) {
     this.db.prepare(`INSERT INTO pilot_tray_login SELECT claim,?,unixepoch() FROM pilot_pcs WHERE claim=?
       ON CONFLICT(claim) DO UPDATE SET status=excluded.status,updated=excluded.updated`).run(status, claim);

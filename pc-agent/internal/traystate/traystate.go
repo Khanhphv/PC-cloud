@@ -83,6 +83,9 @@ type State struct {
 	Pilot        bool    `json:"pilot"`
 	Level        string  `json:"level"`
 	Checks       []Check `json:"checks,omitempty"`
+	// NeedsLogin: PC chưa được kích hoạt (chưa gắn tài khoản chủ máy) — tray mời đăng nhập
+	// Discord và tự mở trình duyệt một lần.
+	NeedsLogin bool `json:"needs_login,omitempty"`
 
 	// Field cũ (pilot-tray.ps1 cũng đọc).
 	LoginResult  string `json:"login_result"`
@@ -122,7 +125,12 @@ type Inputs struct {
 	ConnError    string
 	Host         *proto.HostStatus // nil = chưa chạy xong lần kiểm tra Sunshine đầu tiên
 	Server       *ServerStatus     // nil = server chưa gửi pilot.status (hoặc không phải pilot)
+	// Pending: server báo PC chưa có chủ (phản hồi kích hoạt), agent chưa có token để kết nối.
+	Pending bool
 }
+
+// ActivationAdvice: lời nhắc khi PC chưa được kích hoạt.
+const ActivationAdvice = "PC chưa kích hoạt: bấm \"Đăng nhập Discord\" để liên kết PC với tài khoản của bạn."
 
 // Compose tính State (chưa có Login/Manage/Updated — agent tự điền) từ Inputs.
 func Compose(in Inputs) State {
@@ -134,6 +142,9 @@ func Compose(in Inputs) State {
 
 	level, advice := LevelReady, ""
 	switch {
+	case in.Pending:
+		level, advice = LevelAttention, ActivationAdvice
+		st.NeedsLogin = true
 	case in.Conn == ConnDisconnected:
 		level, advice = LevelOffline, "Không kết nối được tới server PC Cloud. Kiểm tra mạng Internet của máy."
 	case in.Conn != ConnConnected || in.Host == nil:
@@ -149,6 +160,9 @@ func Compose(in Inputs) State {
 
 	if s := in.Server; s != nil {
 		st.Account, st.LoginResult, st.LoginUpdated = s.Account, s.LoginResult, s.LoginUpdated
+		if in.Pending {
+			st.Account = ""
+		}
 		if s.Name != "" {
 			st.Name = s.Name
 		}
@@ -185,6 +199,10 @@ func checks(in Inputs) []Check {
 
 func serverCheck(in Inputs) Check {
 	c := Check{ID: "server", Label: "Server PC Cloud"}
+	if in.Pending {
+		c.Level, c.Detail, c.Hint = CheckWarn, "Chờ kích hoạt", ActivationAdvice
+		return c
+	}
 	switch in.Conn {
 	case ConnConnected:
 		c.Level, c.Detail = CheckOK, "Đã kết nối"

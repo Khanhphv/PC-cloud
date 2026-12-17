@@ -18,14 +18,13 @@ if (!(Test-Path -LiteralPath $TrayExe -PathType Leaf)) {
     throw 'Place pc-cloud-tray.exe alongside this script.'
 }
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
+# Khong con AGENT_TOKEN dung chung: agent tu xin token rieng sau khi chu may dang nhap Discord
+# tren tray. -Server chi doi dia chi server (mac dinh da build san trong agent).
 if ($Server) {
     $uri = [Uri]$Server
     if ($uri.Scheme -ne 'wss' -or !$uri.Host -or $uri.UserInfo) { throw 'A WSS server URL is required.' }
-    $secret = Read-Host 'AGENT_TOKEN' -AsSecureString
-    $token = [PSCredential]::new('agent', $secret).GetNetworkCredential().Password
-    if (!$token) { throw 'AGENT_TOKEN is required.' }
     $temp = Join-Path $dir ([Guid]::NewGuid().ToString() + '.json')
-    [IO.File]::WriteAllText($temp, (@{server=$Server; token=$token} | ConvertTo-Json))
+    [IO.File]::WriteAllText($temp, (@{server=$Server} | ConvertTo-Json))
     $configACL = Get-Acl -LiteralPath $temp
     $configACL.SetAccessRuleProtection($true, $false)
     foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
@@ -96,3 +95,4 @@ try {
     throw
 }
 Write-Host "PC Agent installed. Log: $dir\agent.log"
+Write-Host 'Neu PC chua kich hoat, trinh duyet se mo de dang nhap Discord (hoac bam icon PC Cloud o khay he thong).'

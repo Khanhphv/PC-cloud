@@ -81,6 +81,17 @@ func (p *trayPublisher) SetHost(st proto.HostStatus) {
 	p.update(func(in *traystate.Inputs) { in.Host = &st })
 }
 
+// SetActivation: pending = server báo PC chưa có chủ. login: kết quả đăng nhập Discord gần
+// nhất từ tray (server trả kèm phản hồi kích hoạt) để tray báo hủy/bị từ chối.
+func (p *trayPublisher) SetActivation(pending bool, login *traystate.ServerStatus) {
+	p.update(func(in *traystate.Inputs) {
+		in.Pending = pending
+		if pending && login != nil {
+			in.Server = login
+		}
+	})
+}
+
 func (p *trayPublisher) SetServer(s traystate.ServerStatus) {
 	p.update(func(in *traystate.Inputs) { in.Server = &s })
 }

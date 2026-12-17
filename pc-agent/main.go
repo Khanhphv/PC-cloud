@@ -16,6 +16,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -29,13 +30,10 @@ import (
 
 var agentVersion = "0.3.0"
 
-// defaultServer/defaultToken: giá trị mặc định, có thể ghi đè lúc build bằng
-// -ldflags "-X main.defaultServer=... -X main.defaultToken=..." để đóng gói
-// sẵn vào file .exe, khỏi cần truyền flag -server/-token khi chạy.
-var (
-	defaultServer = "wss://server.pc-cloud.vsharp.net:8443/ws"
-	defaultToken  = "67a6cb2114ff85cf591798a160dee23f48d5914baa466536253304a5ba6a6058"
-)
+// defaultServer: server mặc định, ghi đè được lúc build (-ldflags "-X main.defaultServer=...")
+// hoặc bằng agent-config.json/-server. Không còn token dùng chung: agent tự xin token riêng sau
+// khi chủ máy kích hoạt PC (enroll.go).
+var defaultServer = "wss://server.pc-cloud.vsharp.net:8443/ws"
 
 func main() {
 	console := setupConsole() // trước mọi output: agent build -H windowsgui không có console sẵn
@@ -46,21 +44,22 @@ func main() {
 	localLog := setupLog(filepath.Join(dir, "agent.log"), console, ship)
 	config, err := os.ReadFile(filepath.Join(dir, "agent-config.json"))
 	if err == nil {
+		// Field "token" của bộ cài cũ (token dùng chung) bị bỏ qua.
 		var settings struct {
 			Server string `json:"server"`
-			Token  string `json:"token"`
 		}
 		if err := json.Unmarshal(config, &settings); err != nil {
 			log.Fatal("cấu hình agent không hợp lệ: ", err)
 		}
-		defaultServer, defaultToken = settings.Server, settings.Token
+		if settings.Server != "" {
+			defaultServer = settings.Server
+		}
 	} else if !os.IsNotExist(err) {
 		log.Fatal("đọc cấu hình agent: ", err)
 	}
 	version := flag.Bool("version", false, "in phiên bản agent")
 	streamPort := flag.Int("sunshine-stream-port", 47989, "cổng HTTP GameStream của Sunshine")
 	serverURL := flag.String("server", defaultServer, "WebSocket URL của server")
-	token := flag.String("token", defaultToken, "agent token (phải khớp với server)")
 	metricsEvery := flag.Duration("metrics-interval", 15*time.Second, "chu kỳ gửi chỉ số realtime")
 	netEvery := flag.Duration("nettest-interval", 2*time.Hour, "chu kỳ test mạng (STUN + speedtest)")
 	doSpeedtest := flag.Bool("speedtest", true, "có chạy speedtest không (tốn băng thông vài giây)")
@@ -114,18 +113,23 @@ func main() {
 
 	// Tray: tạo trước buildHello (nvidia-smi/WMI có thể mất 10-20s) để state.json có ngay lúc
 	// khởi động, tray không tưởng agent đã chết.
-	var installKey, claim string
-	if _, e := os.Stat(filepath.Join(dir, "pilot-private")); e == nil {
-		installKey, claim, err = installationSecrets(dir)
-		if err != nil {
-			log.Fatal(err)
-		}
+	// Bộ cài tạo pilot-private với ACL chỉ admin đọc; chạy tay (go run) thì tự tạo.
+	if err := os.MkdirAll(filepath.Join(dir, "pilot-private"), 0o700); err != nil {
+		log.Fatal(err)
+	}
+	installKey, claim, err := installationSecrets(dir)
+	if err != nil {
+		log.Fatal(err)
 	}
 	tray, err := newTrayPublisher(dir, *serverURL, claim, agentID)
 	if err != nil {
 		log.Printf("tray: %v (tray vẫn hiện trạng thái, không có link đăng nhập/quản lý)", err)
 	}
 	go tray.run(ctx)
+	enroll, err := newEnroller(dir, *serverURL, agentID, installKey, claim, tray)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	ob := newOutbox(2000)
 	logOb := newOutbox(300) // riêng cho agent.log, xem logship.go
@@ -169,12 +173,19 @@ func main() {
 	go netLoop(ctx, agentID, ob, *netEvery, stunServers, *doSpeedtest, netTrigger)
 
 	backoff := time.Second
+	rejected := false
 	for ctx.Err() == nil {
+		token, err := enroll.Token(ctx, rejected)
+		if err != nil {
+			break // chỉ lỗi khi ctx bị hủy
+		}
 		started := time.Now()
-		err := runConn(ctx, *serverURL, *token, agentID, hello, ob, logOb, pings, cmds)
+		err = runConn(ctx, *serverURL, token, agentID, hello, ob, logOb, pings, cmds)
 		if ctx.Err() != nil {
 			break
 		}
+		// 401: token bị thu hồi (máy bị gỡ) hoặc hết hạn → xin lại, có thể phải kích hoạt lại.
+		rejected = errors.Is(err, errUnauthorized)
 		if time.Since(started) > time.Minute {
 			backoff = time.Second // kết nối trước đó ổn định -> thử lại nhanh
 		}

@@ -58,7 +58,7 @@ export class AgentEnrollController {
           typeof install !== 'string' || typeof claim !== 'string') throw new PilotError(400, 'invalid enrollment');
       const status = this.hosts.enroll(agent, install, claim);
       if (status === 'denied') throw new PilotError(403, 'enrollment denied');
-      if (status === 'pending') return { status };
+      if (status === 'pending') return { status, ...this.hosts.trayLogin(agent) };
       return { status, ...this.tokens.issue(agent) };
     });
   }
