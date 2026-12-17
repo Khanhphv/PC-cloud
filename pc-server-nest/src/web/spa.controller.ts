@@ -13,7 +13,8 @@ const contentTypes: Record<string, string> = {
   '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.json': 'application/json',
 };
 
-const spaCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+// font-src data: cho font Open Sans mà @cloudscape-design/global-styles nhúng sẵn dạng base64 trong CSS.
+const spaCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
   "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
 // Phục vụ web app 3 vai trò tại /app/ (khu /app/me, /app/host, /app/admin do router phía

@@ -20,6 +20,9 @@
     "ws": "^8.18.3"
   },
   "devDependencies": {
+    "@cloudscape-design/collection-hooks": "^1.0.113",
+    "@cloudscape-design/components": "^3.0.1441",
+    "@cloudscape-design/global-styles": "^1.0.73",
     "@types/node": "^24.0.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

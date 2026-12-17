@@ -19,7 +19,7 @@ Web dùng cho 3 vai trò: **người thuê**, **người cho thuê (chủ máy)*
 | # | Đề xuất | Lý do | Trạng thái |
 |---|---|---|---|
 | D1 | Làm web/backend trên **NestJS**, bỏ "Backend Laravel" ở lộ trình mục 6 | Không chạy 2 backend; tài khoản, ví, phiên dùng chung DB với điều phối agent | Đã chốt 2026-12-17 |
-| D2 | Frontend **SPA React + Vite**, build tĩnh, NestJS serve tại cùng domain | 3 khu vực có nhiều form + realtime; không thêm container, cookie phiên cùng origin | Đã chốt 2026-12-17 |
+| D2 | Frontend **SPA React + Vite**, build tĩnh, NestJS serve tại cùng domain; UI dùng **Cloudscape** (giao diện kiểu AWS Console, dark) | 3 khu vực có nhiều form + realtime; không thêm container, cookie phiên cùng origin; Cloudscape có sẵn bảng lọc/sắp xếp, form, layout Console | Đã chốt 2026-12-17 |
 | D3 | P0 chỉ đúng phạm vi pilot; ví/doanh thu sang P1 | Pilot chưa thu tiền | Đã chốt 2026-12-17 |
 | D4 | Dữ liệu pilot trên server Go: **viết script chuyển** bảng `pilot_*` sang DB NestJS (không làm lại từ đầu) | Giữ chủ máy, định danh PC, lời mời đã có | Đã chốt 2026-12-17 |
 
