@@ -20,6 +20,8 @@ export interface ServerOptions {
   releaseCatalog?: string;
   updateKey?: string;
   discord?: DiscordSettings;
+  // Ai đăng nhập Discord cũng thành người thuê và có 1 lượt thử tự động (PC_CLOUD_OPEN_SIGNUP=1).
+  openSignup?: boolean;
 }
 
 export const discordIdPattern = /^[1-9][0-9]{0,19}$/;
@@ -62,6 +64,10 @@ export class Settings {
 
   get discord(): DiscordSettings {
     return this.options.discord ?? {};
+  }
+
+  get openSignup(): boolean {
+    return this.options.openSignup === true;
   }
 }
 

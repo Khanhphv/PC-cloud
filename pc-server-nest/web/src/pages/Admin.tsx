@@ -1,3 +1,4 @@
+import Alert from '@cloudscape-design/components/alert';
 import Box from '@cloudscape-design/components/box';
 import Button from '@cloudscape-design/components/button';
 import Form from '@cloudscape-design/components/form';
@@ -61,6 +62,11 @@ function UsersTab({ local }: { local: boolean }) {
     <SpaceBetween size="l">
       {modal}
       <ErrorText>{error}</ErrorText>
+      {data?.open_signup && (
+        <Alert type="info" header="Đang mở đăng ký tự do">
+          Ai đăng nhập Discord cũng thành người thuê và có 1 lượt thử tự động. Người bị thu hồi không tự đăng ký lại được; mời lại để bỏ chặn.
+        </Alert>
+      )}
       <Section title="Mời người dùng"
         description="Discord user ID lấy trong Discord: Cài đặt → Nâng cao → bật Chế độ nhà phát triển, rồi chuột phải vào tên → Sao chép ID.">
         <form onSubmit={submit}>
@@ -93,7 +99,8 @@ function UsersTab({ local }: { local: boolean }) {
         { id: 'login', header: 'Đăng nhập app đến', cell: (r) => r.client_login_expires ? formatTime(r.client_login_expires * 1000) : '—' },
         { id: 'act', header: '', cell: (r) => (
           <Button variant="inline-link" disabled={busy} onClick={() => void confirmed('Thu hồi quyền thuê',
-            `Thu hồi quyền thuê của ${r.discord_id} và ngắt phiên đang chạy?`, 'Thu hồi',
+            `Thu hồi quyền thuê của ${r.discord_id} và ngắt phiên đang chạy?` +
+              (data?.open_signup ? ' Người này sẽ không tự đăng ký lại được cho tới khi được mời lại.' : ''), 'Thu hồi',
             () => api('/admin/revoke', 'POST', { discord: r.discord_id }), 'Đã thu hồi quyền thuê')}>Thu hồi</Button>
         ) },
       ]} />

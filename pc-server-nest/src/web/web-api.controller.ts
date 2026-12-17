@@ -56,7 +56,10 @@ export class WebApiController {
       const user = this.auth.require(request, 'renter');
       const renter = this.accounts.renterForDiscord(user.discord);
       if (!renter) throw new PilotError(403, 'renter access required');
-      return { offers: this.sessions.offers(renter), grants: this.accounts.grants(user.discord), history: this.sessions.history(renter) };
+      return {
+        offers: this.sessions.offers(renter), grants: this.accounts.grants(user.discord), history: this.sessions.history(renter),
+        trial: this.sessions.trial(renter).status,
+      };
     });
   }
 

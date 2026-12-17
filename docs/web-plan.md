@@ -101,6 +101,8 @@ Mỗi task làm và kiểm tra được độc lập, có UT trong `pc-server-ne
 | **T9** · Khu người thuê `/me` | Hồ sơ, tải app, PC sẵn sàng + lượt thử còn lại, phiên hiện tại, lịch sử phiên | T4, T6 | Người thuê xem được lượt và phiên của mình |
 | **T10** · Chuyển hẳn sang Nest | Script chuyển bảng `pilot_*`/`clients` từ DB Go sang Nest (D4), cấu hình Caddy trỏ domain về Nest, đổi agent/client nếu URL đổi, đánh dấu `pc-server/` ngừng dùng | T1–T9 | Staging chạy toàn bộ pilot trên Nest; bảng nghiệm thu mục 7 kế hoạch pilot chạy lại được |
 
+**Thêm sau P0 (2026-12-18):** đăng ký tự do cho người thuê, tùy chọn `PC_CLOUD_OPEN_SIGNUP` (mặc định tắt). Bật thì không cần lời mời T2 và lượt cấp tay T4 cho người thuê mới: mỗi tài khoản Discord tự có 1 lượt thử. Quy tắc ở `docs/design-decisions.md` § Đăng ký tự do.
+
 Có thể làm song song: T6 với T2–T5 (sau T1); T7, T8, T9 với nhau sau khi đủ phần backend tương ứng.
 
 **Rủi ro:**
