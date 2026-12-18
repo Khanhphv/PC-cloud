@@ -1,6 +1,5 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
-import QtQuick.Layouts 1.15
 
 Page {
     id: pilot
@@ -12,7 +11,36 @@ Page {
     property double deadline: 0
     property int remaining: 0
     property string notice: ""
+    // pcName là mã agent (dùng gọi API); pcTitle là tên hiển thị.
     property string pcName: "PC Studio 01"
+    property string pcTitle: pcName
+    property int minutes: 0
+    // Lượt thử tự động server báo: "" (server cũ) | closed | available | reserved | cleanup | used.
+    property string trial: ""
+    // Kết quả kiểm tra máy ở màn chào: [{label, value, ok, optional}], PilotStreamView điền.
+    property var checks: []
+    property string version: ""
+    // Bước kết nối đang làm: reserve | network | pair | frame.
+    property string connectStage: "reserve"
+    property string sortKey: "ping"
+    property string errorDetail: ""
+    // Lần kết nối app thấy còn sống: hết giờ thì hiện màn "Hết giờ thuê".
+    // Lượt đã hết từ lần mở app trước thì không hiện lại.
+    property string liveAttempt: ""
+
+    // Màn đang hiện, suy ra từ trạng thái (không lưu riêng để khỏi lệch).
+    readonly property string view: {
+        if (catalog === "signedOut" || catalog === "authenticating")
+            return "welcome"
+        if (session === "connecting" || session === "arming" || session === "committing")
+            return "connect"
+        if (session === "pending" || session === "disconnected")
+            return "session"
+        if (session === "expired" && attempt !== "" && attempt === liveAttempt)
+            return "ended"
+        return "offers"
+    }
+    readonly property var order: sortedOrder(offers, sortKey)
 
     property bool serverBacked: false
     property var offers: []
@@ -24,10 +52,73 @@ Page {
     signal desktopRequested()
     signal logoutRequested()
     signal endRequested()
+    signal cancelRequested()
 
     // Hiển thị thẻ PC (hàm thuần để test).
     function pingText(rtt) {
-        return rtt === null || rtt === undefined || rtt < 0 ? "" : qsTr("Độ trễ ~%1 ms").arg(Math.round(rtt))
+        return rtt === null || rtt === undefined || rtt < 0 ? "" : qsTr("~%1 ms").arg(Math.round(rtt))
+    }
+    function pingColor(rtt) {
+        return rtt < 30 ? "#6ccb5f" : rtt <= 60 ? "#fce100" : "#ff99a4"
+    }
+    function ramText(mb) {
+        return mb > 0 ? qsTr("%1 GB RAM").arg(Math.round(mb / 1024)) : ""
+    }
+    // Thứ tự hiện thẻ (chỉ số trong offers). PC chưa đo được độ trễ xếp cuối.
+    function sortedOrder(list, key) {
+        function value(offer) {
+            if (key === "price")
+                return offer.price || 0
+            return offer.rtt_ms === null || offer.rtt_ms === undefined || offer.rtt_ms < 0 ? Infinity : offer.rtt_ms
+        }
+        var result = []
+        for (var i = 0; i < list.length; i++)
+            result.push(i)
+        return result.sort(function(a, b) {
+            var x = value(list[a]), y = value(list[b])
+            return x === y ? a - b : x < y ? -1 : 1
+        })
+    }
+    function clockText(seconds) {
+        function two(n) { return n < 10 ? "0" + n : String(n) }
+        var h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60
+        return (h ? h + ":" + two(m) : String(m)) + ":" + two(seconds % 60)
+    }
+    function connectStep(session, stage) {
+        if (session === "arming")
+            return 0
+        if (session === "committing")
+            return 3
+        return Math.max(0, ["reserve", "network", "pair", "frame"].indexOf(stage))
+    }
+    // Phải giữ được máy rồi (có mã lần kết nối) mới có gì để hủy.
+    function canCancel(session, attempt) {
+        return (session === "arming" || session === "connecting") && attempt !== ""
+    }
+    function sessionDetails(deadline, minutes, attempt) {
+        function time(ms) { return Qt.formatTime(new Date(ms), "HH:mm") }
+        var list = []
+        if (deadline > 0) {
+            if (minutes > 0)
+                list.push({label: qsTr("Bắt đầu tính giờ"), value: time(deadline - minutes * 60000)})
+            list.push({label: qsTr("Hết hạn"), value: time(deadline)})
+        }
+        if (minutes > 0)
+            list.push({label: qsTr("Thời lượng"), value: qsTr("%1 phút").arg(minutes)})
+        if (attempt)
+            list.push({label: qsTr("Mã lần kết nối"), value: attempt.slice(0, 12)})
+        return list
+    }
+    function copyText(value) {
+        clipboard.text = value
+        clipboard.selectAll()
+        clipboard.copy()
+    }
+    function offerName(agent) {
+        for (var i = 0; i < offers.length; i++)
+            if (offers[i].agent === agent && offers[i].name)
+                return offers[i].name
+        return agent
     }
     function priceText(price) {
         return price > 0 ? qsTr("%1 đ/giờ").arg(Number(price).toLocaleString(Qt.locale("vi_VN"), "f", 0)) : qsTr("Miễn phí")
@@ -43,9 +134,20 @@ Page {
     function applyRemote(state, now) {
         if (state.offers !== undefined)
             offers = state.offers
+        if (state.trial !== undefined)
+            trial = state.trial
+        // Hết giờ thì giữ màn "Hết giờ thuê" tới khi người thuê bấm chọn máy khác, kể cả khi
+        // server đã chuyển sang lượt còn lại ở PC khác.
+        if (attempt !== "" && attempt === liveAttempt && deadline > 0 && deadline <= now &&
+                (state.status === "empty" || state.status === "available")) {
+            session = "expired"
+            catalog = "ready"
+            return true
+        }
         if (state.status === "empty") {
             session = "none"
             attempt = ""
+            liveAttempt = ""
             deadline = 0
             available = false
             hasGrant = false
@@ -58,8 +160,13 @@ Page {
             return false
         if (state.status === "active" && !(state.deadline > 0))
             return false
+        // Server cũ không gửi name: giữ tên đã biết của PC đang theo dõi.
+        pcTitle = state.name || (state.agent === pcName && pcTitle ? pcTitle : offerName(state.agent))
         pcName = state.agent
+        minutes = state.minutes || 0
         attempt = state.attempt || ""
+        if (["pending", "active", "arming", "committing"].indexOf(state.status) >= 0)
+            liveAttempt = attempt
         deadline = state.deadline || 0
         available = state.status === "available"
         hasGrant = available || state.status === "pending"
@@ -70,6 +177,15 @@ Page {
         if (session === "disconnected")
             tick(now)
         return true
+    }
+
+    // Đóng màn "Hết giờ thuê" để về danh sách.
+    function leaveEnded() {
+        liveAttempt = ""
+        reload()
+    }
+    function confirmEnd() {
+        endDialog.open()
     }
 
     function login() {
@@ -107,14 +223,12 @@ Page {
                 (session !== "none" && session !== "expired"))
             return
         pcName = offers[index].agent
+        pcTitle = offers[index].name || pcName
+        minutes = offers[index].minutes
         attempt = ""
         deadline = 0
         session = "connecting"
         desktopRequested()
-    }
-    function remainingText(seconds) {
-        var m = Math.floor(seconds / 60), s = seconds % 60
-        return m > 0 ? qsTr("%1 phút %2 giây").arg(m).arg(s) : qsTr("%1 giây").arg(s)
     }
     function tick(now) {
         remaining = Math.max(0, Math.ceil((deadline - now) / 1000))
@@ -157,10 +271,17 @@ Page {
     Timer {
         interval: 15000
         repeat: true
-        running: pilot.serverBacked && pilot.visible && pilot.catalog === "ready" &&
-                 (pilot.session === "none" || pilot.session === "expired" || pilot.session === "cleanup")
+        running: pilot.serverBacked && pilot.visible && (pilot.catalog === "ready" || pilot.catalog === "empty") &&
+                 (pilot.session === "none" || pilot.session === "expired" || pilot.session === "cleanup" || pilot.session === "failed")
         // Làm mới ngầm (không về "Đang tải…") để thẻ PC không nháy.
         onTriggered: pilot.lookupRequested()
+    }
+    // Mất mạng: tự thử lại, không bắt người thuê bấm.
+    Timer {
+        interval: 30000
+        repeat: true
+        running: pilot.serverBacked && pilot.visible && pilot.catalog === "error"
+        onTriggered: pilot.reload()
     }
     Timer {
         interval: 250
@@ -169,124 +290,13 @@ Page {
         onTriggered: pilot.tick(Date.now())
     }
 
-    ColumnLayout {
-        anchors.centerIn: parent
-        spacing: 12
-        Button {
-            visible: pilot.catalog === "signedOut"
-            text: qsTr("Đăng nhập bằng Discord")
-            highlighted: true
-            Layout.alignment: Qt.AlignHCenter
-            onClicked: pilot.serverBacked ? pilot.discordRequested() : pilot.login()
-        }
-        Button {
-            visible: pilot.catalog === "authenticating"
-            text: qsTr("Đang chờ đăng nhập trên trình duyệt · Hủy")
-            Layout.alignment: Qt.AlignHCenter
-            onClicked: pilot.discordCancelled()
-        }
-        Label {
-            visible: pilot.catalog === "signedOut" || pilot.catalog === "authenticating"
-            text: qsTr("Thuê PC chơi game từ xa")
-            font.pointSize: 18
-            font.bold: true
-            Layout.alignment: Qt.AlignHCenter
-        }
-        Label {
-            visible: pilot.catalog !== "signedOut" && pilot.catalog !== "authenticating"
-            text: qsTr("Chọn PC để chơi")
-            font.pointSize: 16
-            font.bold: true
-        }
-        Label {
-            visible: pilot.catalog === "loading" || pilot.catalog === "empty" || pilot.catalog === "error"
-            text: pilot.catalog === "loading" ? qsTr("Đang tải…") :
-                  pilot.catalog === "error" ? qsTr("Không tải được danh sách PC. Kiểm tra mạng rồi thử lại.") : qsTr("Hiện chưa có PC trống.")
-        }
-        Button { visible: pilot.catalog === "error"; text: qsTr("Thử lại"); onClicked: pilot.reload() }
-        RowLayout {
-            visible: !pilot.serverBacked && pilot.catalog === "ready" && pilot.available
-            Label { text: pilot.serverBacked ? pilot.pcName : pilot.pcName + qsTr(" · Lượt thử 10 phút") }
-            Button { text: qsTr("Thử ngay"); enabled: pilot.hasGrant; onClicked: pilot.startTrial() }
-        }
-        Flow {
-            id: offerCards
-            visible: pilot.serverBacked && pilot.catalog === "ready" && pilot.offers.length > 0
-            Layout.maximumWidth: Math.min(pilot.width - 40, 3 * 280 + 2 * spacing)
-            Layout.preferredWidth: Layout.maximumWidth
-            spacing: 12
-            Repeater {
-                model: pilot.offers
-                delegate: Frame {
-                    required property var modelData
-                    required property int index
-                    width: 280
-                    ColumnLayout {
-                        anchors.fill: parent
-                        spacing: 6
-                        Label { text: modelData.name; font.bold: true; font.pointSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
-                        Label { text: modelData.gpu || qsTr("GPU chưa rõ"); opacity: 0.8; elide: Text.ElideRight; Layout.fillWidth: true }
-                        Label { visible: text.length > 0; text: pilot.pingText(modelData.rtt_ms); opacity: 0.8 }
-                        Label { text: pilot.priceText(modelData.price) + " · " + pilot.trialText(modelData.minutes) }
-                        Button {
-                            Layout.fillWidth: true
-                            highlighted: true
-                            text: qsTr("Chơi ngay")
-                            enabled: pilot.canPlay(index)
-                            onClicked: pilot.reserveOffer(index)
-                        }
-                    }
-                }
-            }
-        }
-        Label {
-            visible: pilot.serverBacked && pilot.catalog === "ready" && pilot.offers.length === 0 && pilot.session === "none"
-            text: qsTr("Hiện chưa có PC trống. Danh sách tự làm mới mỗi 15 giây.")
-        }
-        RowLayout {
-            visible: pilot.serverBacked && pilot.catalog !== "signedOut" && pilot.catalog !== "authenticating"
-            Button {
-                visible: pilot.catalog === "ready" || pilot.catalog === "empty"
-                text: qsTr("Làm mới")
-                onClicked: pilot.reload()
-            }
-            Button {
-                text: qsTr("Đăng xuất")
-                flat: true
-                onClicked: pilot.logoutRequested()
-            }
-        }
-        Label { visible: !pilot.serverBacked && pilot.catalog === "ready"; text: qsTr("PC Studio 02 · Bạn chưa được cấp lượt thử.") }
-        Label { visible: pilot.notice.length > 0; text: pilot.notice; wrapMode: Text.Wrap; Layout.maximumWidth: 560 }
-        Label { visible: pilot.session !== "none"; text: qsTr("Phiên của bạn") + " · " + pilot.pcName; font.bold: true }
-        Label {
-            visible: pilot.session !== "none"
-            text: {
-                switch (pilot.session) {
-                case "arming": return qsTr("Đang chuẩn bị PC…")
-                case "committing": return qsTr("Đang bắt đầu tính giờ…")
-                case "cleanup": return qsTr("Phiên đã kết thúc. PC đang được dọn cho người sau.")
-                case "pending": return qsTr("PC đã sẵn sàng, đang chờ hình đầu tiên.")
-                case "connecting": return qsTr("Đang kết nối tới PC…")
-                case "expired": return qsTr("Hết giờ thuê. Cảm ơn bạn đã dùng PC Cloud!")
-                case "failed": return qsTr("Không mở được màn hình PC. Lượt thử vẫn được giữ, hãy thử lại sau ít phút.")
-                case "disconnected": return qsTr("Đã thoát stream · Còn %1").arg(pilot.remainingText(pilot.remaining))
-                default: return ""
-                }
-            }
-        }
-        RowLayout {
-            visible: pilot.catalog === "ready" && (pilot.session === "disconnected" || pilot.session === "pending")
-            Button { text: qsTr("Tiếp tục chơi"); highlighted: true; onClicked: pilot.reconnect(Date.now()) }
-            Button { visible: pilot.serverBacked; text: qsTr("Kết thúc phiên"); onClicked: endDialog.open() }
-        }
-        Label {
-            visible: pilot.serverBacked && pilot.session !== "none"
-            text: qsTr("Trong lúc chơi: Ctrl+Alt+Shift+T xem giờ còn lại, Ctrl+Alt+Shift+Q thoát stream.")
-            opacity: 0.7
-            font.pointSize: 9
-        }
-    }
+    // QML chỉ ghi clipboard được qua một ô chữ.
+    TextEdit { id: clipboard; visible: false }
+
+    PilotWelcome { app: pilot; anchors.fill: parent; visible: pilot.view === "welcome" }
+    PilotOffers { app: pilot; anchors.fill: parent; visible: pilot.view === "offers" }
+    PilotConnect { app: pilot; anchors.fill: parent; visible: pilot.view === "connect" }
+    PilotSession { app: pilot; anchors.fill: parent; visible: pilot.view === "session" || pilot.view === "ended" }
 
     Dialog {
         id: endDialog

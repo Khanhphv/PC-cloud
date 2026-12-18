@@ -4,10 +4,52 @@ import QtQuick.Window 2.15
 import PilotApi 1.0
 import ComputerManager 1.0
 import ComputerModel 1.0
+import SdlGamepadKeyNavigation 1.0
+import SystemProperties 1.0
 
 PilotView {
     id: page
     serverBacked: true
+    version: SystemProperties.versionString
+
+    // Tay cầm đi qua các nút bằng D-pad như màn Cài đặt (Tab/Space).
+    StackView.onActivated: {
+        SdlGamepadKeyNavigation.setUiNavMode(true)
+        refreshChecks()
+    }
+    StackView.onDeactivating: SdlGamepadKeyNavigation.setUiNavMode(false)
+
+    // Chỉ hiện số đo thật: giải mã và màn hình có sau khi SystemProperties đo xong.
+    property bool systemMeasured: false
+    function refreshChecks() {
+        var list = []
+        if (systemMeasured) {
+            list.push({label: qsTr("Giải mã video phần cứng"), ok: SystemProperties.hasHardwareAcceleration,
+                       value: SystemProperties.hasHardwareAcceleration ? qsTr("Có") : qsTr("Không có, hình có thể giật")})
+            var screen = SystemProperties.getNativeResolution(0), hz = SystemProperties.getRefreshRate(0)
+            if (screen.width > 0)
+                list.push({label: qsTr("Màn hình"), ok: true,
+                           value: screen.width + "×" + screen.height + (hz > 0 ? " · " + hz + " Hz" : "")})
+        }
+        var pads = SdlGamepadKeyNavigation.getConnectedGamepads()
+        list.push({label: qsTr("Tay cầm"), ok: pads > 0, optional: true,
+                   value: pads > 0 ? qsTr("Đã cắm") : qsTr("Chưa cắm · không bắt buộc")})
+        if (JSON.stringify(list) !== JSON.stringify(checks))
+            checks = list
+    }
+    Connections {
+        target: SystemProperties
+        function onMaximumResolutionChanged() {
+            page.systemMeasured = true
+            page.refreshChecks()
+        }
+    }
+    Timer {
+        interval: 2000
+        repeat: true
+        running: page.visible && page.view === "welcome"
+        onTriggered: page.refreshChecks()
+    }
     onDiscordRequested: {
         notice = ""
         catalog = "authenticating"
@@ -20,13 +62,15 @@ PilotView {
         offers = []
         session = "none"
         attempt = ""
+        liveAttempt = ""
+        trial = ""
         deadline = 0
         catalog = "signedOut"
         notice = ""
     }
     onEndRequested: {
         catalog = "loading"
-        api.request("end", credential, attempt, pcName)
+        send("end")
     }
     // Mở app: dùng lại đăng nhập đã nhớ (server giữ 30 ngày), khỏi bấm Discord mỗi lần.
     Component.onCompleted: {
@@ -40,8 +84,32 @@ PilotView {
     onDesktopRequested: {
         launchError = ""
         networkReadyFor = ""
+        connectStage = "reserve"
+        notice = ""
         catalog = "loading"
-        api.request(attempt ? "resume" : "reserve", credential, attempt, pcName)
+        send(attempt ? "resume" : "reserve")
+    }
+    // Thao tác đang chờ trả lời. Các yêu cầu chạy song song, trả lời có thể về sai thứ tự: chỉ nhận
+    // trả lời của thao tác mới nhất, nếu không app vẫn mở stream sau khi người thuê đã bấm Hủy.
+    property string awaiting: ""
+    function send(action) {
+        awaiting = action
+        api.request(action, credential, attempt, pcName)
+    }
+    // Bỏ lần kết nối đang dở.
+    onCancelRequested: {
+        awaiting = ""
+        networkHost = null
+        discovery.stop()
+        discoveryLimit = 0
+        if (pairing) {
+            pairing = false
+            ComputerManager.setPilotPair("", "")
+        }
+        installDialog.close()
+        switchDialog.close()
+        failLaunch(deadline ? qsTr("Đã hủy kết nối. Giờ thuê vẫn đang chạy.") :
+                              qsTr("Đã hủy. Chưa lên hình nên lượt của bạn vẫn còn."))
     }
     PilotApi {
         id: api
@@ -67,6 +135,11 @@ PilotView {
             }
         }
         onCompleted: function(action, state, status) {
+            if (action) {
+                if (action !== page.awaiting || (action === "resume" && state.attempt && state.attempt !== page.attempt))
+                    return
+                page.awaiting = ""
+            }
             if (action && status === 409) {
                 page.notice = qsTr("PC hoặc phiên vừa thay đổi. Đang làm mới danh sách.")
                 page.reload()
@@ -84,11 +157,13 @@ PilotView {
                 page.notice = status === 401 ? qsTr("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.") :
                               status === 403 ? qsTr("Tài khoản chưa được cấp lượt thuê. Liên hệ quản trị PC Cloud.") :
                               status === 410 ? qsTr("Hết giờ thuê.") : qsTr("Không kết nối được tới PC Cloud. Kiểm tra mạng rồi bấm Thử lại.")
+                page.errorDetail = (action || "session") + " HTTP " + status
                 page.catalog = status === 401 || status === 403 ? "signedOut" : "error"
                 return
             }
             if (action === "end") {
-                page.notice = qsTr("Đã kết thúc phiên và trả PC. Cảm ơn bạn!")
+                page.liveAttempt = ""
+                page.launchError = page.notice = qsTr("Đã kết thúc phiên và trả PC. Cảm ơn bạn!")
                 page.reload()
                 return
             }
@@ -117,7 +192,7 @@ PilotView {
             // Revalidate the lease after setup, which can include a Windows install.
             page.catalog = "loading"
             page.networkReadyFor = page.attempt
-            api.request("resume", page.credential, page.attempt, page.pcName)
+            page.send("resume")
         }
     }
     property string networkReadyFor: ""
@@ -139,7 +214,7 @@ PilotView {
     }
 
     function startNetworkSetup(allowSwitch) {
-        notice = qsTr("Đang thiết lập kết nối riêng tới PC này…")
+        connectStage = "network"
         ComputerManager.setupPilotTailscale(pcName, credential, attempt, allowSwitch)
     }
     function cancelNetworkSetup(message) {
@@ -151,7 +226,10 @@ PilotView {
         anchors.centerIn: parent
         modal: true
         title: qsTr("Cài thành phần kết nối")
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        footer: DialogButtonBox {
+            Button { text: qsTr("Cài và tiếp tục"); highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { text: qsTr("Để sau"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
         Label {
             width: 420
             wrapMode: Text.Wrap
@@ -188,7 +266,7 @@ PilotView {
         running: page.catalog === "ready" && (page.session === "arming" || page.session === "committing")
         onTriggered: {
             page.catalog = "loading"
-            api.request("resume", page.credential, page.attempt, page.pcName)
+            page.send("resume")
         }
     }
     ComputerModel {
@@ -203,6 +281,7 @@ PilotView {
         }
     }
     function openDesktop() {
+        connectStage = "pair"
         var row = computers.indexOfAgent(pcName)
         if (row < 0) {
             if (!discoveryLimit) discoveryLimit = Date.now() + 15000
@@ -231,7 +310,7 @@ PilotView {
     function failLaunch(message) {
         launchError = message || notice
         notice = launchError
-        if (!deadline) { catalog = "loading"; api.request("cancel", credential, attempt, pcName) }
+        if (!deadline) { catalog = "loading"; send("cancel") }
         else reload()
     }
     function launchDesktop() {
@@ -242,6 +321,7 @@ PilotView {
             return
         }
         session = "connecting"
+        connectStage = "frame"
         desktop.setPilotAttempt(credential, attempt)
         stackView.push("qrc:/gui/StreamSegue.qml", {
             session: desktop, appName: "Desktop", pilotPage: page

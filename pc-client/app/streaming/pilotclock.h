@@ -31,8 +31,8 @@ private:
     std::atomic<qint64> m_Deadline{0};
 };
 
-// Nhắc giờ thuê trong lúc stream (overlay chữ của stream). Chuỗi ASCII không dấu vì font overlay
-// (ModeSeven) không có glyph tiếng Việt. Hiện 10 giây khi còn 5 phút, hiện liên tục phút cuối,
+// Nhắc giờ thuê trong lúc stream (overlay chữ của stream). Chuỗi UTF-8 có dấu, overlay trạng thái dùng
+// font Be Vietnam Pro (overlaymanager.cpp). Hiện 10 giây khi còn 5 phút, hiện liên tục phút cuối,
 // và 5 giây khi người thuê bấm Ctrl+Alt+Shift+T.
 class PilotReminder
 {
@@ -49,9 +49,9 @@ public:
             if (showRequested)
                 m_ShowUntil = qMax(m_ShowUntil, now + 5000);
             if (left <= 60)
-                next = "PC Cloud: con " + QByteArray::number(left) + " giay, het gio PC se tu ngat";
+                next = "Còn " + QByteArray::number(left) + " giây · hết giờ PC sẽ tự ngắt";
             else if (now < m_ShowUntil)
-                next = "PC Cloud: con " + clock(left) + " (Ctrl+Alt+Shift+Q de thoat)";
+                next = "Còn " + clock(left) + " · Ctrl+Alt+Shift+Q để thoát";
         }
         if (next == m_Text)
             return false;

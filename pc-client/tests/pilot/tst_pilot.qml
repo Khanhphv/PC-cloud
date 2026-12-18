@@ -51,6 +51,19 @@ TestCase {
         compare(launches.count, 1)
     }
 
+    function test_endedScreenStaysWhenAnotherGrantIsLeft() {
+        var other = {status: "available", agent: "b", minutes: 30, offers: [{agent: "b", minutes: 30}]}
+        verify(page.applyRemote({status: "active", agent: "a", attempt: "id", deadline: 60000}, 1000))
+        verify(page.applyRemote(other, 60001))
+        compare(page.view, "ended")
+        verify(page.applyRemote(other, 75000))
+        compare(page.view, "ended")
+        page.leaveEnded()
+        verify(page.applyRemote(other, 76000))
+        compare(page.view, "offers")
+        compare(page.pcName, "b")
+    }
+
     function test_visiblePcWithoutGrant() {
         verify(page.applyRemote({status: "empty", offers: [{agent: "a", minutes: 0}]}, 1000))
         compare(page.catalog, "ready")
@@ -133,19 +146,88 @@ TestCase {
 
     function test_offerCardText() {
         compare(page.pingText(null), "")
-        compare(page.pingText(7.6), "Độ trễ ~8 ms")
+        compare(page.pingText(7.6), "~8 ms")
+        compare(page.ramText(16384), "16 GB RAM")
+        compare(page.ramText(0), "")
         compare(page.priceText(0), "Miễn phí")
         verify(page.priceText(15000).indexOf("đ/giờ") > 0)
         compare(page.trialText(30), "Lượt thử 30 phút")
         compare(page.trialText(0), "Đã dùng hết lượt thử")
-        compare(page.remainingText(125), "2 phút 5 giây")
-        compare(page.remainingText(9), "9 giây")
+        compare(page.clockText(125), "2:05")
+        compare(page.clockText(9), "0:09")
+        compare(page.clockText(3725), "1:02:05")
         verify(page.applyRemote({status: "empty", offers: [{agent: "a", minutes: 0}, {agent: "b", minutes: 10}]}, 1000))
         verify(!page.canPlay(0))
         verify(page.canPlay(1))
         verify(!page.canPlay(2))
         verify(page.applyRemote({status: "active", agent: "b", attempt: "x", deadline: 5000, offers: page.offers}, 1000))
         verify(!page.canPlay(1), "đang có phiên thì không giữ PC khác")
+    }
+
+    function test_sortOffers() {
+        var list = [{rtt_ms: null, price: 2}, {rtt_ms: 40, price: 3}, {rtt_ms: 12, price: 3}, {price: 1}]
+        compare(page.sortedOrder(list, "ping"), [2, 1, 0, 3])
+        compare(page.sortedOrder(list, "price"), [3, 0, 1, 2])
+        // Thẻ đã đổi thứ tự vẫn phải giữ đúng PC của nó.
+        verify(page.applyRemote({status: "empty", offers: [{agent: "far", minutes: 10, rtt_ms: 80}, {agent: "near", minutes: 10, rtt_ms: 5}]}, 1000))
+        compare(findChild(page, "offerName0").text, "near")
+        page.serverBacked = true
+        findChild(page, "play0").clicked()
+        compare(page.pcName, "near")
+    }
+
+    function test_viewFollowsState() {
+        page.catalog = "signedOut"
+        compare(page.view, "welcome")
+        page.catalog = "authenticating"
+        compare(page.view, "welcome")
+        page.catalog = "error"
+        compare(page.view, "offers")
+        verify(page.applyRemote({status: "arming", agent: "a", attempt: "id", deadline: 0}, 1000))
+        compare(page.view, "connect")
+        page.catalog = "loading"
+        compare(page.view, "connect", "đang hỏi lại server thì không nhảy màn")
+        verify(page.applyRemote({status: "pending", agent: "a", attempt: "id", deadline: 0}, 1000))
+        compare(page.view, "session")
+        verify(page.applyRemote({status: "committing", agent: "a", attempt: "id", deadline: 0}, 1000))
+        compare(page.view, "connect")
+        compare(page.connectStep(page.session, page.connectStage), 3)
+    }
+
+    function test_endedScreenOnlyForSessionSeenAlive() {
+        // Mở app lên thấy lượt cũ đã hết: vào thẳng danh sách.
+        verify(page.applyRemote({status: "expired", agent: "a", attempt: "old", deadline: 500, offers: [{agent: "b", minutes: 10}]}, 1000))
+        compare(page.view, "offers")
+        verify(page.canPlay(0))
+        verify(page.applyRemote({status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "new", deadline: 5000}, 1000))
+        compare(page.view, "session")
+        compare(findChild(page, "sessionTitle").text, "Máy A")
+        compare(findChild(page, "sessionClock").text, "0:04")
+        page.tick(5000)
+        compare(page.view, "ended")
+        compare(findChild(page, "sessionTitle").text, "Hết giờ thuê")
+        page.leaveEnded()
+        page.finishLoad()
+        compare(page.view, "offers")
+    }
+
+    function test_oldServerWithoutNewFields() {
+        verify(page.applyRemote({status: "available", agent: "a", offers: [{agent: "a", name: "Máy A", minutes: 10}]}, 1000))
+        compare(page.trial, "")
+        verify(!findChild(page, "trialBanner").visible)
+        page.reserveOffer(0)
+        compare(page.pcTitle, "Máy A")
+        verify(page.applyRemote({status: "active", agent: "a", attempt: "id", deadline: 61000, offers: []}, 1000))
+        compare(page.pcTitle, "Máy A", "server không gửi tên thì giữ tên đã biết")
+        compare(page.sessionDetails(61000, 0, "id").length, 2, "không biết thời lượng thì không đoán giờ bắt đầu")
+        compare(page.sessionDetails(61000, 1, "id").length, 4)
+    }
+
+    function test_cancelOnlyWhenHoldingPc() {
+        verify(!page.canCancel("connecting", ""))
+        verify(page.canCancel("connecting", "id"))
+        verify(page.canCancel("arming", "id"))
+        verify(!page.canCancel("committing", "id"))
     }
 
     function test_appStyle() {

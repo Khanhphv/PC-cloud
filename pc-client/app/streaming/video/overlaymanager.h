@@ -50,11 +50,11 @@ private:
         SDL_Color color;
         char text[1024];
 
+        QByteArray fontData; // phải sống tới khi đóng font
         TTF_Font* font;
         SDL_Surface* surface;
-    } m_Overlays[OverlayMax];
+    } m_Overlays[OverlayMax] = {};
     IOverlayRenderer* m_Renderer;
-    QByteArray m_FontData;
     QReadWriteLock m_OverlayRendererLock;
 };
 

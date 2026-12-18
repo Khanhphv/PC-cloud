@@ -16,6 +16,8 @@ public slots:
 
     void qmlEngineAvailable(QQmlEngine* engine)
     {
+        // Module C++ giả cho tst_pilot_stream.qml (PilotApi, ComputerManager...).
+        engine->addImportPath(QStringLiteral(QUICK_TEST_SOURCE_DIR "/stubs"));
         engine->rootContext()->setContextProperty("quickStyleName", QQuickStyle::name());
     }
 };

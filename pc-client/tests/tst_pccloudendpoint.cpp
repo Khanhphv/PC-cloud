@@ -190,23 +190,23 @@ private slots:
         QVERIFY(!reminder.update(end, end - 600000, false));
         QVERIFY(reminder.text().isEmpty());
         QVERIFY(reminder.update(end, end - 600000, true));
-        QCOMPARE(reminder.text(), QByteArray("PC Cloud: con 10:00 (Ctrl+Alt+Shift+Q de thoat)"));
+        QCOMPARE(reminder.text(), QByteArray("Còn 10:00 · Ctrl+Alt+Shift+Q để thoát"));
         QVERIFY(reminder.update(end, end - 594000, false));
         QVERIFY(reminder.text().isEmpty());
         QVERIFY(reminder.update(end, end - 300000, false));
-        QCOMPARE(reminder.text(), QByteArray("PC Cloud: con 5:00 (Ctrl+Alt+Shift+Q de thoat)"));
+        QCOMPARE(reminder.text(), QByteArray("Còn 5:00 · Ctrl+Alt+Shift+Q để thoát"));
         QVERIFY(reminder.update(end, end - 289000, false));
         QVERIFY(reminder.text().isEmpty());
         QVERIFY(!reminder.update(end, end - 120000, false));
         QVERIFY(reminder.update(end, end - 59500, false));
-        QCOMPARE(reminder.text(), QByteArray("PC Cloud: con 60 giay, het gio PC se tu ngat"));
+        QCOMPARE(reminder.text(), QByteArray("Còn 60 giây · hết giờ PC sẽ tự ngắt"));
         QVERIFY(reminder.update(end, end - 1, false));
-        QCOMPARE(reminder.text(), QByteArray("PC Cloud: con 1 giay, het gio PC se tu ngat"));
+        QCOMPARE(reminder.text(), QByteArray("Còn 1 giây · hết giờ PC sẽ tự ngắt"));
         QVERIFY(reminder.update(0, end, true));
         QVERIFY(reminder.text().isEmpty());
         PilotReminder reconnect;
         QVERIFY(reconnect.update(end, end - 200000, false));
-        QCOMPARE(reconnect.text(), QByteArray("PC Cloud: con 3:20 (Ctrl+Alt+Shift+Q de thoat)"));
+        QCOMPARE(reconnect.text(), QByteArray("Còn 3:20 · Ctrl+Alt+Shift+Q để thoát"));
     }
     void headscaleLoginRequiresKeyForConfiguredOrigin();
     void headscaleReusesOnlySignedInProfileForConfiguredOrigin();
