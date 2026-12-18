@@ -15,6 +15,10 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." Schedule="afterInstallInitialize" />
     <MediaTemplate CompressionLevel="high" EmbedCab="yes" />
 
+    <!-- Mặc định có shortcut Desktop. Bundle truyền giá trị theo ô tích; còn release/tự cập nhật
+         cài thẳng MSI: thiếu giá trị này thì DesktopShortcutInstallState ghi số nguyên rỗng → lỗi 1406. -->
+    <Property Id="ADDDESKTOPSHORTCUT" Value="1" />
+
     <Component Id="MoonlightShortcuts" Directory="INSTALLFOLDER">
       <Shortcut Id="StartMenuShortcut"
                 Name="$(var.ShortcutName)"
