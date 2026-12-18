@@ -19,6 +19,21 @@
          cài thẳng MSI: thiếu giá trị này thì DesktopShortcutInstallState ghi số nguyên rỗng → lỗi 1406. -->
     <Property Id="ADDDESKTOPSHORTCUT" Value="1" />
 
+    <!-- Mở app ngay khi cài xong, chỉ khi người dùng nhấp đúp MSI (UILevel 5 = full UI).
+         Tự cập nhật chạy /passive (UILevel 3) và tự mở lại app sau msiexec; CI /qn (2) và bundle
+         (Burn cài MSI im lặng, có LaunchTarget riêng) cũng không mở → không bị 2 cửa sổ.
+         Action immediate sau InstallFinalize chạy ở tiến trình client, quyền user thường. -->
+    <Property Id="WixShellExecTarget" Value="[#MoonlightExe]" />
+    <CustomAction Id="LaunchApplication"
+                  DllEntry="WixShellExec"
+                  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+                  Impersonate="yes"
+                  Execute="immediate"
+                  Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchApplication" After="InstallFinalize" Condition="UILevel = 5 AND NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+
     <Component Id="MoonlightShortcuts" Directory="INSTALLFOLDER">
       <Shortcut Id="StartMenuShortcut"
                 Name="$(var.ShortcutName)"
