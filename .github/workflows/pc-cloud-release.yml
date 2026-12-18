@@ -72,6 +72,11 @@ jobs:
         env:
           QT_PATH: ${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin
 
+      - name: Smoke install PC Client MSI
+        if: steps.tag.outputs.component == 'client'
+        shell: pwsh
+        run: .github/scripts/smoke-install-msi.ps1 release/pc-client-windows-x64.msi
+
       - name: Install Go
         if: steps.tag.outputs.component == 'agent'
         uses: actions/setup-go@v6
