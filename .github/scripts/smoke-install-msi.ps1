@@ -7,7 +7,8 @@ $Msi = (Resolve-Path $Msi).Path
 $log = Join-Path $env:RUNNER_TEMP 'pc-client-msi-install.log'
 $install = Start-Process msiexec.exe -ArgumentList "/i `"$Msi`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
 if ($install.ExitCode -ne 0) {
-    Get-Content $log -Tail 80
+    # Dòng lỗi gốc (Error NNNN / action trả 3) thường nằm xa trước cuối log.
+    Select-String -Path $log -Pattern 'Error \d{4}|Return value 3' | Select-Object -First 10 | ForEach-Object { $_.Line }
     throw "msiexec /i trả $($install.ExitCode)"
 }
 if (Select-String -Path $log -Pattern 'Error 1406' -Quiet) {
