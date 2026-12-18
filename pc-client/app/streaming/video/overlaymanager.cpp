@@ -8,16 +8,17 @@
 using namespace Overlay;
 
 OverlayManager::OverlayManager() :
-    m_Renderer(nullptr),
-    m_FontData(Path::readDataFile("ModeSeven.ttf"))
+    m_Renderer(nullptr)
 {
-    memset(m_Overlays, 0, sizeof(m_Overlays));
-
+    m_Overlays[OverlayType::OverlayDebug].fontData = Path::readDataFile("ModeSeven.ttf");
     m_Overlays[OverlayType::OverlayDebug].color = {0xD0, 0xD0, 0x00, 0xFF};
     m_Overlays[OverlayType::OverlayDebug].fontSize = 20;
 
-    m_Overlays[OverlayType::OverlayStatusUpdate].color = {0xCC, 0x00, 0x00, 0xFF};
-    m_Overlays[OverlayType::OverlayStatusUpdate].fontSize = 36;
+    // Nhắc giờ và cảnh báo mạng viết tiếng Việt có dấu: ModeSeven không có glyph nên dùng
+    // Be Vietnam Pro (SIL OFL, xem BeVietnamPro-OFL.txt).
+    m_Overlays[OverlayType::OverlayStatusUpdate].fontData = Path::readDataFile("BeVietnamPro-SemiBold.ttf");
+    m_Overlays[OverlayType::OverlayStatusUpdate].color = {0xFF, 0xFF, 0xFF, 0xFF};
+    m_Overlays[OverlayType::OverlayStatusUpdate].fontSize = 30;
 
     // While TTF will usually not be initialized here, it is valid for that not to
     // be the case, since Session destruction is deferred and could overlap with
@@ -131,14 +132,15 @@ void OverlayManager::notifyOverlayUpdated(OverlayType type)
 
     // Construct the required font to render the overlay
     if (m_Overlays[type].font == nullptr) {
-        if (m_FontData.isEmpty()) {
+        const QByteArray& fontData = m_Overlays[type].fontData;
+        if (fontData.isEmpty()) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                          "SDL overlay font failed to load");
             return;
         }
 
-        // m_FontData must stay around until the font is closed
-        m_Overlays[type].font = TTF_OpenFontRW(SDL_RWFromConstMem(m_FontData.constData(), m_FontData.size()),
+        // fontData must stay around until the font is closed
+        m_Overlays[type].font = TTF_OpenFontRW(SDL_RWFromConstMem(fontData.constData(), fontData.size()),
                                                1,
                                                m_Overlays[type].fontSize);
         if (m_Overlays[type].font == nullptr) {

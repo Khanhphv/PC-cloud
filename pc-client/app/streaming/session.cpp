@@ -219,7 +219,7 @@ void Session::refreshStatusOverlay()
         if (!text.isEmpty()) {
             text += '\n';
         }
-        text += warning == 2 ? "Slow connection to PC\nReduce your bitrate" : "Poor connection to PC";
+        text += warning == 2 ? "Mạng chậm\nGiảm bitrate trong Cài đặt" : "Mạng chập chờn";
     }
     if (text.isEmpty()) {
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
@@ -1627,7 +1627,7 @@ void Session::notifyMouseEmulationMode(bool enabled)
 
     // We re-use the status update overlay for mouse mode notification
     if (m_MouseEmulationRefCount > 0) {
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Gamepad mouse mode active\nLong press Start to deactivate");
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Đang dùng tay cầm làm chuột\nGiữ nút Start để tắt");
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
     }
     else {
