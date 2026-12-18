@@ -371,3 +371,95 @@ func TestComposePendingActivation(t *testing.T) {
 		t.Fatalf("đã kích hoạt: %+v", st)
 	}
 }
+
+func TestSessionShownFromPhase(t *testing.T) {
+	now := time.Unix(1000, 0)
+	off := false
+	server := func(phase string) *ServerStatus {
+		status := "Sẵn sàng"
+		if phase == "dirty" {
+			status = "Cần xử lý"
+		}
+		return &ServerStatus{Status: status, Phase: phase, Until: now.UnixMilli() + 43*60_000 + 10, Attempt: "7f3a9c0e21b4ffff"}
+	}
+	present := func(in Inputs) (State, View) {
+		in.Conn, in.Pilot = ConnConnected, true
+		st := Compose(in)
+		st.Updated = now.Unix()
+		var tr Tracker
+		return st, tr.Present(&st, now)
+	}
+	for _, c := range []struct{ phase, level, view, detail string }{
+		{"", LevelReady, LevelReady, "Sẵn sàng"},
+		{"armed", LevelReady, ViewRented, "Đang thuê · chờ người thuê vào máy"},
+		{"running", LevelReady, ViewRented, "Đang thuê · còn 43 phút"},
+		{"cleanup", LevelReady, ViewCleaning, "Chờ dọn máy · đang ngắt phiên"},
+		{"dirty", LevelAttention, ViewCleaning, "Chờ dọn máy · kiểm tra desktop rồi xác nhận trên web"},
+	} {
+		st, v := present(Inputs{Host: healthyHost(), Server: server(c.phase)})
+		if st.Level != c.level || v.Level != c.view || v.Detail != c.detail {
+			t.Errorf("%q: state=%s (tray cũ phải đọc được), view=%s %q", c.phase, st.Level, v.Level, v.Detail)
+		}
+	}
+	// Lỗi trên máy nặng hơn trạng thái thuê.
+	broken := healthyHost()
+	broken.Sunshine.Running = false
+	for _, phase := range []string{"running", "dirty"} {
+		if _, v := present(Inputs{Host: broken, Server: server(phase)}); v.Level != LevelAttention || !strings.Contains(v.Detail, "Sunshine") {
+			t.Errorf("%s: lỗi Sunshine phải được ưu tiên: %+v", phase, v)
+		}
+	}
+	// Mất kết nối: không giữ phase cũ.
+	st := Compose(Inputs{Conn: ConnDisconnected, Host: healthyHost(), Server: server("running")})
+	if st.Phase != "" || st.Until != 0 {
+		t.Errorf("mất kết nối phải bỏ phase: %+v", st)
+	}
+	// Agent ngừng ghi file khi đang thuê.
+	st, _ = present(Inputs{Host: healthyHost(), Server: server("running")})
+	st.Updated = now.Unix() - StaleAfter - 1
+	tr := Tracker{started: now.Add(-time.Hour)}
+	if v := tr.Present(&st, now); v.Level != LevelOffline || v.Until != 0 {
+		t.Errorf("agent không phản hồi: %+v", v)
+	}
+	if _, v := present(Inputs{Host: healthyHost(), Server: &ServerStatus{Status: "Sẵn sàng", Enabled: &off}}); v.Level != LevelReady || !strings.Contains(v.Detail, "đang tắt cho thuê") {
+		t.Errorf("tắt cho thuê: %+v", v)
+	}
+	if LevelOf("Đang thuê") != "" {
+		t.Error("mức chỉ để hiển thị không được đi vào state.json")
+	}
+}
+
+func TestNotifySession(t *testing.T) {
+	var tr Tracker
+	tr.Notify(View{Level: LevelReady})
+	if n := tr.Notify(View{Level: ViewRented, Passing: true}); n.Title != "" {
+		t.Fatalf("mới giữ máy chưa báo: %+v", n)
+	}
+	until := time.Date(2026, 12, 18, 12, 2, 0, 0, time.Local)
+	if n := tr.Notify(View{Level: ViewRented, Until: until.UnixMilli()}); !strings.Contains(n.Text, "12:02") || n.Warning {
+		t.Fatalf("bắt đầu phiên: %+v", n)
+	}
+	if n := tr.Notify(View{Level: ViewRented}); n.Title != "" {
+		t.Fatalf("đang thuê không báo lại: %+v", n)
+	}
+	tr.Notify(View{Level: ViewCleaning, Passing: true})
+	if n := tr.Notify(View{Level: ViewCleaning}); !strings.Contains(n.Title, "hãy dọn máy") {
+		t.Fatalf("cần dọn: %+v", n)
+	}
+	if n := tr.Notify(View{Level: LevelReady}); n.Title == "" {
+		t.Fatal("dọn xong phải báo sẵn sàng")
+	}
+}
+
+func TestManageLink(t *testing.T) {
+	st := &State{AgentID: "pc 1&x", Manage: "https://s.example/owner"}
+	if got := ManageLink(st, true); got != "https://s.example/owner?pc=pc+1%26x&action=clean" || !SafeLink(got) {
+		t.Error(got)
+	}
+	if got := ManageLink(&State{Manage: st.Manage}, true); got != st.Manage {
+		t.Error("không có mã máy thì mở trang chung: " + got)
+	}
+	if ManageLink(&State{AgentID: "a", Manage: "file:///c"}, false) != "" || ManageLink(nil, false) != "" {
+		t.Error("link không an toàn phải rỗng")
+	}
+}

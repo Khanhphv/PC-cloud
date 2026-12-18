@@ -66,6 +66,12 @@ jobs:
           go run . -download-sunshine $out.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # powershell 5.1 (không phải pwsh): đúng bản mà bộ cài chạy trên máy chủ máy.
+      - name: Test PCCloudAgentSetup.cmd (download only)
+        if: matrix.module == 'pc-agent'
+        shell: powershell
+        run: ./.github/scripts/test-agent-setup.ps1
+
       - name: Upload PC Agent
         if: matrix.module == 'pc-agent'
         uses: actions/upload-artifact@v4

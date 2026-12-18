@@ -75,6 +75,14 @@ func safeText(s string) string {
 	return Redact(s)
 }
 
+// shortAttempt: 12 ký tự đầu, đúng dạng web và app hiện cho người dùng.
+func shortAttempt(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}
+
 // CheckMark: ký hiệu hiển thị cho mức của 1 mục kiểm tra.
 func CheckMark(level string) string {
 	switch level {
@@ -107,6 +115,9 @@ func Diagnostics(st State, view View, logTail []string, now time.Time) string {
 		fmt.Fprintf(&b, "Tài khoản: %s\n", st.Account)
 	}
 	fmt.Fprintf(&b, "Trạng thái: %s\n", safeText(view.Detail))
+	if st.Attempt != "" {
+		fmt.Fprintf(&b, "Mã lần kết nối: %s\n", shortAttempt(st.Attempt))
+	}
 	if st.Updated > 0 {
 		fmt.Fprintf(&b, "Agent cập nhật lần cuối: %s\n", time.Unix(st.Updated, 0).Format("2006-01-02 15:04:05"))
 	}

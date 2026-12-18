@@ -4,6 +4,12 @@
 
 ## 2026-12-18
 
+- **Bộ cài `pc-agent-v0.5.0` dừng giữa chừng:** `install-release.ps1` gán `$trayExe` đè tham số `$TrayExe` (PowerShell không phân biệt hoa thường) nên chép tray lên chính nó. Đã sửa + thêm kiểm tra trong `test-agent-setup.ps1`; cần phát hành bản agent mới.
+- **Overlay nhắc giờ và cảnh báo mạng trong stream đổi sang tiếng Việt có dấu, font Be Vietnam Pro (SIL OFL, nhúng trong app)**; overlay thông số giữ ModeSeven. Thay quyết định "chữ không dấu" bên dưới.
+- **API phiên pilot thêm field, không đổi field cũ:** `offers[].ram_mb`, `trial`, `name`, `minutes`; `pilot.status` thêm `phase`, `until`, `attempt`, `enabled`. App/tray cũ và mới chạy được với server cũ/mới.
+- **Tray không gửi lệnh "đã dọn"/"mở cho thuê", chỉ mở đúng PC trên web:** người thuê điều khiển chính desktop đó, phần mềm họ để lại có thể tự bấm xác nhận.
+- **Số liệu "Lên hình hôm nay" tính từ `attempt_events`, không từ `pilot_sessions`** (giữ lại cùng PC thì dòng phiên cũ bị ghi đè); khách tự hủy không tính là lỗi.
+- **Web `/app/` đổi từ Cloudscape tối sang Mantine 9 sáng, cam `#ff5a1f`; bỏ web cho người thuê (chỉ dùng app)** (người dùng chốt theo bản thiết kế trên canvas, trang "Mantine · Hướng 2"). Làm trên nhánh `feat/web-mantine`. Chữ trên nút cam là màu mực: trắng chỉ đạt 3:1.
 - **MSI client cài thẳng (không qua bundle) phải tự có mặc định `ADDDESKTOPSHORTCUT=1`**: thiếu thì lỗi 1406 ghi `DesktopShortcutInstallState`. CI cài thử MSI (`.github/scripts/smoke-install-msi.ps1`) ở build client và trước khi phát hành. Phát hành `pc-client-v0.3.1`.
 - **Review Opus nhánh agent-enroll → sửa trước khi phát hành:** dọn rác enroll không xoá PC đã từng kết nối (chống chiếm `agent_id`), claim đổi khi gia hạn token/gỡ máy, rate limit enroll 300/phút theo IP (IPv6 theo /64) + agent theo `Retry-After`. Còn để sau: ký `PCCloudAgentSetup.cmd` (hiện chỉ GitHub bảo đảm file này, 3 file bên trong ghim SHA-256).
 - **Server tự đọc GitHub Releases (`PC_CLOUD_RELEASE_REPO`, mặc định `Khanhphv/PC-cloud`, 10 phút/lần), chỉ nhận descriptor ký đúng khóa và đúng phiên bản tag; `RELEASE_CATALOG` vẫn ghi đè.** Khóa công khai mặc định nằm trong `main.ts`. Link tải cố định `/download/agent-setup`, `/download/client`.
