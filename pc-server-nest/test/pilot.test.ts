@@ -10,6 +10,7 @@ import { test, TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createApp } from '../src/app';
+import { AttemptEvents } from '../src/pilot/attempt-events';
 import { PeerRateLimit, peerKey } from '../src/hosts/agent-enroll.controller';
 import { migrateGoDatabase } from '../src/migrate-go-db';
 import { resetFromCli } from '../src/reset-admin-password';
@@ -398,7 +399,8 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
 
   const catalog = await renter('/session?catalog=1');
   assert.equal(catalog.status, 200);
-  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000, gpu: '', rtt_ms: null }]);
+  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000, gpu: '', ram_mb: 16384, rtt_ms: null }]);
+  assert.equal(catalog.body.trial, 'closed', 'tắt đăng ký tự do: app không hiện lượt thử tự động');
   assert.equal(catalog.body.status, 'available');
   assert.equal((await admin('/admin/grants', 'POST', { discord: '300', agent: 'host-1', request: 'request-again-00000' })).status, 409);
 
@@ -415,6 +417,8 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
   assert.equal(arming.attempt, attempt);
   agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: arming }));
   await eventually(async () => assert.equal((await winner('/session')).body.status, 'pending'));
+  const held = (await winner('/session')).body;
+  assert.deepEqual([held.name, held.minutes], ['Máy A', 30], 'app hiện tên PC và thời lượng của lượt');
 
   // Ghép nối Moonlight qua agent trong lần kết nối đang giữ.
   const pairing = winner('/pair', 'POST', { pin: '1234', attempt, attempt_id: '11111111-2222-4333-8444-555555555555' });
@@ -445,6 +449,16 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
   const sessions = (await admin('/admin/sessions')).body;
   assert.equal(sessions[0].attempt, attempt);
   assert.equal(sessions[0].phase, 'running');
+  assert.ok(sessions[0].reserved_at > 0 && sessions[0].frame_at >= sessions[0].reserved_at, 'có mốc giữ máy và hình đầu');
+  assert.equal(sessions[0].ended_by, '');
+  const winnerId = sessions[0].discord_id;
+  assert.equal((await admin('/admin/pcs/host-1/refresh', 'POST')).status, 409, 'quản trị không chen lệnh vào phiên đang chơi');
+  const recent = (await admin('/admin/pcs/host-1/events')).body;
+  assert.equal(recent[0].kind, 'running');
+  assert.equal(recent[0].attempt, attempt);
+  assert.equal((await admin('/admin/pcs/host-1/metrics?hours=6')).status, 200);
+  for (const path of ['events', 'metrics']) assert.equal((await owner(`/admin/pcs/host-1/${path}`)).status, 403);
+  assert.equal((await admin(`/admin/grants/${winnerId}/host-1`, 'DELETE')).status, 409, 'lượt đang dùng');
   assert.equal((await admin(`/admin/sessions/${attempt}/stop`, 'POST')).status, 200);
   const cleanup = await lastLease(agent, 'cleanup');
   agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: { ...cleanup, committed: cleanup.until } }));
@@ -454,6 +468,15 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
     assert.equal(pcs[0].state, 'needs_action');
     return pcs;
   });
+  // Tray nhận phase để hiện "Chờ dọn máy"; status/advice cho agent cũ giữ nguyên.
+  health(agent);
+  await eventually(() => {
+    const tray = agent.messages.filter((m) => m.type === 'pilot.status').at(-1)!.data;
+    assert.equal(tray.phase, 'dirty');
+    assert.equal(tray.attempt, attempt);
+    assert.equal(tray.enabled, true);
+    assert.equal(tray.status, 'Cần xử lý');
+  });
   assert.equal((await owner('/host/pcs/host-1/clean', 'POST', { attempt: 'other' })).status, 403);
   assert.equal((await owner('/host/pcs/host-1/clean', 'POST', { attempt: dirty.lease.attempt })).status, 200);
   assert.equal((await owner('/host/pcs')).body[0].lease, null);
@@ -462,8 +485,68 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
   assert.equal(after.status, 'available');
   assert.deepEqual(after.offers.map((offer: { agent: string }) => offer.agent), ['host-1'], 'PC quay lại danh sách sau khi dọn');
 
+  assert.equal((await admin('/admin/sessions')).body.find((s: { attempt: string }) => s.attempt === attempt).ended_by, 'stop');
+  assert.equal((await admin(`/admin/grants/${winnerId}/host-1`, 'DELETE')).status, 409, 'lượt đã dùng');
+
   const timeline = (await admin(`/admin/attempts/${attempt}/events`)).body.map((e: { kind: string }) => e.kind);
   for (const kind of ['reserve', 'armed', 'pair', 'frame', 'running', 'stop', 'dirty', 'clean']) assert.ok(timeline.includes(kind), kind);
+});
+
+test('admin takes back an unused grant but not one whose PC is still held or uncleaned', { timeout: 20_000 }, async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const { url, db, admin, owner, agent, renter, renter2 } = await rentablePc(t);
+  assert.equal((await owner('/admin/grants/300/host-1', 'DELETE')).status, 403);
+  assert.equal((await web(url, 'x')('/admin/grants/300/host-1', 'DELETE')).status, 401);
+  assert.equal((await admin('/admin/grants/300/host-9', 'DELETE')).status, 404);
+
+  assert.equal((await admin('/admin/grants/300/host-1', 'DELETE')).status, 200);
+  assert.equal((await admin('/admin/grants/300/host-1', 'DELETE')).status, 404);
+  assert.deepEqual((await admin('/admin/grants')).body.map((g: { discord_id: string }) => g.discord_id), ['301']);
+  assert.equal((await renter('/session/reserve?agent=host-1', 'POST')).status, 403);
+
+  // Đang giữ máy, rồi hủy nhưng chủ máy chưa xác nhận sạch: chưa thu được.
+  const held = await renter2('/session/reserve?agent=host-1', 'POST');
+  assert.equal(held.status, 200);
+  assert.equal((await admin('/admin/grants')).body[0].phase, 'arming');
+  assert.equal((await admin('/admin/grants/301/host-1', 'DELETE')).status, 409);
+  assert.equal((await renter2('/session/cancel?attempt=' + held.body.attempt, 'POST')).status, 200);
+  const cleanup = await lastLease(agent, 'cleanup');
+  agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: cleanup }));
+  await eventually(async () => assert.equal((await owner('/host/pcs')).body[0].lease?.phase, 'dirty'));
+  assert.equal((await admin('/admin/grants/301/host-1', 'DELETE')).status, 409);
+  assert.equal((await owner('/host/pcs/host-1/clean', 'POST', { attempt: held.body.attempt })).status, 200);
+  assert.equal((await admin('/admin/grants/301/host-1', 'DELETE')).status, 200, 'hủy trước khi có hình: lượt còn nguyên');
+
+  const [session] = (await admin('/admin/sessions')).body;
+  assert.equal(session.attempt, held.body.attempt, 'phiên vẫn còn trong lịch sử');
+  assert.equal(session.frame_at, 0);
+  assert.equal(session.ended_by, 'cancel');
+
+  // Tổng quan: khách hủy không tính là lỗi. Thêm 1 lần lên hình, 1 lần không có hình, 1 lần hôm qua.
+  const noon = Date.UTC(2099, 11, 18, 5, 30); // 12:30 giờ Việt Nam, xa hiện tại để không lẫn sự kiện thật
+  const event = (attempt: string, kind: string, at: number) =>
+    db.prepare("INSERT INTO attempt_events(attempt,agent,source,kind,detail,at_ms) VALUES(?,'host-1','server',?,'',?)").run(attempt, kind, at);
+  event('framed', 'reserve', noon); event('framed', 'frame', noon + 4000);
+  event('black', 'reserve', noon); event('black', 'expired', noon + 120_000);
+  event('quit', 'reserve', noon); event('quit', 'cancel', noon + 1000);
+  event('before', 'reserve', noon - 13 * 3600_000); event('before', 'frame', noon - 13 * 3600_000 + 1000);
+  const day = new AttemptEvents({ connection: db } as never).today(noon + 3600_000);
+  assert.deepEqual([day.framed, day.failed, day.canceled, day.first_frame_ms], [1, 1, 1, 4000]);
+  assert.deepEqual(day.hours[12], { framed: 1, failed: 1 });
+  assert.equal((await admin('/admin/overview')).status, 200);
+  assert.equal((await owner('/admin/overview')).status, 403);
+  assert.equal((await admin('/admin/grants', 'POST', { discord: '301', agent: 'host-1', request: 'request-301-again-00' })).status, 200);
+});
+
+test('taking back an automatic trial uses it up', { timeout: 20_000 }, async (t) => {
+  const { url, db } = await pilotServer(t, { openSignup: true });
+  const admin = web(url, (await webLogin(url, 'admin-code')).session!);
+  const strangerWeb = web(url, (await webLogin(url, 'stranger-code')).session!);
+  db.prepare('INSERT INTO pilot_grants SELECT renter,?,30 FROM pilot_discord_accounts WHERE discord_id=?').run('host-1', '999');
+  db.prepare('INSERT INTO pilot_signup_trials(discord,renter,agent) SELECT discord_id,renter,? FROM pilot_discord_accounts WHERE discord_id=?').run('host-1', '999');
+  assert.equal((await strangerWeb('/renter/overview')).body.trial, 'available');
+  assert.equal((await admin('/admin/grants/999/host-1', 'DELETE')).status, 200);
+  assert.equal((await strangerWeb('/renter/overview')).body.trial, 'used');
 });
 
 test('renter ends the session early, client login slides for 30 days and logout revokes it', async (t) => {
@@ -566,6 +649,7 @@ test('open signup gives any Discord account one free trial on any PC and keeps r
   assert.equal(login.status, 200);
   const renter = client(url, login.token);
   assert.deepEqual(await pcs(renter), [['host-1', 30], ['host-2', 20]]);
+  assert.equal((await renter('/session?catalog=1')).body.trial, 'available');
 
   // Giữ host-1 bằng lượt tự động; đang giữ thì không giữ thêm máy khác.
   const first = await renter('/session/reserve?agent=host-1', 'POST');
@@ -640,13 +724,21 @@ test('SPA is served under /app with a strict CSP and asset paths cannot escape t
   const page = await fetch(url + '/app/host');
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy')!, /script-src 'self'/);
-  // Font Cloudscape nhúng base64 trong CSS: thiếu data: thì trình duyệt chặn font.
-  assert.match(page.headers.get('content-security-policy')!, /font-src 'self' data:/);
+  assert.match(page.headers.get('content-security-policy')!, /font-src 'self';/);
   const asset = await fetch(url + '/app/assets/app-1.js');
   assert.equal(asset.headers.get('content-type'), 'text/javascript; charset=utf-8');
   assert.equal((await fetch(url + '/app/assets/..%2F..%2Fpilot.db')).status, 404);
-  assert.equal((await fetch(url + '/', { redirect: 'manual' })).headers.get('location'), '/app/');
-  assert.equal((await fetch(url + '/owner', { redirect: 'manual' })).headers.get('location'), '/app/host');
+  const landing = await fetch(url + '/', { redirect: 'manual' });
+  assert.equal(landing.status, 200, 'trang giới thiệu, không chuyển sang đăng nhập');
+  assert.match(await landing.text(), /id="root"/);
+  assert.equal(landing.headers.get('content-security-policy'), page.headers.get('content-security-policy'));
+  assert.deepEqual(await (await fetch(url + '/api/web/info')).json(), { open_signup: false });
+  const ownerLink = async (query: string) => (await fetch(url + '/owner' + query, { redirect: 'manual' })).headers.get('location');
+  assert.equal(await ownerLink(''), '/app/host');
+  assert.equal(await ownerLink('?pc=host-1&action=clean&next=https://evil.example'), '/app/host?pc=host-1&action=clean');
+  assert.equal(await ownerLink('?pc=' + encodeURIComponent('a b&action=x#/') + '&action=xoa'), '/app/host?pc=a%20b%26action%3Dx%23%2F');
+  assert.equal(await ownerLink('?pc=a&pc=b'), '/app/host', 'lặp tham số thì bỏ');
+  assert.equal(await ownerLink('?action=clean'), '/app/host');
   process.env.PC_CLOUD_WEB_DIR = join(dir, 'missing');
   assert.equal((await fetch(url + '/app/')).status, 503);
 });

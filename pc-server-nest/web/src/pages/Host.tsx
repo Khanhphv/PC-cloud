@@ -1,215 +1,248 @@
-import Alert from '@cloudscape-design/components/alert';
-import Box from '@cloudscape-design/components/box';
-import Button from '@cloudscape-design/components/button';
-import ColumnLayout from '@cloudscape-design/components/column-layout';
-import Container from '@cloudscape-design/components/container';
-import ExpandableSection from '@cloudscape-design/components/expandable-section';
-import Form from '@cloudscape-design/components/form';
-import FormField from '@cloudscape-design/components/form-field';
-import Header from '@cloudscape-design/components/header';
-import Input from '@cloudscape-design/components/input';
-import KeyValuePairs from '@cloudscape-design/components/key-value-pairs';
-import SpaceBetween from '@cloudscape-design/components/space-between';
-import StatusIndicator from '@cloudscape-design/components/status-indicator';
-import Toggle from '@cloudscape-design/components/toggle';
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { Anchor, Button, Group, Modal, NumberInput, Paper, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
+import { FormEvent, useState } from 'react';
 import { api } from '../api';
-import { formatTime, formatVnd, phaseLabel, readiness, stateLabel } from '../lib/format';
-import { Badge, DataTable, Empty, ErrorText, Notice, Page, useAction, useConfirm, usePoll } from '../ui';
-import { LineChart } from './Chart';
-
-export interface Pc {
-  agent: string; name: string; hostname: string; owner: string; cpu: string; gpu: string; ram_mb: number;
-  price: number; minutes: number; enabled: boolean; agent_version: string; sunshine_version: string;
-  connect_mode: string; last_seen: number; lease: { attempt: string; phase: string; until: number } | null;
-  online: boolean; ready: boolean; state: string; status: string; advice: string;
-}
-
-interface Metric { time: string; cpu_pct: number | null; gpu_util: number | null; rtt_avg_ms: number | null; idle_sec: number | null }
-interface Network { time: string; public_ip: string; isp: string; nat_mapping: string; down_mbps: number; up_mbps: number; ping_ms: number }
-
-const connectLabels: Record<string, string> = { public: 'IP public', tailscale: 'Tailscale', none: 'Chưa có đường vào' };
+import { Icon } from '../icons';
+import { formatVnd } from '../lib/format';
+import { countGroups, Pc, pcGroup, pcReason, pcSpecs, runEach } from '../lib/pcs';
+import { filterRows } from '../lib/table';
+import { BulkBar, Callout, DataTable, ErrorText, InlineNumber, Notice, Page, Section, SidePanel, Stat, useConfirm, usePoll } from '../ui';
+import { CleanModal } from './HostClean';
+import { PcDetails, PcPill } from './PcPanel';
 
 // Link cố định tới bộ cài 1 chạm của bản mới nhất (server chuyển tới GitHub Releases).
 const setupUrl = '/download/agent-setup';
+type Settings = Partial<Pick<Pc, 'name' | 'price' | 'minutes' | 'enabled'>>;
 
 export function HostPage() {
   const { data, error, refresh } = usePoll(() => api<Pc[]>('/host/pcs'), 10_000);
   // ?new=<agent>: vừa kích hoạt PC từ tray (server chuyển về đây sau đăng nhập Discord).
-  const fresh = new URLSearchParams(location.search).get('new') ?? '';
+  // ?pc=<agent>[&action=clean]: tray mở đúng PC / màn dọn máy.
+  const [link] = useState(() => {
+    const query = new URLSearchParams(location.search);
+    return { fresh: query.get('new') ?? '', pc: query.get('pc') ?? '', clean: query.get('action') === 'clean' };
+  });
+  const [open, setOpen] = useState<string | undefined>(link.fresh || (link.clean ? '' : link.pc) || undefined);
+  const [cleaning, setCleaning] = useState<string | undefined>(link.clean ? link.pc : undefined);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+  const [pricing, setPricing] = useState(false);
+  const { ask, modal } = useConfirm();
+  // Bảng này nhiều cột: chỉ đặt khung chi tiết cạnh bảng khi màn rất rộng, còn lại mở đè lên.
+  const wide = useMediaQuery('(min-width: 1680px)', true, { getInitialValueInEffect: false });
+  const narrow = useMediaQuery('(max-width: 767px)', false, { getInitialValueInEffect: false });
+
+  const rows = data && filterRows(data, query);
+  const selected = data?.find((pc) => pc.agent === open);
+  const dirty = data?.filter((pc) => pc.lease?.phase === 'dirty') ?? [];
+  const toClean = dirty.find((pc) => pc.agent === cleaning);
+  const targets = rows?.filter((pc) => picked.has(pc.agent)) ?? [];
+  const counts = data && countGroups(data);
+
+  // Đóng khung thì bỏ tham số trên URL, để tải lại trang không mở lại.
+  const clearLink = () => { if (location.search) history.replaceState(null, '', location.pathname); };
+  const each = async (list: Pc[], work: (pc: Pc) => Promise<unknown>, done: string) => {
+    setBusy(true);
+    let ok = false;
+    try {
+      const result = await runEach(list, (i) => work(list[i]), done);
+      setMessage(result);
+      ok = result.ok;
+      // Mở khóa sau khi có dữ liệu mới: thao tác kế tiếp gửi kèm giá trị hiện tại của PC.
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+    return ok;
+  };
+  // API nhận cả 4 giá trị nên gửi kèm giá trị hiện tại của những mục không đổi.
+  const save = (list: Pc[], change: Settings) => each(list, (pc) => api(`/host/pcs/${encodeURIComponent(pc.agent)}`, 'PUT', {
+    name: pc.name, price: pc.price, minutes: pc.minutes, enabled: pc.enabled, ...change,
+  }), 'Đã lưu');
+  const command = (list: Pc[], name: 'network-test' | 'refresh') =>
+    void each(list, (pc) => api(`/host/pcs/${encodeURIComponent(pc.agent)}/${name}`, 'POST'), name === 'refresh' ? 'Đã yêu cầu kiểm tra Sunshine trên' : 'Đã gửi lệnh test mạng tới');
+  const release = async (pc: Pc) => {
+    if (!await ask('Gỡ máy', <>Gỡ <b>{pc.name}</b> khỏi tài khoản? PC ngừng cho thuê và về trạng thái chưa kích hoạt; muốn dùng lại thì đăng nhập Discord trên khay hệ thống của PC đó.</>, 'Gỡ máy', true)) return;
+    if (await each([pc], () => api(`/host/pcs/${encodeURIComponent(pc.agent)}`, 'DELETE'), 'Đã gỡ')) setOpen(undefined);
+  };
+  const action = (pc: Pc) => pc.lease?.phase === 'dirty'
+    ? <Button size="xs" onClick={() => setCleaning(pc.agent)}>Xác nhận sạch</Button>
+    : <Button size="xs" variant="default" onClick={() => setOpen(pc.agent)}>Chi tiết</Button>;
+
   return (
-    <Page title="PC của tôi" description={!!data?.length &&
-      <>Thêm PC khác: <a href={setupUrl}>tải bộ cài</a> và chạy trên PC đó.</>}>
+    <Page title="PC của tôi" description={data?.length ? `${data.length} PC. Sửa giá và bật tắt cho thuê ngay tại đây.` : undefined}
+      actions={!!data?.length && <Button component="a" href={setupUrl} variant="default">Tải bộ cài cho PC mới</Button>}>
+      {modal}
+      {toClean && (
+        <CleanModal key={toClean.lease?.attempt} pc={toClean} onClose={() => { setCleaning(undefined); clearLink(); }} onDone={() => {
+          setCleaning(undefined); clearLink();
+          setMessage({ ok: true, text: `Đã xác nhận ${toClean.name} sạch. ${toClean.enabled ? 'PC quay lại danh sách cho thuê.' : 'PC đang tắt cho thuê.'}` });
+          void refresh();
+        }} />
+      )}
+      {pricing && <PriceModal pcs={targets} onClose={() => setPricing(false)} onSave={(price) => { setPricing(false); void save(targets, { price }); }} />}
       <ErrorText>{error}</ErrorText>
-      {!data ? <Container><Empty>Đang tải…</Empty></Container> : data.length === 0
-        ? <Onboarding />
-        : data.map((pc) => <PcCard key={pc.agent} pc={pc} fresh={pc.agent === fresh} onChange={refresh} />)}
+      {cleaning && data && !toClean && (
+        <Callout tone="gray" onDismiss={() => { setCleaning(undefined); clearLink(); }}>PC này không còn chờ xác nhận sạch.</Callout>
+      )}
+      <Notice message={message} onDismiss={() => setMessage(undefined)} />
+      {!data ? (!error && <Text c="dimmed">Đang tải…</Text>) : data.length === 0 ? <Onboarding /> : (
+        <>
+          {dirty.map((pc) => (
+            <Callout key={pc.agent} tone="yellow" title={`${pc.name} đang chờ bạn dọn máy`}>
+              Kiểm tra desktop đã sạch rồi xác nhận để PC quay lại danh sách cho thuê.
+              <div><Button size="xs" mt="xs" onClick={() => setCleaning(pc.agent)}>Dọn máy</Button></div>
+            </Callout>
+          ))}
+          <div className="stats">
+            <Stat label="Sẵn sàng" value={counts?.ready} tone="green" />
+            <Stat label="Đang thuê" value={counts?.renting} tone="blue" />
+            <Stat label="Chờ dọn" value={counts?.cleaning} tone="yellow" />
+            <Stat label="Cần xử lý" value={counts?.needs_action} tone="red" />
+            <Stat label="Tắt cho thuê" value={counts?.closed} />
+            <Stat label="Offline" value={counts?.offline} />
+          </div>
+          {data.length > 5 && (
+            <TextInput w={300} maw="100%" aria-label="Lọc PC" placeholder="Lọc theo tên, GPU…" leftSection={<Icon name="search" size={16} />}
+              value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+          )}
+          <div className="with-panel">
+            <Stack gap="sm" className="panel-main">
+              {narrow ? rows?.map((pc) => (
+                <PcCard key={pc.agent} pc={pc} busy={busy} action={action(pc)} onEnable={(enabled) => void save([pc], { enabled })} />
+              )) : (
+                <>
+                  <BulkBar count={targets.length} noun="PC" onClear={() => setPicked(new Set())}>
+                    <Button size="xs" variant="default" disabled={busy} onClick={() => setPricing(true)}>Đặt giá…</Button>
+                    <Button size="xs" variant="default" disabled={busy} onClick={() => void save(targets, { enabled: true })}>Bật cho thuê</Button>
+                    <Button size="xs" variant="default" disabled={busy} onClick={() => void save(targets, { enabled: false })}>Tắt cho thuê</Button>
+                    <Button size="xs" variant="default" disabled={busy} onClick={() => command(targets, 'network-test')}>Test mạng</Button>
+                  </BulkBar>
+                  <DataTable items={rows} trackBy="agent" filter={false} selected={open} empty="Không có PC nào khớp."
+                    selection={{ picked, onChange: setPicked, label: (pc) => pc.name }} columns={[
+                      { id: 'name', header: 'Máy', sortingField: 'name', cell: (pc) => <><b>{pc.name}</b><div className="sub">{pcSpecs(pc)}</div></> },
+                      { id: 'state', header: 'Trạng thái', cell: (pc) => <PcPill pc={pc} />, sortingComparator: (a, b) => pcGroup(a).localeCompare(pcGroup(b)) },
+                      { id: 'reason', header: 'Phiên / lý do', cell: (pc) => pcReason(pc, Date.now(), true) },
+                      { id: 'price', header: 'Giá (đ/giờ)', sortingField: 'price', cell: (pc) => (
+                        <InlineNumber label={`Giá của ${pc.name}`} value={pc.price} min={0} disabled={busy} onSave={(price) => void save([pc], { price })} />
+                      ) },
+                      { id: 'minutes', header: 'Lượt thử (phút)', cell: (pc) => (
+                        <InlineNumber label={`Lượt thử của ${pc.name}`} value={pc.minutes} min={1} max={1440} width={76} disabled={busy} onSave={(minutes) => void save([pc], { minutes })} />
+                      ) },
+                      { id: 'enabled', header: 'Cho thuê', cell: (pc) => (
+                        <Switch aria-label={`Cho thuê ${pc.name}`} checked={pc.enabled} disabled={busy} onChange={(event) => void save([pc], { enabled: event.currentTarget.checked })} />
+                      ) },
+                      { id: 'act', header: '', cell: action },
+                    ]} />
+                </>
+              )}
+              <Text c="dimmed" fz={13}>Lượt thử mới chỉ áp dụng cho lượt cấp sau. Máy đang có phiên không gỡ được.</Text>
+            </Stack>
+            {selected && (
+              <SidePanel title="Chi tiết PC" wide={!!wide} onClose={() => { setOpen(undefined); clearLink(); }}>
+                <PcDetails key={selected.agent} pc={selected} scope="host">
+                  {selected.agent === link.fresh && (
+                    <Callout tone="green" title="PC đã được kích hoạt">
+                      {selected.enabled ? 'PC đang mở cho thuê.' : 'Đặt tên, giá rồi bật "Mở cho thuê" để người thuê thấy PC này.'}
+                    </Callout>
+                  )}
+                  <SettingsForm pc={selected} busy={busy} onSave={(change) => save([selected], change)} />
+                  <Group gap="xs">
+                    {selected.lease?.phase === 'dirty' && <Button onClick={() => setCleaning(selected.agent)}>Xác nhận sạch</Button>}
+                    <Button variant="default" disabled={busy || !selected.online || pcGroup(selected) === 'renting'} onClick={() => command([selected], 'refresh')}>Kiểm tra lại Sunshine</Button>
+                    <Button variant="default" disabled={busy || !selected.online || pcGroup(selected) === 'renting'} onClick={() => command([selected], 'network-test')}>Test mạng</Button>
+                    <Button variant="outline" color="#c4261b" disabled={busy || !!selected.lease} onClick={() => void release(selected)}>Gỡ máy</Button>
+                  </Group>
+                </PcDetails>
+              </SidePanel>
+            )}
+          </div>
+        </>
+      )}
     </Page>
+  );
+}
+
+// Điện thoại: mỗi PC một thẻ, đủ để xem trạng thái, bật tắt và xác nhận dọn.
+function PcCard({ pc, busy, action, onEnable }: { pc: Pc; busy: boolean; action: React.ReactNode; onEnable: (enabled: boolean) => void }) {
+  const reason = pcReason(pc, Date.now(), true);
+  return (
+    <Paper withBorder radius="lg" p="md" component="article">
+      <Group justify="space-between" wrap="nowrap" align="flex-start">
+        <div><b>{pc.name}</b><div className="sub">{pc.price ? `${formatVnd(pc.price)}/giờ` : 'Chưa đặt giá'} · thử {pc.minutes} phút</div></div>
+        <PcPill pc={pc} />
+      </Group>
+      {reason !== '—' && <Text fz={13} mt="xs">{reason}</Text>}
+      <Group justify="space-between" mt="sm">
+        <Switch label="Mở cho thuê" checked={pc.enabled} disabled={busy} onChange={(event) => onEnable(event.currentTarget.checked)} />
+        {action}
+      </Group>
+    </Paper>
+  );
+}
+
+function SettingsForm({ pc, busy, onSave }: { pc: Pc; busy: boolean; onSave: (change: Settings) => Promise<boolean> }) {
+  // Chỉ giữ mục đang sửa; mục khác theo dữ liệu mới nhất, để Lưu không ghi đè giá/bật tắt vừa đổi ở bảng.
+  const [edit, setEdit] = useState<{ name?: string; price?: string | number; minutes?: string | number; enabled?: boolean }>({});
+  const { name, price, minutes, enabled } = { name: pc.name, price: pc.price as string | number, minutes: pc.minutes as string | number, enabled: pc.enabled, ...edit };
+  const valid = !!name.trim() && price !== '' && Number(price) >= 0 && Number.isInteger(Number(minutes)) && Number(minutes) >= 1 && Number(minutes) <= 1440;
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!valid) return;
+    const change: Settings = {};
+    if (edit.name !== undefined) change.name = name.trim();
+    if (edit.price !== undefined) change.price = Number(price);
+    if (edit.minutes !== undefined) change.minutes = Number(minutes);
+    if (edit.enabled !== undefined) change.enabled = enabled;
+    if (await onSave(change)) setEdit({});
+  };
+  return (
+    <form onSubmit={(event) => void submit(event)}>
+      <Stack gap="xs">
+        <div className="eyebrow">Cấu hình cho thuê</div>
+        <TextInput label="Tên hiển thị" value={name} error={name.trim() ? undefined : 'Nhập tên hiển thị'} onChange={(event) => setEdit({ ...edit, name: [...event.currentTarget.value].slice(0, 100).join('') })} />
+        <Group grow align="flex-start">
+          <NumberInput label="Giá (đ/giờ)" min={0} thousandSeparator="." decimalSeparator="," value={price} onChange={(value) => { if (value !== price) setEdit({ ...edit, price: value }); }} />
+          <NumberInput label="Lượt thử (phút)" min={1} max={1440} allowDecimal={false} value={minutes} onChange={(value) => { if (value !== minutes) setEdit({ ...edit, minutes: value }); }} />
+        </Group>
+        <Switch label="Mở cho thuê" checked={enabled} onChange={(event) => setEdit({ ...edit, enabled: event.currentTarget.checked })} />
+        <div><Button type="submit" loading={busy} disabled={!valid}>Lưu</Button></div>
+      </Stack>
+    </form>
+  );
+}
+
+function PriceModal({ pcs, onClose, onSave }: { pcs: Pc[]; onClose: () => void; onSave: (price: number) => void }) {
+  const [price, setPrice] = useState<string | number>('');
+  return (
+    <Modal opened onClose={onClose} centered title={<b>Đặt giá cho {pcs.length} PC</b>} closeButtonProps={{ 'aria-label': 'Đóng' }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (price !== '') onSave(Number(price)); }}>
+        <NumberInput label="Giá (đ/giờ)" data-autofocus min={0} thousandSeparator="." decimalSeparator="," value={price} onChange={setPrice}
+          description={pcs.map((pc) => pc.name).join(', ')} />
+        <Group justify="flex-end" mt="lg" gap="xs">
+          <Button variant="default" onClick={onClose}>Huỷ</Button><Button type="submit" disabled={price === ''}>Lưu giá</Button>
+        </Group>
+      </form>
+    </Modal>
   );
 }
 
 // Chưa có PC: hướng dẫn 3 bước, không phải gõ token hay chờ quản trị duyệt.
 function Onboarding() {
   return (
-    <Container header={<Header variant="h2" description="PC Windows có GPU NVIDIA, chạy được game là cho thuê được."
-      actions={<Button variant="primary" href={setupUrl} iconName="download">Tải bộ cài</Button>}>Thêm PC đầu tiên</Header>}>
+    <Section title="Thêm PC đầu tiên" description="PC Windows có GPU NVIDIA, chạy được game là cho thuê được."
+      actions={<Button component="a" href={setupUrl}>Tải bộ cài</Button>}>
       <ol className="steps">
         <li><b>Tải bộ cài</b> <code>PCCloudAgentSetup.cmd</code> về PC muốn cho thuê.</li>
         <li><b>Nháy đúp</b> file đó và bấm <b>Yes</b> khi Windows hỏi quyền. Bộ cài tự cài PC Cloud Agent và Sunshine.</li>
         <li>Trình duyệt tự mở trang kích hoạt: <b>đăng nhập Discord</b> bằng chính tài khoản này. PC sẽ hiện ở đây để đặt tên, giá và bật cho thuê.</li>
       </ol>
-      <Box color="text-body-secondary" fontSize="body-s">
+      <Text c="dimmed" fz={13}>
         Lỡ đóng trình duyệt: bấm biểu tượng PC Cloud ở khay hệ thống của PC đó → Kích hoạt PC. Windows có thể cảnh báo file tải từ Internet:
-        bấm "More info" → "Run anyway".
-      </Box>
-    </Container>
-  );
-}
-
-function PcCard({ pc, fresh, onChange }: { pc: Pc; fresh: boolean; onChange: () => void }) {
-  const [form, setForm] = useState({ name: pc.name, price: String(pc.price), minutes: String(pc.minutes), enabled: pc.enabled });
-  const [monitoring, setMonitoring] = useState(false);
-  const [configOpen, setConfigOpen] = useState(fresh || !pc.enabled);
-  const { busy, message, run, clear } = useAction();
-  const { ask, modal } = useConfirm();
-  const card = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (fresh) card.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [fresh]);
-  const checks = readiness(pc);
-  const specs = [pc.cpu, pc.gpu, pc.ram_mb ? `${Math.round(pc.ram_mb / 1024)} GB RAM` : ''].filter(Boolean).join(' · ');
-  const minutes = Number(form.minutes);
-  const errors = {
-    name: !form.name.trim() ? 'Nhập tên hiển thị' : undefined,
-    price: form.price === '' || !(Number(form.price) >= 0) ? 'Giá phải là số ≥ 0' : undefined,
-    minutes: !(Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440) ? 'Số phút nguyên từ 1 đến 1440' : undefined,
-  };
-  const valid = !errors.name && !errors.price && !errors.minutes;
-
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    if (!valid) return;
-    void run(() => api(`/host/pcs/${encodeURIComponent(pc.agent)}`, 'PUT', {
-      name: form.name, price: Number(form.price), minutes, enabled: form.enabled,
-    }), 'Đã lưu cấu hình').then((ok) => ok && onChange());
-  };
-  const command = (name: 'network-test' | 'refresh', done: string) =>
-    void run(() => api(`/host/pcs/${encodeURIComponent(pc.agent)}/${name}`, 'POST'), done);
-  const release = async () => {
-    if (!await ask('Gỡ máy', <>Gỡ <b>{pc.name}</b> khỏi tài khoản? PC ngừng cho thuê và về trạng thái chưa kích hoạt; muốn dùng lại thì đăng nhập Discord trên khay hệ thống của PC đó.</>, 'Gỡ máy')) return;
-    if (await run(() => api(`/host/pcs/${encodeURIComponent(pc.agent)}`, 'DELETE'), 'Đã gỡ máy')) onChange();
-  };
-  const clean = () => void run(() => api(`/host/pcs/${encodeURIComponent(pc.agent)}/clean`, 'POST', { attempt: pc.lease?.attempt }),
-    'Đã xác nhận desktop sạch, PC quay lại danh sách cho thuê').then((ok) => ok && onChange());
-
-  return (
-    <div ref={card}>
-    {modal}
-    <Container header={
-      <Header variant="h2" description={specs || undefined} actions={
-        <SpaceBetween direction="horizontal" size="xs">
-          <Button disabled={busy || !pc.online} onClick={() => command('network-test', 'Đã gửi lệnh test mạng')}>Test mạng</Button>
-          <Button disabled={busy || !pc.online} onClick={() => command('refresh', 'Đã yêu cầu kiểm tra lại Sunshine')}>Kiểm tra lại Sunshine</Button>
-          <Button disabled={busy || !!pc.lease} onClick={() => void release()}>Gỡ máy</Button>
-        </SpaceBetween>
-      }>{pc.name}</Header>
-    }>
-      <SpaceBetween size="l">
-        {fresh && (
-          <Alert type="success" header="PC đã được kích hoạt">
-            {pc.enabled ? 'PC đang mở cho thuê.' : 'Đặt tên, giá rồi bật "Mở cho thuê" và bấm Lưu để người thuê thấy PC này.'}
-          </Alert>
-        )}
-        {(fresh || !pc.enabled || checks.some((check) => !check.ok)) && (
-          <ColumnLayout columns={checks.length} variant="text-grid">
-            {checks.map((check) => (
-              <div key={check.label}>
-                <Box variant="awsui-key-label">{check.label}</Box>
-                <StatusIndicator type={check.ok ? 'success' : check.pending ? 'pending' : 'warning'}>{check.text}</StatusIndicator>
-              </div>
-            ))}
-          </ColumnLayout>
-        )}
-        {pc.advice && <Alert type="warning" header={pc.status}>{pc.advice}</Alert>}
-        {pc.lease && (
-          <Alert type="info" header={phaseLabel(pc.lease.phase)}
-            action={pc.lease.phase === 'dirty' && <Button disabled={busy} onClick={clean}>Xác nhận đã khôi phục desktop sạch</Button>}>
-            {pc.lease.phase === 'running' ? `Hết hạn ${formatTime(pc.lease.until)}` : undefined}
-          </Alert>
-        )}
-        <Notice message={message} onDismiss={clear} />
-        <KeyValuePairs columns={4} items={[
-          { label: 'Trạng thái', value: <Badge state={pc.state}>{stateLabel(pc.state)}</Badge> },
-          { label: 'Đường kết nối', value: connectLabels[pc.connect_mode] ?? '—' },
-          { label: 'Agent', value: pc.agent_version || '—' },
-          { label: 'Sunshine', value: pc.sunshine_version || '—' },
-          { label: 'Lần cuối thấy', value: formatTime(pc.last_seen * 1000) },
-          { label: 'Giá hiện tại', value: `${formatVnd(pc.price)}/giờ` },
-        ]} />
-        <ExpandableSection headerText="Cấu hình cho thuê" variant="footer" expanded={configOpen}
-          onChange={({ detail }) => setConfigOpen(detail.expanded)}>
-          <form onSubmit={save}>
-            <Form actions={<Button variant="primary" formAction="submit" loading={busy} disabled={!valid}>Lưu</Button>}>
-              <ColumnLayout columns={4}>
-                <FormField label="Tên hiển thị" errorText={errors.name}>
-                  <Input value={form.name} onChange={({ detail }) => setForm({ ...form, name: [...detail.value].slice(0, 100).join('') })} />
-                </FormField>
-                <FormField label="Giá (VND/giờ)" errorText={errors.price}>
-                  <Input type="number" value={form.price} onChange={({ detail }) => setForm({ ...form, price: detail.value })} />
-                </FormField>
-                <FormField label="Lượt thử (phút)" constraintText="Chỉ áp dụng cho lượt cấp sau." errorText={errors.minutes}>
-                  <Input type="number" inputMode="numeric" value={form.minutes} onChange={({ detail }) => setForm({ ...form, minutes: detail.value })} />
-                </FormField>
-                <FormField label="Cho thuê">
-                  <Toggle checked={form.enabled} onChange={({ detail }) => setForm({ ...form, enabled: detail.checked })}>Mở cho thuê</Toggle>
-                </FormField>
-              </ColumnLayout>
-            </Form>
-          </form>
-        </ExpandableSection>
-        <ExpandableSection headerText="Giám sát" variant="footer" expanded={monitoring}
-          onChange={({ detail }) => setMonitoring(detail.expanded)}>
-          {monitoring && <Monitoring agent={pc.agent} />}
-        </ExpandableSection>
-      </SpaceBetween>
-    </Container>
-    </div>
-  );
-}
-
-// Chỉ mount khi mở khối "Giám sát" để không poll số liệu của PC không ai xem.
-function Monitoring({ agent }: { agent: string }) {
-  const id = encodeURIComponent(agent);
-  const metrics = usePoll(() => api<Metric[]>(`/host/pcs/${id}/metrics?hours=6`), 30_000);
-  const network = usePoll(() => api<Network[]>(`/host/pcs/${id}/network`), 60_000);
-  const rows = metrics.data ?? [];
-  const series = (key: keyof Metric) => rows.map((row) => ({ time: row.time, value: row[key] as number | null }));
-
-  return (
-    <SpaceBetween size="l">
-      <ColumnLayout columns={3}>
-        <LineChart title="CPU" unit="%" max={100} points={series('cpu_pct')} />
-        <LineChart title="GPU" unit="%" max={100} points={series('gpu_util')} />
-        <LineChart title="RTT tới server" unit=" ms" points={series('rtt_avg_ms')} />
-      </ColumnLayout>
-      <ExpandableSection headerText="Bảng số liệu (30 điểm gần nhất)">
-        <DataTable variant="embedded" filter={false} items={metrics.data && rows.slice(-30).reverse()} trackBy="time" empty="Chưa có số liệu." columns={[
-          { id: 'time', header: 'Thời điểm', cell: (r) => r.time },
-          { id: 'cpu', header: 'CPU %', cell: (r) => r.cpu_pct ?? '—' },
-          { id: 'gpu', header: 'GPU %', cell: (r) => r.gpu_util ?? '—' },
-          { id: 'rtt', header: 'RTT ms', cell: (r) => r.rtt_avg_ms ?? '—' },
-          { id: 'idle', header: 'Idle (giây)', cell: (r) => r.idle_sec ?? '—' },
-        ]} />
-      </ExpandableSection>
-      <DataTable title="Test mạng gần nhất" variant="embedded" filter={false} items={network.data?.slice(0, 5)} trackBy="time"
-        empty="Chưa có kết quả test mạng." columns={[
-          { id: 'time', header: 'Thời điểm', cell: (r) => r.time },
-          { id: 'ip', header: 'IP / nhà mạng', cell: (r) => `${r.public_ip} ${r.isp}` },
-          { id: 'nat', header: 'NAT', cell: (r) => r.nat_mapping || '—' },
-          { id: 'down', header: 'Tải xuống', cell: (r) => `${r.down_mbps ?? '—'} Mbps` },
-          { id: 'up', header: 'Tải lên', cell: (r) => `${r.up_mbps ?? '—'} Mbps` },
-          { id: 'ping', header: 'Ping', cell: (r) => `${r.ping_ms ?? '—'} ms` },
-        ]} />
-    </SpaceBetween>
+        bấm "More info" → "Run anyway". Không tải được thì <Anchor href={setupUrl} inherit>thử lại link này</Anchor>.
+      </Text>
+    </Section>
   );
 }

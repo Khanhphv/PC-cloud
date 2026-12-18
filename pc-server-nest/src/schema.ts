@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS attempt_events(
   at_ms INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attempt_events ON attempt_events(attempt, id);
+CREATE INDEX IF NOT EXISTS idx_attempt_events_agent ON attempt_events(agent, id);
+CREATE INDEX IF NOT EXISTS idx_attempt_events_kind ON attempt_events(kind, at_ms);
 `;
 
 export const pairingSchemaV1 = `

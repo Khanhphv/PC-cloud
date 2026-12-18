@@ -15,8 +15,31 @@ export function homePath(roles: Role[]): string {
 export function allowedSection(path: string, roles: Role[]): boolean {
   if (path.startsWith('/app/admin')) return roles.includes('admin');
   if (path.startsWith('/app/host')) return roles.includes('owner');
-  if (path.startsWith('/app/me')) return roles.includes('renter');
   return true;
+}
+
+export type AdminTab = 'overview' | 'sessions' | 'fleet' | 'grants' | 'users';
+
+// Mỗi mục quản trị có đường dẫn riêng (/app/admin/fleet...) để mở lại/gửi link được.
+export function adminTab(path: string): AdminTab | undefined {
+  const tab = /^\/app\/admin\/(overview|sessions|fleet|grants|users)\/?$/.exec(path)?.[1];
+  return tab as AdminTab | undefined;
+}
+
+// Đường dẫn thật cần mở: /app/ về trang của vai trò, /app/admin về mục đầu tiên.
+export function canonicalPath(path: string, roles: Role[]): string {
+  const target = path === '/app' || path === '/app/' ? homePath(roles) : path;
+  return target === '/app/admin' || target === '/app/admin/' ? '/app/admin/overview' : target;
+}
+
+// Link tray mở lúc chưa đăng nhập: chỉ nhớ đúng dạng server tạo ra (/owner), không nhận URL tùy ý.
+export function returnPath(saved: string | null, roles: Role[]): string | undefined {
+  return saved && roles.includes('owner') && /^\/app\/host\?pc=[^&#/\\]+(&action=clean)?$/.test(saved) ? saved : undefined;
+}
+
+// Discord ID dài 17–20 số: rút gọn để đọc nhanh, bản đầy đủ để ở title.
+export function shortId(id: string): string {
+  return id.length > 10 ? `${id.slice(0, 4)}…${id.slice(-4)}` : id;
 }
 
 export function formatVnd(value: number): string {
@@ -28,10 +51,12 @@ export function formatTime(ms: number): string {
   return new Date(ms).toLocaleString('vi-VN', { hour12: false, timeZone: 'Asia/Ho_Chi_Minh' });
 }
 
-export function formatRemaining(untilMs: number, now = Date.now()): string {
-  const seconds = Math.max(0, Math.round((untilMs - now) / 1000));
-  const minutes = Math.floor(seconds / 60);
-  return minutes >= 60 ? `${Math.floor(minutes / 60)} giờ ${minutes % 60} phút` : `${minutes} phút ${seconds % 60} giây`;
+// Bản ngắn cho bảng: "16:11 18/12".
+export function formatShort(ms: number): string {
+  if (!ms) return '—';
+  return new Date(ms).toLocaleString('vi-VN', {
+    hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', hour12: false, timeZone: 'Asia/Ho_Chi_Minh',
+  });
 }
 
 const phaseLabels: Record<string, string> = {
@@ -41,23 +66,6 @@ const phaseLabels: Record<string, string> = {
 
 export function phaseLabel(phase: string): string {
   return phaseLabels[phase] ?? (phase || 'Đã kết thúc');
-}
-
-const stateLabels: Record<string, string> = {
-  offline: 'Offline', renting: 'Đang cho thuê', needs_action: 'Cần xử lý', closed: 'Tắt cho thuê', ready: 'Sẵn sàng',
-};
-
-export function stateLabel(state: string): string {
-  return stateLabels[state] ?? state;
-}
-
-// Trạng thái 1 phiên trong lịch sử, theo cùng quy tắc với server (pilot-sessions.ts).
-export function sessionLabel(row: { deadline: number; wait_until: number; phase: string }, now = Date.now()): string {
-  if (row.phase) return phaseLabel(row.phase);
-  if (row.deadline > now) return 'Đang chơi';
-  if (row.deadline > 0) return 'Đã dùng';
-  if (row.wait_until > now) return 'Chờ hình đầu';
-  return 'Chưa dùng';
 }
 
 export function validDiscordId(value: string): boolean {

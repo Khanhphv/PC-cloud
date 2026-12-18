@@ -9,6 +9,7 @@ import { replyAsync } from '../pilot/pilot-client.controller';
 import { PilotHosts } from '../pilot/pilot-hosts';
 import { PilotLeases } from '../pilot/pilot-leases';
 import { PilotSessions } from '../pilot/pilot-sessions';
+import { Settings } from '../settings';
 import { PilotError } from '../pilot/transaction';
 import { Telemetry } from '../telemetry';
 import { WebAuth } from './web-auth';
@@ -37,7 +38,14 @@ export class WebApiController {
     private readonly queries: AgentQueries,
     private readonly telemetry: Telemetry,
     private readonly tokens: AgentTokens,
+    private readonly settings: Settings,
   ) {}
+
+  // Công khai: trang giới thiệu cần biết đăng ký tự do có bật không để ghi đúng về lượt thử.
+  @Get('info')
+  info(@Res() response: ServerResponse) {
+    return replyAsync(response, async () => ({ open_signup: this.settings.openSignup }));
+  }
 
   @Get('me')
   me(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
@@ -50,7 +58,7 @@ export class WebApiController {
     });
   }
 
-  // ---- Người thuê (/app/me) ----
+  // ---- Người thuê: web không còn trang này, giữ API để kiểm lượt thử (test/pilot.test.ts) ----
 
   @Get('renter/overview')
   renter(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
@@ -226,6 +234,15 @@ export class WebApiController {
     });
   }
 
+  @Delete('admin/grants/:discord/:agent')
+  revokeGrant(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('discord') discord: string, @Param('agent') agent: string) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request, 'admin');
+      this.accounts.revokeGrant(discord, agent, user.discord);
+      return { ok: true };
+    });
+  }
+
   @Get('admin/pcs')
   fleet(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
     return replyAsync(response, async () => {
@@ -252,11 +269,38 @@ export class WebApiController {
     });
   }
 
+  @Get('admin/pcs/:agent/metrics')
+  adminMetrics(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('agent') agent: string, @Query('hours') hours: unknown) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      return this.queries.metrics(agent, clampHours(hours));
+    });
+  }
+
+  @Get('admin/pcs/:agent/events')
+  adminEvents(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('agent') agent: string) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      return this.events.recentForAgent(agent);
+    });
+  }
+
   @Post('admin/pcs/:agent/:command')
   adminCommand(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('agent') agent: string, @Param('command') command: string) {
     return replyAsync(response, async () => {
       this.auth.require(request, 'admin');
+      // Như ownerCommand: Đội máy gửi lệnh hàng loạt, không được làm gián đoạn phiên đang chơi.
+      if (this.leases.renting(agent)) throw new PilotError(409, 'PC đang có người thuê');
       return this.command(agent, command);
+    });
+  }
+
+  // Số liệu theo ngày của trang Tổng quan; trạng thái PC/phiên trang đó lấy từ admin/pcs và admin/sessions.
+  @Get('admin/overview')
+  overview(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      return this.events.today();
     });
   }
 

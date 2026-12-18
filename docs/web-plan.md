@@ -19,7 +19,7 @@ Web dùng cho 3 vai trò: **người thuê**, **người cho thuê (chủ máy)*
 | # | Đề xuất | Lý do | Trạng thái |
 |---|---|---|---|
 | D1 | Làm web/backend trên **NestJS**, bỏ "Backend Laravel" ở lộ trình mục 6 | Không chạy 2 backend; tài khoản, ví, phiên dùng chung DB với điều phối agent | Đã chốt 2026-12-17 |
-| D2 | Frontend **SPA React + Vite**, build tĩnh, NestJS serve tại cùng domain; UI dùng **Cloudscape** (giao diện kiểu AWS Console, dark) | 3 khu vực có nhiều form + realtime; không thêm container, cookie phiên cùng origin; Cloudscape có sẵn bảng lọc/sắp xếp, form, layout Console | Đã chốt 2026-12-17 |
+| D2 | Frontend **SPA React + Vite**, build tĩnh, NestJS serve tại cùng domain; UI dùng **Mantine 9** (đổi 2026-12-18, trước đó Cloudscape) | 3 khu vực có nhiều form + realtime; không thêm container, cookie phiên cùng origin; Cloudscape có sẵn bảng lọc/sắp xếp, form, layout Console | Đã chốt 2026-12-17 |
 | D3 | P0 chỉ đúng phạm vi pilot; ví/doanh thu sang P1 | Pilot chưa thu tiền | Đã chốt 2026-12-17 |
 | D4 | Dữ liệu pilot trên server Go: **viết script chuyển** bảng `pilot_*` sang DB NestJS (không làm lại từ đầu) | Giữ chủ máy, định danh PC, lời mời đã có | Đã chốt 2026-12-17 |
 
@@ -83,6 +83,8 @@ Web dùng cho 3 vai trò: **người thuê**, **người cho thuê (chủ máy)*
 | Bảo mật | Audit log thao tác admin, giới hạn admin theo Discord ID | P1 |
 
 ## Task P0
+
+**Cập nhật 2026-12-18:** web thay giao diện theo bản thiết kế (Mantine), bỏ khu web người thuê (`/app/me` chỉ dẫn tải app), thêm trang giới thiệu ở `/`.
 
 **Trạng thái (2026-12-17): T1–T10 đã làm trong `pc-server-nest/`** (code + test tự động, chưa chạy với agent/client Windows thật, chưa deploy). Khác kế hoạch: SPA đặt dưới `/app/` (`/app/me`, `/app/host`, `/app/admin`) vì `/admin/*` vẫn là trang render từ server; T10 không đổi Caddy — `pc-server-nest/docker-compose.yml` dùng cùng cổng 8080 với server Go. Hướng dẫn chuyển: `pc-server-nest/README.md` § Chuyển từ server Go.
 

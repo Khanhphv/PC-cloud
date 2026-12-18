@@ -22,6 +22,9 @@ const waitForFrameMs = 120_000;
 
 interface PilotState {
   agent: string;
+  // Tên PC và thời lượng của lượt, để app hiện màn phiên khi PC không còn trong danh sách.
+  name: string;
+  minutes: number;
   attempt: string;
   deadline: number;
   status: string;
@@ -93,7 +96,7 @@ export class PilotSessions {
         CASE WHEN EXISTS(SELECT 1 FROM pilot_sessions used WHERE used.renter=g.renter AND used.agent=g.agent AND used.deadline>0)
           THEN 0 ELSE coalesce(g.minutes,0) END AS minutes,
         g.renter IS NULL AS ungranted, p.minutes AS pc_minutes,
-        coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name, p.price, coalesce(a.gpu_name,'') AS gpu,
+        coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name, p.price, coalesce(a.gpu_name,'') AS gpu, coalesce(a.ram_mb,0) AS ram_mb,
         (SELECT m.rtt_avg_ms FROM metrics m WHERE m.agent_id=a.agent_id ORDER BY m.ts DESC LIMIT 1) AS rtt
       FROM agents a JOIN pilot_pcs p ON p.agent=a.agent_id LEFT JOIN pilot_grants g ON g.renter=? AND g.agent=a.agent_id
       WHERE p.enabled=1 AND p.owner IS NOT NULL
@@ -103,6 +106,7 @@ export class PilotSessions {
     return rows.filter((row) => this.isReady(String(row.agent_id))).map((row) => ({
       agent: String(row.agent_id), minutes: trial && Number(row.ungranted) ? Number(row.pc_minutes) : Number(row.minutes),
       name: String(row.name), price: Number(row.price), gpu: String(row.gpu),
+      ram_mb: Number(row.ram_mb),
       // RTT host → server: thẻ PC của app ước tính độ trễ theo số này (chưa đo khách ↔ host).
       rtt_ms: row.rtt == null ? null : Math.round(Number(row.rtt)),
     }));
@@ -140,7 +144,7 @@ export class PilotSessions {
     // Đăng ký tự do: giữ 1 PC chưa được cấp thì dùng lượt thử tự động.
     if (!grant && action === 'reserve' && target && this.claimTrial(renter, target, now)) grant = findGrant();
     if (!grant) {
-      if (withCatalog) return { leaseChanged: '', response: { status: 'empty', offers: this.offers(renter, now) } };
+      if (withCatalog) return { leaseChanged: '', response: { status: 'empty', offers: this.offers(renter, now), trial: this.trial(renter, now).status } };
       throw new PilotError(403, 'no grant');
     }
     const agent = String(grant.agent);
@@ -148,12 +152,15 @@ export class PilotSessions {
 
     const session = this.db.prepare('SELECT attempt,minutes,wait_until,deadline FROM pilot_sessions WHERE renter=? AND agent=?')
       .get(renter, agent);
-    const s: PilotState = { agent, attempt: '', deadline: 0, status: 'available' };
+    const pc = this.db.prepare(`SELECT coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name
+      FROM agents a LEFT JOIN pilot_pcs p ON p.agent=a.agent_id WHERE a.agent_id=?`).get(agent);
+    const s: PilotState = { agent, name: String(pc?.name ?? agent), minutes, attempt: '', deadline: 0, status: 'available' };
     let duration = 0;
     if (session) {
       s.attempt = String(session.attempt);
       s.deadline = Number(session.deadline);
       duration = Number(session.minutes);
+      s.minutes = duration;
       const wait = Number(session.wait_until);
       s.status = s.deadline > now ? 'active' : s.deadline > 0 ? 'expired' : wait > now ? 'pending' : 'available';
     }
@@ -191,6 +198,7 @@ export class PilotSessions {
           if (this.db.prepare('SELECT 1 FROM pilot_sessions WHERE agent=? AND renter<>? AND (deadline>? OR (deadline=0 AND wait_until>?))')
             .get(agent, renter, now, now)) throw new PilotError(409, 'host busy');
           s.attempt = randomBytes(16).toString('hex');
+          s.minutes = minutes;
           s.status = 'arming';
           this.db.prepare('INSERT OR REPLACE INTO pilot_sessions(renter,agent,attempt,minutes,wait_until) VALUES(?,?,?,?,?)')
             .run(renter, agent, s.attempt, minutes, now + waitForFrameMs);
@@ -249,7 +257,7 @@ export class PilotSessions {
       if (!host.ready) throw new PilotError(409, 'host offline');
       response = { ...s, host };
     }
-    if (withCatalog) response = { ...s, offers: this.offers(renter, now) };
+    if (withCatalog) response = { ...s, offers: this.offers(renter, now), trial: this.trial(renter, now).status };
     return { leaseChanged, response };
   }
 
@@ -278,11 +286,17 @@ export class PilotSessions {
       LEFT JOIN pilot_leases l ON l.attempt=s.attempt WHERE s.renter=? ORDER BY s.wait_until DESC`).all(renter);
   }
 
-  // Mọi phiên (khu quản trị): đang chạy trước, rồi gần nhất.
+  // Mọi phiên (khu quản trị): đang chạy trước, rồi gần nhất. reserved_at/frame_at/ended_by lấy từ
+  // timeline (attempt_events, giữ 90 ngày) nên là 0/'' với phiên cũ hơn. ended_by: sự kiện làm
+  // phiên dừng (cancel|end|stop|revoke|expired), để phân biệt khách hủy với không lên hình.
   all(limit = 200) {
     return this.db.prepare(`SELECT s.attempt, s.agent, coalesce(nullif(p.name,''),a.hostname,s.agent) AS name,
         coalesce(d.discord_id,'') AS discord_id, s.minutes, s.wait_until, s.deadline,
-        coalesce(l.phase,'') AS phase, coalesce(l.until_ms,0) AS until_ms
+        coalesce(l.phase,'') AS phase, coalesce(l.until_ms,0) AS until_ms,
+        coalesce((SELECT min(e.at_ms) FROM attempt_events e WHERE e.attempt=s.attempt AND e.kind='reserve'),0) AS reserved_at,
+        coalesce((SELECT min(e.at_ms) FROM attempt_events e WHERE e.attempt=s.attempt AND e.kind='frame'),0) AS frame_at,
+        coalesce((SELECT e.kind FROM attempt_events e WHERE e.attempt=s.attempt
+          AND e.kind IN ('cancel','end','stop','revoke','expired') ORDER BY e.id LIMIT 1),'') AS ended_by
       FROM pilot_sessions s LEFT JOIN pilot_discord_accounts d USING(renter) LEFT JOIN pilot_leases l ON l.attempt=s.attempt
       LEFT JOIN pilot_pcs p ON p.agent=s.agent LEFT JOIN agents a ON a.agent_id=s.agent
       ORDER BY (l.phase IS NOT NULL) DESC, max(s.wait_until, s.deadline) DESC LIMIT ?`).all(limit);

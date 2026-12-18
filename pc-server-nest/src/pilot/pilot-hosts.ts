@@ -151,6 +151,8 @@ export class PilotHosts {
     return {
       status: view.status, advice: view.advice, account: view.owner, name: view.name,
       login_result: String(row.login_result), login_updated: Number(row.login_updated),
+      // Thêm 2026-12-18 cho tray mới (đang thuê, chờ dọn); agent cũ bỏ qua field lạ.
+      phase: view.lease?.phase ?? '', until: view.lease?.until ?? 0, attempt: view.lease?.attempt ?? '', enabled: view.enabled,
     };
   }
 

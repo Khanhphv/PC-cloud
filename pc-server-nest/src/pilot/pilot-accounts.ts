@@ -252,6 +252,25 @@ export class PilotAccounts {
     });
   }
 
+  // Thu lại lượt chưa dùng. Lượt đã lên hình, hoặc còn lease (đang giữ máy/chờ dọn) thì không thu.
+  // Giữ dòng pilot_sessions làm lịch sử. Lượt thử tự động bị thu thì coi như hết lượt, nếu không
+  // người thuê giữ máy lại là có ngay lượt mới.
+  revokeGrant(discord: string, agent: string, by: string) {
+    transaction(this.db, () => {
+      const grant = this.db.prepare(`SELECT g.renter, coalesce(s.deadline,0) AS deadline,
+          EXISTS(SELECT 1 FROM pilot_leases l WHERE l.attempt=s.attempt) AS leased
+        FROM pilot_grants g JOIN pilot_discord_accounts a USING(renter) LEFT JOIN pilot_sessions s USING(renter,agent)
+        WHERE a.discord_id=? AND g.agent=?`).get(discord, agent);
+      if (!grant) throw new PilotError(404, 'Không tìm thấy lượt này');
+      if (Number(grant.leased)) throw new PilotError(409, 'Lượt đang được dùng hoặc máy chưa dọn xong');
+      if (Number(grant.deadline) > 0) throw new PilotError(409, 'Lượt đã dùng');
+      const renter = String(grant.renter);
+      this.db.prepare('DELETE FROM pilot_grants WHERE renter=? AND agent=?').run(renter, agent);
+      this.db.prepare('UPDATE pilot_signup_trials SET used=1 WHERE renter=? AND agent=?').run(renter, agent);
+    });
+    console.warn(`Quản trị ${by} đã thu lại lượt thử của ${discord} ở PC ${agent}.`);
+  }
+
   users() {
     const renters = this.db.prepare(`SELECT a.discord_id, a.renter,
         (SELECT count(*) FROM pilot_grants g WHERE g.renter=a.renter) AS grants,
@@ -269,7 +288,8 @@ export class PilotAccounts {
   grants(discord?: string) {
     return this.db.prepare(`SELECT a.discord_id, g.agent, g.minutes,
         coalesce(nullif(p.name,''), ag.hostname, g.agent) AS name,
-        s.attempt, coalesce(s.deadline,0) AS deadline, coalesce(s.wait_until,0) AS wait_until
+        s.attempt, coalesce(s.deadline,0) AS deadline, coalesce(s.wait_until,0) AS wait_until,
+        coalesce((SELECT l.phase FROM pilot_leases l WHERE l.attempt=s.attempt),'') AS phase
       FROM pilot_grants g JOIN pilot_discord_accounts a USING(renter)
       LEFT JOIN pilot_sessions s USING(renter,agent)
       LEFT JOIN pilot_pcs p ON p.agent=g.agent LEFT JOIN agents ag ON ag.agent_id=g.agent
