@@ -50,6 +50,12 @@ jobs:
         env:
           QT_PATH: ${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin
 
+      # build-arch.bat đã đóng gói MSI: cài thử thẳng MSI (giống release + tự cập nhật) rồi gỡ.
+      - name: Smoke install MSI
+        shell: pwsh
+        run: ../.github/scripts/smoke-install-msi.ps1 build/build-x64-release/Moonlight.msi
+        working-directory: pc-client
+
       # Không chạy scripts\generate-bundle.bat (đóng gói installer .msi/.exe) vì nó luôn
       # đòi build cả x64 lẫn arm64 cùng lúc (xem scripts/generate-bundle.bat:52-60). Chỉ cần
       # chạy thử nên dùng thẳng thư mục deploy-x64-release mà build-arch.bat đã tự đóng gói
