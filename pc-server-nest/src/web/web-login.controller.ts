@@ -8,15 +8,8 @@ import { send } from '../pilot/pilot-client.controller';
 import { PilotError } from '../pilot/transaction';
 import { isSecure } from '../request-security';
 import { Settings } from '../settings';
+import { connectCSP, connectPage } from './connect-page';
 import { readCookie, sameOrigin, sessionCookie, setCookie, stateCookie } from './web-auth';
-
-// Trang tray mở để liên kết PC: proof nằm sau dấu # (không gửi lên server qua URL/Referer),
-// script đọc rồi POST lên /pilot/login.
-const connectPage = '<!doctype html><meta charset="utf-8"><title>Kích hoạt PC · PC Cloud</title>' +
-  '<form method="post" action="/pilot/login"><input name="proof" type="hidden"><button>Đăng nhập Discord để kích hoạt PC</button></form>' +
-  '<script>const proof=location.hash.slice(1);history.replaceState(null,"",location.pathname);document.forms[0].proof.value=proof;' +
-  // Tray mở trang này ngay sau khi cài: tự chuyển sang Discord, khỏi phải bấm thêm.
-  'if(/^[0-9a-fA-F]{64}$/.test(proof))document.forms[0].submit();</script>';
 
 // Đăng nhập web bằng Discord (port từ pc-server/pilot_web.go), giữ nguyên đường dẫn
 // /pilot/login, /pilot/callback, /pilot/connect mà tray và cấu hình Discord đang dùng.
@@ -101,6 +94,7 @@ export class WebLoginController {
     if (!isSecure(request, this.settings.proxySecret)) return send(response, 403, 'HTTPS required');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Content-Security-Policy', connectCSP);
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     response.end(connectPage);
   }
@@ -120,8 +114,11 @@ export class WebLoginController {
 
   // Đường dẫn cũ của server Go: tray mở /owner, quản trị quen /admin/pilot.
   @Get('owner')
-  owner(@Res() response: ServerResponse) {
-    this.redirectTo(response, '/app/host');
+  // Tray kèm pc/action để mở đúng PC; chỉ chuyển tiếp giá trị hợp lệ, bỏ mọi tham số khác.
+  owner(@Res() response: ServerResponse, @Query('pc') pc: unknown, @Query('action') action: unknown) {
+    const query = typeof pc === 'string' && pc && pc.length <= 128 && !/[\u0000-\u001f]/.test(pc)
+      ? '?pc=' + encodeURIComponent(pc) + (action === 'clean' ? '&action=clean' : '') : '';
+    this.redirectTo(response, '/app/host' + query);
   }
 
   @Get('admin/pilot')

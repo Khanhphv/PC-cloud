@@ -1,18 +1,10 @@
-import { useCollection } from '@cloudscape-design/collection-hooks';
-import Alert from '@cloudscape-design/components/alert';
-import Box from '@cloudscape-design/components/box';
-import Button from '@cloudscape-design/components/button';
-import Container from '@cloudscape-design/components/container';
-import ContentLayout from '@cloudscape-design/components/content-layout';
-import Header from '@cloudscape-design/components/header';
-import Modal from '@cloudscape-design/components/modal';
-import Pagination from '@cloudscape-design/components/pagination';
-import SpaceBetween from '@cloudscape-design/components/space-between';
-import StatusIndicator, { StatusIndicatorProps } from '@cloudscape-design/components/status-indicator';
-import Table, { TableProps } from '@cloudscape-design/components/table';
-import TextFilter from '@cloudscape-design/components/text-filter';
-import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  ActionIcon, Button, Checkbox, CloseButton, CopyButton, Drawer, Group, Modal, NumberInput, Pagination, Paper, Stack, Table, Text, TextInput, Title, UnstyledButton,
+} from '@mantine/core';
+import { Key, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from './api';
+import { Icon, IconName } from './icons';
+import { compareValues, filterRows, sortRows } from './lib/table';
 
 // Tải dữ liệu và tự làm mới theo chu kỳ (trạng thái máy/phiên đổi liên tục).
 export function usePoll<T>(load: () => Promise<T>, intervalMs = 10_000) {
@@ -56,121 +48,283 @@ export function useAction() {
   return { busy, message, run, clear: () => setMessage(undefined) };
 }
 
+const dangerColor = '#c4261b';
+
 // Hộp xác nhận thay cho confirm() của trình duyệt: `if (await ask(...))` rồi render `modal`.
 export function useConfirm() {
-  const [pending, setPending] = useState<{ title: string; text: ReactNode; action: string; resolve: (ok: boolean) => void }>();
-  const ask = useCallback((title: string, text: ReactNode, action = 'Xác nhận') =>
-    new Promise<boolean>((resolve) => setPending({ title, text, action, resolve })), []);
-  // Component bị gỡ khi hộp đang mở (vd đổi tab) thì coi như Huỷ.
+  const [pending, setPending] = useState<{ title: string; text: ReactNode; action: string; danger: boolean; resolve: (ok: boolean) => void }>();
+  const [opened, setOpened] = useState(false);
+  const ask = useCallback((title: string, text: ReactNode, action = 'Xác nhận', danger = false) =>
+    new Promise<boolean>((resolve) => { setPending({ title, text, action, danger, resolve }); setOpened(true); }), []);
+  // Component bị gỡ khi hộp đang mở (vd đổi trang) thì coi như Huỷ.
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   useEffect(() => () => pendingRef.current?.resolve(false), []);
+  // Giữ nội dung tới khi hộp đóng xong để chữ không biến mất giữa hiệu ứng (resolve lần 2 vô hại).
   const close = (ok: boolean) => {
     pending?.resolve(ok);
-    setPending(undefined);
+    setOpened(false);
   };
   const modal = (
-    <Modal visible={!!pending} onDismiss={() => close(false)} header={pending?.title}
-      footer={
-        <Box float="right">
-          <SpaceBetween direction="horizontal" size="xs">
-            <Button variant="link" onClick={() => close(false)}>Huỷ</Button>
-            <Button variant="primary" onClick={() => close(true)}>{pending?.action}</Button>
-          </SpaceBetween>
-        </Box>
-      }>
-      {pending?.text}
+    <Modal opened={opened} onClose={() => close(false)} title={<b>{pending?.title}</b>} centered closeButtonProps={{ 'aria-label': 'Đóng' }}>
+      <div>{pending?.text}</div>
+      <Group justify="flex-end" mt="lg" gap="xs">
+        <Button variant="default" onClick={() => close(false)}>Huỷ</Button>
+        <Button color={pending?.danger ? dangerColor : undefined} onClick={() => close(true)}>{pending?.action}</Button>
+      </Group>
     </Modal>
   );
   return { ask, modal };
 }
 
-// Khung 1 trang trong AppLayout: tiêu đề h1 + các khối xếp dọc.
-export function Page({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+// Khung 1 trang: tiêu đề h1 + các khối xếp dọc.
+export function Page({ title, description, actions, children }: {
+  title: string; description?: ReactNode; actions?: ReactNode; children: ReactNode;
+}) {
   return (
-    <ContentLayout header={<Header variant="h1" description={description}>{title}</Header>}>
-      <SpaceBetween size="l">{children}</SpaceBetween>
-    </ContentLayout>
+    <Stack gap="lg">
+      <Group justify="space-between" align="flex-end" gap="md">
+        <div className="section-heading">
+          <Title order={1} fz={30} lh={1.2}>{title}</Title>
+          {description && <Text c="dimmed" mt={6}>{description}</Text>}
+        </div>
+        {actions}
+      </Group>
+      {children}
+    </Stack>
+  );
+}
+
+export type Tone = 'green' | 'blue' | 'yellow' | 'red' | 'gray';
+const toneIcons: Record<Tone, IconName> = { green: 'check', blue: 'info', yellow: 'alert', red: 'alert', gray: 'info' };
+
+// Khối thông báo trong trang. Lỗi và cảnh báo được đọc ngay (role=alert), còn lại là status.
+export function Callout({ tone, title, children, onDismiss }: { tone: Tone; title?: ReactNode; children?: ReactNode; onDismiss?: () => void }) {
+  return (
+    <div className={`callout tone-${tone}`} role={tone === 'red' || tone === 'yellow' ? 'alert' : 'status'}>
+      <span className="callout-icon"><Icon name={toneIcons[tone]} /></span>
+      <div className="callout-body">
+        {title && <b className="callout-title">{title}</b>}
+        {children && <div>{children}</div>}
+      </div>
+      {onDismiss && <UnstyledButton className="callout-close" aria-label="Đóng thông báo" onClick={onDismiss}>×</UnstyledButton>}
+    </div>
   );
 }
 
 export function Notice({ message, onDismiss }: { message?: { ok: boolean; text: string }; onDismiss?: () => void }) {
-  if (!message) return null;
-  return <Alert type={message.ok ? 'success' : 'error'} dismissible={!!onDismiss} onDismiss={onDismiss}>{message.text}</Alert>;
+  return message ? <Callout tone={message.ok ? 'green' : 'red'} onDismiss={onDismiss}>{message.text}</Callout> : null;
 }
 
 export function ErrorText({ children }: { children?: string }) {
-  return children ? <Alert type="error">{children}</Alert> : null;
+  return children ? <Callout tone="red">{children}</Callout> : null;
 }
 
 export function Section({ title, description, actions, children }: {
   title: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode;
 }) {
   return (
-    <Container header={<Header variant="h2" description={description} actions={actions}>{title}</Header>}>
-      {children}
-    </Container>
+    <Paper withBorder radius="lg" p="md" component="section">
+      <SectionHeader title={title} description={description} actions={actions} />
+      <div className="section-body">{children}</div>
+    </Paper>
   );
 }
 
-const badgeType: Record<string, StatusIndicatorProps.Type> = {
-  ready: 'success', renting: 'in-progress', needs_action: 'warning', offline: 'stopped', closed: 'stopped',
-};
+function SectionHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
+  return (
+    <Group justify="space-between" align="flex-start" gap="sm">
+      <div className="section-heading">
+        <Title order={2} fz={20} lh={1.3}>{title}</Title>
+        {description && <Text c="dimmed" fz={13} mt={4}>{description}</Text>}
+      </div>
+      {actions && <Group gap="xs">{actions}</Group>}
+    </Group>
+  );
+}
 
-export function Badge({ state, children }: { state: string; children: ReactNode }) {
-  return <StatusIndicator type={badgeType[state] ?? 'stopped'}>{children}</StatusIndicator>;
+// Nhãn trạng thái: chấm màu luôn kèm chữ.
+export function Pill({ tone, dot = true, children }: { tone: Tone; dot?: boolean; children: ReactNode }) {
+  return <span className={`pill tone-${tone}`}>{dot && <span className="pill-dot" />}{children}</span>;
+}
+
+// Ô số liệu đầu trang: chỉ tô màu trạng thái khi có ít nhất 1.
+export function Stat({ label, value, total, hint, tone }: { label: string; value: number | undefined; total?: number; hint?: string; tone?: Tone }) {
+  return (
+    <div className={tone && value ? `stat tone-${tone}` : 'stat'}>
+      <span>{label}</span><b>{value ?? '–'}{total !== undefined && <small> / {total}</small>}</b>{hint && <em>{hint}</em>}
+    </div>
+  );
+}
+
+// Thanh thao tác khi đã chọn nhiều dòng trong bảng.
+export function BulkBar({ count, noun, onClear, children }: { count: number; noun: string; onClear: () => void; children: ReactNode }) {
+  if (!count) return null;
+  return (
+    <Group gap="xs" className="bulk-bar" role="toolbar" aria-label="Thao tác hàng loạt">
+      <b>Đã chọn {count} {noun}</b>{children}
+      <Button size="xs" variant="subtle" color="gray" onClick={onClear}>Bỏ chọn</Button>
+    </Group>
+  );
+}
+
+// Số sửa ngay trong bảng: Enter hoặc rời ô thì lưu, Esc thì trả lại giá trị cũ.
+export function InlineNumber({ label, value, min, max, width = 110, disabled, onSave }: {
+  label: string; value: number; min: number; max?: number; width?: number; disabled?: boolean; onSave: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | number>();
+  const next = Number(draft);
+  const invalid = draft !== undefined && (draft === '' || !Number.isInteger(next) || next < min || (max !== undefined && next > max));
+  const commit = () => {
+    if (draft !== undefined && !invalid && next !== value) onSave(next);
+    setDraft(undefined);
+  };
+  return (
+    <NumberInput aria-label={label} size="xs" w={width} hideControls allowDecimal={false} allowNegative={false} thousandSeparator="." decimalSeparator=","
+      clampBehavior="none" disabled={disabled} error={invalid} value={draft ?? value} onChange={setDraft} onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+        if (event.key === 'Escape') setDraft(undefined);
+      }} />
+  );
+}
+
+// Nút chữ đỏ trong bảng cho thao tác thu hồi/gỡ (luôn hỏi lại bằng useConfirm).
+export function DangerLink({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return <Button variant="subtle" size="compact-sm" color={dangerColor} disabled={disabled} onClick={onClick}>{children}</Button>;
+}
+
+// Mã (Discord ID, mã lần kết nối) kèm nút sao chép; short: chữ rút gọn, sao chép vẫn lấy bản đầy đủ.
+export function CopyId({ value, short }: { value: string; short?: string }) {
+  return (
+    <span className="copy-id">
+      <code title={value}>{short ?? value}</code>
+      <CopyButton value={value}>
+        {({ copied, copy }) => (
+          <ActionIcon variant="subtle" color={copied ? '#157a42' : 'gray'} size="sm" onClick={copy}
+            aria-label={copied ? 'Đã sao chép' : 'Sao chép ' + value} title={copied ? 'Đã sao chép' : 'Sao chép'}>
+            <Icon name={copied ? 'check' : 'copy'} size={14} />
+          </ActionIcon>
+        )}
+      </CopyButton>
+    </span>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <Box textAlign="center" color="text-body-secondary" padding="s">{children}</Box>;
+  return <Text ta="center" c="dimmed" p="md">{children}</Text>;
 }
 
-export type Column<T> = TableProps.ColumnDefinition<T>;
+export interface Column<T> {
+  id: string; header: ReactNode; cell: (item: T) => ReactNode;
+  sortingField?: string; sortingComparator?: (a: T, b: T) => number;
+}
 
-// Bảng kiểu Console: lọc chữ, sắp xếp theo cột có sortingField, phân trang phía trình duyệt.
+// Ô tích chọn nhiều dòng; khóa là giá trị trackBy.
+export interface Selection<T> { picked: ReadonlySet<string>; onChange: (picked: ReadonlySet<string>) => void; label: (item: T) => string }
+
+// Bảng có lọc chữ, sắp xếp theo cột có sortingField/sortingComparator, phân trang phía trình duyệt.
 // items === undefined nghĩa là đang tải lần đầu.
-export function DataTable<T>({ title, description, actions, items, columns, empty, trackBy, pageSize = 20, filter = true, variant = 'container' }: {
+export function DataTable<T>({ title, description, actions, items, columns, empty, trackBy, pageSize = 20, filter = true, filterLabel = 'Tìm…', selected, selection, variant = 'container' }: {
   title?: ReactNode; description?: ReactNode; actions?: ReactNode; items: readonly T[] | undefined; columns: Column<T>[];
-  empty: ReactNode; trackBy?: TableProps.TrackBy<T>; pageSize?: number; filter?: boolean; variant?: TableProps.Variant;
+  empty: ReactNode; trackBy?: keyof T | ((item: T) => string); pageSize?: number; filter?: boolean;
+  filterLabel?: string; selected?: string; selection?: Selection<T>; variant?: 'container' | 'embedded';
 }) {
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<{ id: string; descending: boolean }>();
+  const [page, setPage] = useState(1);
   const all = items ?? [];
-  const { items: visible, collectionProps, filterProps, paginationProps, filteredItemsCount, actions: collection } = useCollection(all, {
-    filtering: {
-      empty: <Empty>{empty}</Empty>,
-      noMatch: (
-        <Box textAlign="center" padding="s">
-          <SpaceBetween size="xs">
-            <span>Không có dòng nào khớp bộ lọc.</span>
-            <Button onClick={() => collection.setFiltering('')}>Xoá bộ lọc</Button>
-          </SpaceBetween>
-        </Box>
-      ),
-    },
-    pagination: { pageSize },
-    sorting: {},
-  });
-  const counter = items ? (filterProps.filteringText ? `(${filteredItemsCount}/${all.length})` : `(${all.length})`) : undefined;
+  const matched = filterRows(all, query);
+  const sorted = sortRows(matched, comparator(columns.find((column) => column.id === sort?.id)), !!sort?.descending);
+  // Dữ liệu tự làm mới có thể ít đi: không để kẹt ở trang không còn tồn tại.
+  const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const current = Math.min(page, pages);
+  const visible = sorted.slice((current - 1) * pageSize, current * pageSize);
+  const toggle = (id: string) => setSort((old) => old?.id !== id ? { id, descending: false } : { id, descending: !old.descending });
+  const keyOf = (item: T, index: number): Key => typeof trackBy === 'function' ? trackBy(item) : trackBy ? String(item[trackBy]) : index;
+
+  const keys = selection ? sorted.map((item, index) => String(keyOf(item, index))) : [];
+  const pickedCount = keys.filter((key) => selection?.picked.has(key)).length;
+  const pick = (changed: string[], on: boolean) => {
+    const next = new Set(selection?.picked);
+    for (const key of changed) { if (on) next.add(key); else next.delete(key); }
+    selection?.onChange(next);
+  };
+  const span = columns.length + (selection ? 1 : 0);
+
+  const content = (
+    <>
+      {(title !== undefined || (filter && all.length > 0)) && (
+        <div className="table-head">
+          {title !== undefined && (
+            <SectionHeader description={description} actions={actions}
+              title={<>{title} {items && <span className="count">{query ? `${matched.length}/${all.length}` : all.length}</span>}</>} />
+          )}
+          {filter && all.length > 0 && (
+            <TextInput aria-label="Lọc bảng" placeholder={filterLabel} leftSection={<Icon name="search" size={16} />} maw={340} value={query}
+              onChange={(event) => { setQuery(event.currentTarget.value); setPage(1); }} />
+          )}
+        </div>
+      )}
+      <Table.ScrollContainer minWidth={Math.min(900, columns.length * 130)}>
+        <Table verticalSpacing={10} horizontalSpacing={12}>
+          <Table.Thead>
+            <Table.Tr>
+              {selection && (
+                <Table.Th w={40}><Checkbox size="xs" aria-label="Chọn tất cả" checked={pickedCount > 0 && pickedCount === keys.length}
+                  indeterminate={pickedCount > 0 && pickedCount < keys.length} onChange={(event) => pick(keys, event.currentTarget.checked)} /></Table.Th>
+              )}
+              {columns.map((column) => (
+                <Table.Th key={column.id} aria-sort={sort?.id === column.id ? (sort.descending ? 'descending' : 'ascending') : undefined}>
+                  {comparator(column) ? (
+                    <UnstyledButton className="sort" onClick={() => toggle(column.id)}>
+                      {column.header}<span aria-hidden="true">{sort?.id === column.id ? (sort.descending ? '↓' : '↑') : '↕'}</span>
+                    </UnstyledButton>
+                  ) : column.header}
+                </Table.Th>
+              ))}
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {visible.map((item, index) => (
+              <Table.Tr key={keyOf(item, index)} bg={selected !== undefined && keyOf(item, index) === selected ? '#fff1ea' : undefined}>
+                {selection && (
+                  <Table.Td><Checkbox size="xs" aria-label={'Chọn ' + selection.label(item)} checked={selection.picked.has(String(keyOf(item, index)))}
+                    onChange={(event) => pick([String(keyOf(item, index))], event.currentTarget.checked)} /></Table.Td>
+                )}
+                {columns.map((column) => <Table.Td key={column.id}>{column.cell(item)}</Table.Td>)}
+              </Table.Tr>
+            ))}
+            {visible.length === 0 && (
+              <Table.Tr><Table.Td colSpan={span}>
+                <Empty>{!items ? 'Đang tải…' : query ? 'Không có dòng nào khớp.' : empty}</Empty>
+              </Table.Td></Table.Tr>
+            )}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+      {pages > 1 && <Group justify="flex-end" p="sm"><Pagination size="sm" total={pages} value={current} onChange={setPage} /></Group>}
+    </>
+  );
+  return variant === 'embedded' ? <div>{content}</div>
+    : <Paper withBorder radius="lg" component="section" className="table-card">{content}</Paper>;
+}
+
+function comparator<T>(column: Column<T> | undefined): ((a: T, b: T) => number) | undefined {
+  if (column?.sortingComparator) return column.sortingComparator;
+  const field = column?.sortingField as keyof T | undefined;
+  return field && ((a, b) => compareValues(a[field], b[field]));
+}
+
+// Khung phụ bên phải (vd timeline 1 phiên): màn rộng nằm cạnh bảng, màn hẹp trượt ra đè lên.
+export function SidePanel({ title, wide, onClose, children }: { title: string; wide: boolean; onClose: () => void; children: ReactNode }) {
+  if (!wide) {
+    return <Drawer opened onClose={onClose} position="right" size="md" title={<b>{title}</b>} closeButtonProps={{ 'aria-label': 'Đóng' }}>{children}</Drawer>;
+  }
   return (
-    <Table
-      {...collectionProps}
-      variant={variant}
-      items={visible}
-      columnDefinitions={columns}
-      trackBy={trackBy}
-      loading={!items}
-      loadingText="Đang tải…"
-      wrapLines
-      header={title !== undefined ? <Header counter={counter} description={description} actions={actions}>{title}</Header> : undefined}
-      filter={filter && all.length > 0 ? (
-        <TextFilter {...filterProps} filteringPlaceholder="Tìm…" filteringAriaLabel="Lọc bảng"
-          countText={filterProps.filteringText ? `${filteredItemsCount} kết quả` : undefined} />
-      ) : undefined}
-      pagination={all.length > pageSize ? <Pagination {...paginationProps} /> : undefined}
-    />
+    <Paper withBorder radius="lg" p="md" component="aside" className="side-panel" aria-label={title}>
+      <Group justify="space-between" mb="xs"><Text c="dimmed" fz={12}>{title}</Text><CloseButton aria-label="Đóng" onClick={onClose} /></Group>
+      {children}
+    </Paper>
   );
 }
-
-// Panel chia đôi của AppLayout (vd timeline 1 phiên): trang con mở/đóng qua context này.
-export interface SplitContent { header: string; content: ReactNode }
-export const SplitPanelContext = createContext<(panel: SplitContent | null) => void>(() => undefined);
-export const useSplitPanel = () => useContext(SplitPanelContext);

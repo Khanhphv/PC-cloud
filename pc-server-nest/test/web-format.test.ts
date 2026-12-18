@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  allowedSection, formatRemaining, homePath, phaseLabel, readiness, requestId, sessionLabel, validDiscordId,
+  adminTab, allowedSection, canonicalPath, returnPath, homePath, phaseLabel, readiness, requestId,
+  shortId, validDiscordId,
 } from '../web/src/lib/format';
+import { compareValues, filterRows, sortRows } from '../web/src/lib/table';
 
 test('SPA opens the main area of the strongest role and guards other areas', () => {
   assert.equal(homePath(['renter', 'admin']), '/app/admin');
@@ -11,24 +13,12 @@ test('SPA opens the main area of the strongest role and guards other areas', () 
   assert.equal(homePath([]), '/app/login');
   assert.equal(allowedSection('/app/admin', ['owner']), false);
   assert.equal(allowedSection('/app/host/x', ['owner']), true);
-  assert.equal(allowedSection('/app/me', ['admin']), false);
+  assert.equal(allowedSection('/app/me', ['renter']), true, 'chỉ là trang dẫn tải app');
   assert.equal(allowedSection('/app/login', []), true);
 });
 
-test('session labels follow the server status rules', () => {
-  const now = 1_000_000;
-  assert.equal(sessionLabel({ deadline: 0, wait_until: 0, phase: '' }, now), 'Chưa dùng');
-  assert.equal(sessionLabel({ deadline: 0, wait_until: now + 1, phase: '' }, now), 'Chờ hình đầu');
-  assert.equal(sessionLabel({ deadline: now + 1, wait_until: 0, phase: '' }, now), 'Đang chơi');
-  assert.equal(sessionLabel({ deadline: now - 1, wait_until: 0, phase: '' }, now), 'Đã dùng');
-  assert.equal(sessionLabel({ deadline: now - 1, wait_until: 0, phase: 'dirty' }, now), 'Chờ chủ máy xác nhận sạch');
-  assert.equal(phaseLabel(''), 'Đã kết thúc');
-});
-
 test('formatting and input helpers', () => {
-  assert.equal(formatRemaining(90_000, 0), '1 phút 30 giây');
-  assert.equal(formatRemaining(3_900_000, 0), '1 giờ 5 phút');
-  assert.equal(formatRemaining(0, 5), '0 phút 0 giây');
+  assert.equal(phaseLabel(''), 'Đã kết thúc');
   assert.ok(validDiscordId(' 123456789012345678 '));
   assert.ok(!validDiscordId('0123'));
   assert.ok(!validDiscordId('12a'));
@@ -47,4 +37,37 @@ test('owner readiness checklist explains what is missing', () => {
   assert.equal(offline[0].text, 'PC đang tắt hoặc mất mạng');
   assert.equal(offline[1].pending, false);
   assert.equal(offline[3].text, 'Chưa có');
+});
+
+test('admin pages have their own URL and short links resolve to one', () => {
+  assert.equal(canonicalPath('/app/', ['admin', 'owner']), '/app/admin/overview');
+  assert.equal(canonicalPath('/app', ['owner']), '/app/host');
+  assert.equal(canonicalPath('/app/admin', ['admin']), '/app/admin/overview');
+  assert.equal(canonicalPath('/app/admin/fleet', ['admin']), '/app/admin/fleet');
+  assert.equal(adminTab('/app/admin/users'), 'users');
+  assert.equal(adminTab('/app/admin/overview'), 'overview');
+  assert.equal(adminTab('/app/admin/khac'), undefined);
+  assert.equal(adminTab('/app/host'), undefined);
+});
+
+test('login returns only to the PC link opened from the tray', () => {
+  assert.equal(returnPath('/app/host?pc=pc%201&action=clean', ['owner', 'admin']), '/app/host?pc=pc%201&action=clean');
+  assert.equal(returnPath('/app/host?pc=a', ['owner']), '/app/host?pc=a');
+  for (const bad of [null, '', '/app/host', '//evil.example', 'https://evil.example/app/host?pc=a', '/app/host?pc=a&next=//evil', '/app/admin/users'])
+    assert.equal(returnPath(bad, ['owner']), undefined, String(bad));
+  assert.equal(returnPath('/app/host?pc=a', ['renter']), undefined);
+});
+
+test('long Discord IDs are shortened for reading', () => {
+  assert.equal(shortId('663014925117702144'), '6630…2144');
+  assert.equal(shortId('admin'), 'admin');
+});
+
+test('table filter and sort', () => {
+  const rows = [{ name: 'PC-10', n: 2, lease: { phase: 'running' } }, { name: 'PC-2', n: 10, lease: null }, { name: '', n: 1, lease: null }];
+  assert.deepEqual(filterRows(rows, ' pc  RUNNING ').map((r) => r.name), ['PC-10']);
+  assert.equal(filterRows(rows, ' ').length, 3);
+  assert.deepEqual(sortRows(rows, (a, b) => compareValues(a.name, b.name), false).map((r) => r.name), ['', 'PC-2', 'PC-10']);
+  assert.deepEqual(sortRows(rows, (a, b) => compareValues(a.n, b.n), true).map((r) => r.n), [10, 2, 1]);
+  assert.equal(rows[0].name, 'PC-10', 'không sửa mảng gốc');
 });

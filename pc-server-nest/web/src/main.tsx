@@ -1,68 +1,30 @@
-import AppLayout from '@cloudscape-design/components/app-layout';
-import BreadcrumbGroup from '@cloudscape-design/components/breadcrumb-group';
-import { I18nProvider } from '@cloudscape-design/components/i18n';
-import enMessages from '@cloudscape-design/components/i18n/messages/all.en';
-import SideNavigation, { SideNavigationProps } from '@cloudscape-design/components/side-navigation';
-import SplitPanel from '@cloudscape-design/components/split-panel';
-import TopNavigation from '@cloudscape-design/components/top-navigation';
-import { applyMode, Mode } from '@cloudscape-design/global-styles';
-import '@cloudscape-design/global-styles/index.css';
+import '@fontsource/be-vietnam-pro/400.css';
+import '@fontsource/be-vietnam-pro/500.css';
+import '@fontsource/be-vietnam-pro/600.css';
+import '@fontsource/be-vietnam-pro/700.css';
+import '@fontsource/fraunces/600.css';
+import '@fontsource/fraunces/700.css';
+import '@fontsource/jetbrains-mono/400.css';
+import { MantineProvider } from '@mantine/core';
+import '@mantine/core/styles.css';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, ApiError, logout } from './api';
-import { allowedSection, homePath, Role } from './lib/format';
+import { api, ApiError } from './api';
+import { adminTab, allowedSection, canonicalPath, returnPath } from './lib/format';
 import { AdminPage } from './pages/Admin';
 import { HostPage } from './pages/Host';
-import { ForcePasswordPage, LoginPage } from './pages/Login';
-import { RenterPage } from './pages/Renter';
+import { LandingPage } from './pages/Landing';
+import { ForcePasswordPage, LoginPage, RenterPage } from './pages/Login';
+import { Me, navigate, Shell } from './shell';
 import './styles.css';
-import { Notice, SplitContent, SplitPanelContext } from './ui';
+import { cssVariables, theme } from './theme';
+import { Notice } from './ui';
 
-// Luôn tối, đồng bộ với app client PC Cloud (FluentWinUI3 dark).
-applyMode(Mode.Dark);
-
-interface Me {
-  discord_id: string | null;
-  roles: Role[];
-  kind: 'discord' | 'local';
-  username: string | null;
-  must_change: boolean;
-}
-
-const sections: Array<{ path: string; role: Role; label: string }> = [
-  { path: '/app/me', role: 'renter', label: 'Thuê máy' },
-  { path: '/app/host', role: 'owner', label: 'PC của tôi' },
-  { path: '/app/admin', role: 'admin', label: 'Quản trị' },
-];
-
-// Trang render từ server (không thuộc SPA): mở bằng điều hướng thường.
-const adminTools: SideNavigationProps.Item[] = [
-  { type: 'link', text: 'Log server', href: '/admin/logs' },
-  { type: 'link', text: 'Log thiết bị', href: '/admin/logs/devices' },
-  { type: 'link', text: 'Cập nhật', href: '/admin/updates' },
-];
-
-// Router tối giản theo pathname: chỉ có 4 trang, không cần thư viện router.
-function navigate(path: string, replace = false) {
-  if (replace) history.replaceState(null, '', path);
-  else history.pushState(null, '', path);
-  dispatchEvent(new PopStateEvent('popstate'));
-}
-
-// Link trong SPA thì đổi trang tại chỗ, link /admin/* thì để trình duyệt tải trang.
-function follow(event: CustomEvent<{ href?: string }>) {
-  const href = event.detail.href;
-  if (!href?.startsWith('/app/')) return;
-  event.preventDefault();
-  navigate(href);
-}
+const returnKey = 'pc-cloud-return';
 
 function App() {
   const [path, setPath] = useState(location.pathname);
   const [me, setMe] = useState<Me | null>();
-  // Màn hẹp (điện thoại) thì menu trái đóng sẵn, không phủ lên nội dung.
-  const [navOpen, setNavOpen] = useState(() => matchMedia('(min-width: 689px)').matches);
-  const [split, setSplit] = useState<SplitContent | null>(null);
 
   useEffect(() => {
     const update = () => setPath(location.pathname);
@@ -71,74 +33,43 @@ function App() {
   }, []);
 
   useEffect(() => {
-    api<Me>('/me').then(setMe, (error) => {
+    api<Me>('/me').then((account) => {
+      // Đăng nhập xong server luôn về /app/: mở lại PC mà tray đã chỉ tới.
+      const back = location.pathname === '/app/' && returnPath(sessionStorage.getItem(returnKey), account.roles);
+      sessionStorage.removeItem(returnKey);
+      if (back) navigate(back, true);
+      setMe(account);
+    }, (error) => {
+      if (location.pathname === '/app/host') sessionStorage.setItem(returnKey, location.pathname + location.search);
       setMe(null);
       if (!(error instanceof ApiError) || error.status !== 401) console.warn('Không tải được tài khoản', error);
     });
   }, []);
 
-  // Đổi khu thì đóng panel của khu cũ.
-  useEffect(() => setSplit(null), [path]);
+  const target = me ? canonicalPath(path, me.roles) : path;
+  useEffect(() => { if (target !== path) navigate(target + location.search, true); }, [target, path]);
 
   if (me === undefined) return <p className="loading">Đang tải…</p>;
   if (me === null || path === '/app/login') return <LoginPage signedIn={!!me} noRoles={!!me && me.roles.length === 0} />;
   if (me.must_change) return <ForcePasswordPage />;
+  if (target !== path) return null;
+  if (path.startsWith('/app/me')) return <RenterPage owner={me.roles.includes('owner')} />;
 
-  const target = path === '/app' || path === '/app/' ? homePath(me.roles) : path;
-  if (target !== path) {
-    queueMicrotask(() => navigate(target, true));
-    return null;
-  }
-  const visible = sections.filter((section) => me.roles.includes(section.role));
-  const current = visible.find((section) => path.startsWith(section.path));
-  const account = me.kind === 'local' ? 'Quản trị ' + me.username : 'Discord ' + me.discord_id;
-  const navItems: SideNavigationProps.Item[] = visible.map((section) => ({ type: 'link', text: section.label, href: section.path }));
-  if (me.roles.includes('admin')) navItems.push({ type: 'divider' }, { type: 'section', text: 'Công cụ server', items: adminTools });
-
+  const tab = adminTab(path);
   return (
-    <SplitPanelContext.Provider value={setSplit}>
-      <div id="top-nav">
-        <TopNavigation
-          identity={{ href: '/app/', title: 'PC Cloud', onFollow: (event) => { event.preventDefault(); navigate('/app/'); } }}
-          utilities={[{
-            type: 'menu-dropdown', text: account, iconName: 'user-profile',
-            items: [{ id: 'logout', text: 'Đăng xuất' }],
-            onItemClick: ({ detail }) => { if (detail.id === 'logout') void logout(); },
-          }]}
-          i18nStrings={{ overflowMenuTriggerText: 'Thêm', overflowMenuTitleText: 'Tất cả' }}
-        />
-      </div>
-      <AppLayout
-        headerSelector="#top-nav"
-        toolsHide
-        navigationOpen={navOpen}
-        onNavigationChange={({ detail }) => setNavOpen(detail.open)}
-        navigation={
-          <SideNavigation header={{ href: '/app/', text: 'PC Cloud' }} activeHref={current?.path} items={navItems} onFollow={follow} />
-        }
-        breadcrumbs={current && (
-          <BreadcrumbGroup items={[{ text: 'PC Cloud', href: '/app/' }, { text: current.label, href: current.path }]} onFollow={follow} />
-        )}
-        splitPanel={split ? <SplitPanel header={split.header} hidePreferencesButton>{split.content}</SplitPanel> : undefined}
-        splitPanelOpen={!!split}
-        onSplitPanelToggle={({ detail }) => { if (!detail.open) setSplit(null); }}
-        splitPanelPreferences={{ position: 'side' }}
-        content={
-          !allowedSection(path, me.roles) ? <Notice message={{ ok: false, text: 'Tài khoản không có quyền vào khu này.' }} />
-            : path.startsWith('/app/admin') ? <AdminPage local={me.kind === 'local'} />
-            : path.startsWith('/app/host') ? <HostPage />
-            : path.startsWith('/app/me') ? <RenterPage />
-            : <Notice message={{ ok: false, text: 'Không tìm thấy trang.' }} />
-        }
-      />
-    </SplitPanelContext.Provider>
+    <Shell me={me} path={path}>
+      {!allowedSection(path, me.roles) ? <Notice message={{ ok: false, text: 'Tài khoản không có quyền vào khu này.' }} />
+        : tab ? <AdminPage tab={tab} local={me.kind === 'local'} />
+        : path.startsWith('/app/host') ? <HostPage />
+        : <Notice message={{ ok: false, text: 'Không tìm thấy trang.' }} />}
+    </Shell>
   );
 }
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <I18nProvider locale="en" messages={[enMessages]}>
-      <App />
-    </I18nProvider>
+    <MantineProvider theme={theme} cssVariablesResolver={cssVariables} forceColorScheme="light">
+      {location.pathname === '/' ? <LandingPage /> : <App />}
+    </MantineProvider>
   </StrictMode>,
 );

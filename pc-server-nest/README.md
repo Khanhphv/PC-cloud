@@ -41,13 +41,14 @@ Kế hoạch tính năng: [`docs/web-plan.md`](../docs/web-plan.md). Đăng nh�
 
 | Khu | Ai vào | Việc chính |
 |---|---|---|
-| `/app/me` | Người thuê (được mời) | Máy sẵn sàng, lượt thử, lịch sử phiên kèm mã lần kết nối, link tải app |
-| `/app/host` | Chủ máy (được mời, PC liên kết từ tray) | Trạng thái PC + lý do cần xử lý, tên/giá/lượt thử/bật cho thuê, xác nhận desktop sạch, giám sát CPU/GPU/RTT, test mạng |
+| `/` | Ai cũng vào được | Trang giới thiệu, link tải app người thuê và bộ cài chủ máy, hỏi đáp |
+| `/app/me` | Người thuê | Chỉ dẫn tới app PC Cloud (người thuê không dùng web) |
+| `/app/host` | Chủ máy (tự nhận vai trò, PC kích hoạt từ tray) | Bảng nhiều PC: trạng thái + lý do, sửa giá/lượt thử/bật cho thuê tại chỗ, thao tác hàng loạt, xác nhận dọn máy, giám sát CPU/GPU/RTT, test mạng. `?pc=<agent>` mở đúng PC, thêm `&action=clean` mở màn dọn máy |
 | `/app/admin` | Tài khoản quản trị username/password (mặc định `admin`) hoặc Discord ID trong bảng `pilot_admins` | Thêm/bỏ quản trị, mời/thu hồi, đội máy, cấp lượt thử, phiên đang chạy + ngắt, timeline từng lần kết nối, link sang log/cập nhật |
 
-- SPA React + Vite ở `web/`, build vào `dist/web-app` (`npm run build` build cả server lẫn web), server phục vụ tại `/app/`. `/admin/*` vẫn là các trang render từ server; quản trị đã đăng nhập Discord vào được không cần Basic auth.
+- SPA React + Vite + Mantine 9 ở `web/` (theme `web/src/theme.ts`, wrapper `web/src/ui.tsx`), build vào `dist/web-app` (`npm run build` build cả server lẫn web), server phục vụ tại `/app/`. `/admin/*` vẫn là các trang render từ server; quản trị đã đăng nhập Discord vào được không cần Basic auth.
 - API JSON cho SPA ở `/api/web/*` (`src/web/web-api.controller.ts`): yêu cầu HTTPS (TLS trực tiếp hoặc qua Caddy với `PC_CLOUD_PROXY_SECRET`), cookie phiên `__Host-pc-web` (8 giờ), chặn request ghi khác origin, kiểm tra vai trò ở mỗi request.
-- Luồng pilot chuyển từ server Go, **giữ nguyên đường dẫn và mã HTTP** để `pc-client`/`pc-agent` hiện tại không phải sửa: `/api/v1/pilot/discord|session|pair|hosts/:id/headscale-key`, `/pilot/login|callback|connect`, `/owner` (chuyển sang `/app/host`), `pilot.status`, `pilot.lease`, `pilot.lease-ack`. Mã ở `src/pilot/`. Riêng xác thực agent đã đổi (2026-12-18): không còn `AGENT_TOKEN`/header `X-PC-Install`/`X-PC-Claim` trên WebSocket, agent xin token riêng qua `POST /api/v1/agents/enroll`.
+- Luồng pilot chuyển từ server Go, **giữ nguyên đường dẫn và mã HTTP** để `pc-client`/`pc-agent` hiện tại không phải sửa: `/api/v1/pilot/discord|session|pair|hosts/:id/headscale-key`, `/pilot/login|callback|connect`, `/owner` (chuyển sang `/app/host`, giữ `pc` và `action=clean`), `pilot.status`, `pilot.lease`, `pilot.lease-ack`. Mã ở `src/pilot/`. Riêng xác thực agent đã đổi (2026-12-18): không còn `AGENT_TOKEN`/header `X-PC-Install`/`X-PC-Claim` trên WebSocket, agent xin token riêng qua `POST /api/v1/agents/enroll`.
 - Bảng `attempt_events` ghi timeline mỗi lần kết nối (giữ máy, host xác nhận, ghép nối, hình đầu, hết hạn, ngắt, dọn), giữ 90 ngày.
 
 Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_WEB_REDIRECT_URI` (https, path `/pilot/callback`).

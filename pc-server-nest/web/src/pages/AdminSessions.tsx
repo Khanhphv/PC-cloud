@@ -1,133 +1,130 @@
-import Box from '@cloudscape-design/components/box';
-import Button from '@cloudscape-design/components/button';
-import Form from '@cloudscape-design/components/form';
-import FormField from '@cloudscape-design/components/form-field';
-import Input from '@cloudscape-design/components/input';
-import Link from '@cloudscape-design/components/link';
-import Select, { SelectProps } from '@cloudscape-design/components/select';
-import SpaceBetween from '@cloudscape-design/components/space-between';
-import { FormEvent, useState } from 'react';
+import { Button, Group, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
+import { useState } from 'react';
 import { api } from '../api';
-import { formatTime, requestId, sessionLabel } from '../lib/format';
-import { DataTable, Empty, ErrorText, Notice, Section, useAction, useConfirm, usePoll, useSplitPanel } from '../ui';
-import type { AttemptEvent, Fleet, Grant, Session, Users } from './admin-types';
+import { Icon } from '../icons';
+import { formatTime, shortId } from '../lib/format';
+import {
+  canStop, firstFrame, formatElapsed, matchesSession, remaining, sessionCounts, SessionFilter, sessionStatus, sessionSteps,
+} from '../lib/sessions';
+import { filterRows } from '../lib/table';
+import { CopyId, DataTable, Empty, ErrorText, Notice, Page, Pill, SidePanel, Stat, useAction, useConfirm, usePoll } from '../ui';
+import type { AttemptEvent, Session } from './admin-types';
 
-const activePhases = ['arming', 'armed', 'committing', 'running'];
+const filters: Array<{ value: SessionFilter; label: string }> = [
+  { value: 'active', label: 'Đang hoạt động' }, { value: 'today', label: 'Hôm nay' },
+  { value: 'noframe', label: 'Không lên hình' }, { value: 'all', label: 'Tất cả' },
+];
+const emptyTexts: Record<SessionFilter, string> = {
+  active: 'Không có phiên nào đang hoạt động.', today: 'Hôm nay chưa có phiên nào.',
+  noframe: 'Không có phiên nào kết thúc mà chưa lên hình.', all: 'Chưa có phiên nào.',
+};
 
-export function GrantsTab() {
-  const grants = usePoll(() => api<Grant[]>('/admin/grants'), 30_000);
-  const users = usePoll(() => api<Users>('/admin/users'), 60_000);
-  const fleet = usePoll(() => api<Fleet>('/admin/pcs'), 60_000);
-  const [renter, setRenter] = useState<SelectProps.Option | null>(null);
-  const [pc, setPc] = useState<SelectProps.Option | null>(null);
-  const [minutes, setMinutes] = useState('');
-  const [request, setRequest] = useState(() => requestId());
-  const { busy, message, run, clear } = useAction();
-  const now = Date.now();
-  const minutesInvalid = minutes !== '' && !(Number.isInteger(Number(minutes)) && Number(minutes) >= 1 && Number(minutes) <= 1440);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!renter?.value || !pc?.value || minutesInvalid) return;
-    const ok = await run(() => api('/admin/grants', 'POST', {
-      discord: renter.value, agent: pc.value, request, minutes: minutes ? Number(minutes) : undefined,
-    }), 'Đã cấp lượt thử');
-    if (ok) { setRequest(requestId()); void grants.refresh(); }
-  };
-
-  return (
-    <SpaceBetween size="l">
-      <ErrorText>{grants.error || users.error || fleet.error}</ErrorText>
-      <Section title="Cấp lượt thử">
-        {!users.data || !fleet.data ? <Empty>Đang tải…</Empty>
-          : !users.data.renters.length ? <Empty>Mời một người thuê để cấp lượt thử.</Empty>
-          : !fleet.data?.pcs.length ? <Empty>Chưa có PC pilot đăng ký.</Empty> : (
-          <form onSubmit={(event) => void submit(event)}>
-            <Form actions={<Button variant="primary" formAction="submit" loading={busy}
-              disabled={!renter || !pc || minutesInvalid}>Cấp lượt thử</Button>}>
-              <SpaceBetween size="m" direction="horizontal">
-                <FormField label="Người thuê">
-                  <Select placeholder="Chọn" selectedOption={renter} filteringType="auto" onChange={({ detail }) => setRenter(detail.selectedOption)}
-                    options={users.data.renters.map((r) => ({ label: r.discord_id, value: r.discord_id }))} />
-                </FormField>
-                <FormField label="PC">
-                  <Select placeholder="Chọn" selectedOption={pc} filteringType="auto" onChange={({ detail }) => setPc(detail.selectedOption)}
-                    options={fleet.data.pcs.map((p) => ({ label: p.name, value: p.agent, description: p.agent }))} />
-                </FormField>
-                <FormField label="Thời lượng (phút)" constraintText="1–1440, để trống thì theo PC"
-                  errorText={minutesInvalid ? 'Nhập số phút nguyên từ 1 đến 1440' : undefined}>
-                  <Input type="number" inputMode="numeric" placeholder="Theo PC" value={minutes} invalid={minutesInvalid}
-                    onChange={({ detail }) => setMinutes(detail.value)} />
-                </FormField>
-              </SpaceBetween>
-            </Form>
-          </form>
-        )}
-      </Section>
-      <Notice message={message} onDismiss={clear} />
-      <DataTable title="Lượt đã cấp" items={grants.data} trackBy={(g) => g.discord_id + g.agent} empty="Chưa cấp lượt thử." columns={[
-        { id: 'renter', header: 'Người thuê', cell: (g) => g.discord_id, sortingField: 'discord_id' },
-        { id: 'pc', header: 'PC', cell: (g) => g.name, sortingField: 'name' },
-        { id: 'minutes', header: 'Thời lượng', cell: (g) => `${g.minutes} phút`, sortingField: 'minutes' },
-        { id: 'state', header: 'Trạng thái', cell: (g) => sessionLabel({ deadline: g.deadline, wait_until: g.wait_until, phase: '' }, now) },
-        { id: 'deadline', header: 'Hết hạn', cell: (g) => formatTime(g.deadline), sortingField: 'deadline' },
-      ]} />
-    </SpaceBetween>
-  );
-}
-
-export function SessionsTab() {
+export function SessionsPage() {
   const { data, error, refresh } = usePoll(() => api<Session[]>('/admin/sessions'), 5_000);
   const { busy, message, run, clear } = useAction();
   const { ask, modal } = useConfirm();
-  const openPanel = useSplitPanel();
+  const [filter, setFilter] = useState<SessionFilter>('active');
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<string>();
+  const wide = useMediaQuery('(min-width: 1200px)', true, { getInitialValueInEffect: false });
   const now = Date.now();
+  const counts = data && sessionCounts(data);
+  const rows = data && filterRows(data.filter((s) => matchesSession(s, filter, now)), query);
+  const selected = data?.find((s) => s.attempt === open);
+
+  // Tìm thì tìm trong mọi phiên: mã khách gửi thường thuộc phiên đã kết thúc.
+  const search = (text: string) => { setQuery(text); if (text.trim()) setFilter('all'); };
   const stop = async (attempt: string) => {
-    if (await ask('Ngắt phiên', 'Ngắt phiên này? Host sẽ ngắt stream và dọn máy.', 'Ngắt phiên') &&
+    if (await ask('Ngắt phiên', 'Ngắt phiên này? Host sẽ ngắt stream và dọn máy.', 'Ngắt phiên', true) &&
       await run(() => api(`/admin/sessions/${attempt}/stop`, 'POST'), 'Đã gửi lệnh ngắt')) void refresh();
   };
-  const open = (attempt: string) => openPanel({ header: `Timeline lần kết nối ${attempt.slice(0, 12)}`, content: <Timeline key={attempt} attempt={attempt} /> });
 
   return (
-    <SpaceBetween size="l">
+    <Page title="Phiên" description="Mỗi dòng là một lần kết nối. Chọn mã để xem trình tự sự kiện."
+      actions={<TextInput w={340} maw="100%" aria-label="Tìm phiên" placeholder="Dán mã lần kết nối hoặc Discord ID"
+        leftSection={<Icon name="search" size={16} />} value={query} onChange={(event) => search(event.currentTarget.value)} />}>
       {modal}
       <ErrorText>{error}</ErrorText>
       <Notice message={message} onDismiss={clear} />
-      <DataTable title="Phiên thuê" description="Bấm mã phiên để xem timeline." items={data} trackBy="attempt" empty="Chưa có phiên nào." columns={[
-        { id: 'attempt', header: 'Mã', cell: (s) => <Link onFollow={() => open(s.attempt)}><code>{s.attempt.slice(0, 12)}</code></Link> },
-        { id: 'pc', header: 'PC', cell: (s) => s.name, sortingField: 'name' },
-        { id: 'renter', header: 'Người thuê', cell: (s) => s.discord_id || '(đã thu hồi)', sortingField: 'discord_id' },
-        { id: 'state', header: 'Trạng thái', cell: (s) => sessionLabel(s, now) },
-        { id: 'deadline', header: 'Hạn', cell: (s) => formatTime(s.deadline || s.until_ms),
-          sortingComparator: (a, b) => (a.deadline || a.until_ms) - (b.deadline || b.until_ms) },
-        { id: 'act', header: '', cell: (s) => activePhases.includes(s.phase) &&
-          <Button variant="inline-link" disabled={busy} onClick={() => void stop(s.attempt)}>Ngắt</Button> },
-      ]} />
-    </SpaceBetween>
+      <div className="stats">
+        <Stat label="Giữ máy" value={counts?.arming} />
+        <Stat label="Chờ hình đầu" value={counts?.armed} />
+        <Stat label="Đang chơi" value={counts?.playing} tone="blue" />
+        <Stat label="Đang dọn" value={counts?.cleanup} />
+        <Stat label="Chờ xác nhận sạch" value={counts?.dirty} tone="yellow" />
+      </div>
+      <div className="with-panel">
+        <Stack gap="sm" className="panel-main">
+          <div className="scroll-x">
+            <SegmentedControl aria-label="Lọc phiên" data={filters} value={filter} onChange={(value) => setFilter(value as SessionFilter)} />
+          </div>
+          <DataTable items={rows} trackBy="attempt" filter={false} selected={open}
+            empty={query.trim() ? 'Không có phiên nào khớp.' : emptyTexts[filter]} columns={[
+              { id: 'attempt', header: 'Mã', cell: (s) => (
+                <button type="button" className="link-button" onClick={() => setOpen(s.attempt)}><code>{s.attempt.slice(0, 12)}</code></button>
+              ) },
+              { id: 'pc', header: 'PC · người thuê', sortingField: 'name', cell: (s) => (
+                <><b>{s.name}</b><br /><code className="sub" title={s.discord_id}>{s.discord_id ? shortId(s.discord_id) : '(đã thu hồi)'}</code></>
+              ) },
+              { id: 'state', header: 'Trạng thái', cell: (s) => { const { tone, label } = sessionStatus(s); return <Pill tone={tone}>{label}</Pill>; } },
+              { id: 'frame', header: 'Hình đầu sau', cell: (s) => firstFrame(s, now) },
+              { id: 'left', header: 'Còn lại', sortingComparator: (a, b) => a.deadline - b.deadline,
+                cell: (s) => { const { text, urgent } = remaining(s, now); return <span className={urgent ? 'urgent' : undefined}>{text}</span>; } },
+            ]} />
+        </Stack>
+        {selected && (
+          <SidePanel title="Timeline lần kết nối" wide={!!wide} onClose={() => setOpen(undefined)}>
+            <Timeline key={selected.attempt} session={selected} busy={busy} onStop={() => void stop(selected.attempt)} />
+          </SidePanel>
+        )}
+      </div>
+    </Page>
   );
 }
 
 const sourceLabels: Record<string, string> = { server: 'Server', host: 'Host', client: 'Client', owner: 'Chủ máy', admin: 'Quản trị' };
 
-function Timeline({ attempt }: { attempt: string }) {
+function Timeline({ session, busy, onStop }: { session: Session; busy: boolean; onStop: () => void }) {
+  const { attempt } = session;
   const { data, error } = usePoll(() => api<AttemptEvent[]>(`/admin/attempts/${attempt}/events`), 5_000);
   const start = data?.[0]?.at_ms ?? 0;
+  const sources = [...new Set(data?.map((event) => event.source))];
   return (
-    <SpaceBetween size="m">
+    <Stack gap="md">
+      <div>
+        <Text fz={18} component="div"><CopyId value={attempt} short={attempt.slice(0, 12)} /></Text>
+        <Text c="dimmed" fz={13}>
+          {session.name} · {session.discord_id ? shortId(session.discord_id) : '(đã thu hồi)'} · {session.minutes} phút
+        </Text>
+        {start > 0 && <Text c="dimmed" fz={13}>Bắt đầu {formatTime(start)}</Text>}
+      </div>
+      <ol className="steps-bar" aria-label="Tiến trình phiên">
+        {sessionSteps(session).map((step) => (
+          <li key={step.label} className={step.done ? 'done' : undefined} aria-current={step.current ? 'step' : undefined}>{step.label}</li>
+        ))}
+      </ol>
       <ErrorText>{error}</ErrorText>
-      {!data ? <Empty>Đang tải…</Empty> : data.length === 0 ? <Empty>Chưa có sự kiện.</Empty> : (
-        <ol className="timeline">
-          {data.map((event, i) => (
-            <li key={i}>
-              <Box fontSize="body-s" color="text-body-secondary">
-                {formatTime(event.at_ms)} · +{Math.round((event.at_ms - start) / 1000)}s · {sourceLabels[event.source] ?? event.source}
-              </Box>
-              <div><strong>{event.kind}</strong> {event.detail}</div>
-            </li>
-          ))}
-        </ol>
+      {!data ? <Empty>Đang tải…</Empty> : data.length === 0 ? <Empty>Không còn sự kiện (chỉ giữ 90 ngày).</Empty> : (
+        <>
+          <Group gap="sm" fz={12} c="dimmed">
+            {sources.map((source) => <span key={source} className={`source source-${source}`}>{sourceLabels[source] ?? source}</span>)}
+          </Group>
+          <ol className="timeline">
+            {data.map((event, i) => (
+              <li key={i} className={`source-${event.source}`}>
+                <b>{sourceLabels[event.source] ?? event.source} · {event.kind}</b>{' '}
+                <code className="sub" title={formatTime(event.at_ms)}>+{formatElapsed(event.at_ms - start)}</code>
+                <div className="sub">{event.detail}</div>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
-      <Box fontSize="body-s" color="text-body-secondary">Mã đầy đủ: <code>{attempt}</code> — dùng để tìm trong log thiết bị.</Box>
-    </SpaceBetween>
+      <Group gap="xs">
+        {canStop(session) && <Button variant="outline" color="#c4261b" disabled={busy} onClick={onStop}>Ngắt phiên</Button>}
+        <Button variant="default" component="a" href={`/admin/logs/devices/agent/${encodeURIComponent(session.agent)}`}>Mở log thiết bị</Button>
+      </Group>
+    </Stack>
   );
 }
