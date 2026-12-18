@@ -37,15 +37,18 @@ func TestTaskDialogConfigLayout(t *testing.T) {
 	}
 	var k tdStrings
 	c := dialogContent{Instruction: "Sẵn sàng", Content: "nội dung", Expanded: "máy", Footer: "chân"}
-	cfg, btn := taskDialogConfig(&k, c, windows.Handle(0x1234), []tdButton{{btnCopy, "A"}, {btnFolder, "B"}}, 0x5678)
+	cfg, btn := taskDialogConfig(&k, c, windows.Handle(0x1234), []dialogButton{{actCopy, "A", "mô tả"}, {actFolder, "B", ""}}, 0x5678)
 	if len(cfg) != 160 || len(btn) != 24 {
 		t.Fatalf("len cfg=%d btn=%d", len(cfg), len(btn))
 	}
 	if binary.LittleEndian.Uint32(cfg[0:]) != 160 {
 		t.Error("cbSize")
 	}
-	if f := binary.LittleEndian.Uint32(cfg[tdcFlags:]); f&0x1 != 0 || f&tdfUseHiconMain == 0 {
-		t.Errorf("flags %#x: phải có USE_HICON_MAIN, không có ENABLE_HYPERLINKS", f)
+	if f := binary.LittleEndian.Uint32(cfg[tdcFlags:]); f&0x1 != 0 || f&tdfUseHiconMain == 0 || f&tdfUseCommandLinks == 0 {
+		t.Errorf("flags %#x: phải có USE_HICON_MAIN + USE_COMMAND_LINKS, không có ENABLE_HYPERLINKS", f)
+	}
+	if binary.LittleEndian.Uint32(cfg[tdcDefaultButton:]) != idClose {
+		t.Error("nút mặc định phải là Đóng")
 	}
 	if ptrAt(cfg, tdcMainIcon) != 0x1234 || ptrAt(cfg, tdcCallback) != 0x5678 {
 		t.Error("icon/callback sai offset")
@@ -53,7 +56,7 @@ func TestTaskDialogConfigLayout(t *testing.T) {
 	if binary.LittleEndian.Uint32(cfg[tdcButtonCount:]) != 2 || ptrAt(cfg, tdcButtons) != uintptr(unsafe.Pointer(&btn[0])) {
 		t.Error("buttons sai offset")
 	}
-	if binary.LittleEndian.Uint32(btn[12:]) != btnFolder {
+	if binary.LittleEndian.Uint32(btn[12:]) != actFolder {
 		t.Error("TASKDIALOG_BUTTON thứ 2 phải ở byte 12")
 	}
 	// Mọi con trỏ chuỗi phải trỏ vào chuỗi được tdStrings giữ (không bị GC thu hồi).
@@ -67,7 +70,7 @@ func TestTaskDialogConfigLayout(t *testing.T) {
 			t.Errorf("offset %d: %q (giữ=%v), muốn %q", off, got, ok, want)
 		}
 	}
-	if got := held[ptrAt(btn, 4)]; got != "A" {
+	if got := held[ptrAt(btn, 4)]; got != "A\nmô tả" {
 		t.Errorf("nhãn nút 1: %q", got)
 	}
 

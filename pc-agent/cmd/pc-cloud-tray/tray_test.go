@@ -25,6 +25,12 @@ func TestIconPixels(t *testing.T) {
 			// tâm chấm trạng thái (12,12 trên lưới 16) phải đúng màu level, đặc hoàn toàn
 			c := int(12.0 * float64(size) / 16)
 			b, g, r, a := pixel(p, size, c, c)
+			if level == traystate.LevelChecking { // vòng rỗng: tâm tối, màu nằm trên vành
+				if r == want[0] {
+					t.Errorf("checking/%d: tâm phải rỗng", size)
+				}
+				continue
+			}
 			if a != 255 || r != want[0] || g != want[1] || b != want[2] {
 				t.Errorf("%s/%d: tâm chấm = %d,%d,%d,%d", level, size, r, g, b, a)
 			}
@@ -38,6 +44,67 @@ func TestIconPixels(t *testing.T) {
 	a, b := iconPixels("x", 16), iconPixels(traystate.LevelChecking, 16)
 	if string(a) != string(b) {
 		t.Error("level lạ phải vẽ như checking")
+	}
+}
+
+func texts(items []menuItem) (all string, def uintptr) {
+	for _, it := range items {
+		all += it.Text + "|"
+		if it.Default {
+			def = it.ID
+		}
+		sub, _ := texts(it.Sub)
+		all += sub
+	}
+	return
+}
+
+func TestTrayMenuPutsTodoFirst(t *testing.T) {
+	off := false
+	base := traystate.State{AgentID: "pc 1", Account: "1", Login: "https://s.example/pilot/connect#ab", Manage: "https://s.example/owner"}
+	cases := []struct {
+		name  string
+		edit  func(*traystate.State)
+		level string
+		def   uintptr
+		first string
+	}{
+		{"bình thường", func(*traystate.State) {}, traystate.LevelReady, actDetails, "Xem chi tiết…"},
+		{"chưa kích hoạt", func(s *traystate.State) { s.NeedsLogin, s.Account = true, "" }, traystate.LevelAttention, actLogin, "Kích hoạt PC (đăng nhập Discord)"},
+		{"chờ dọn", func(*traystate.State) {}, traystate.ViewCleaning, actClean, "Đã dọn máy, xác nhận trên web…"},
+		{"tắt cho thuê", func(s *traystate.State) { s.Enabled = &off }, traystate.LevelReady, actManage, "Bật cho thuê trên web…"},
+	}
+	for _, c := range cases {
+		st := base
+		c.edit(&st)
+		items := trayMenu(&st, traystate.View{Level: c.level})
+		all, def := texts(items)
+		if def != c.def || items[3].Text != c.first {
+			t.Errorf("%s: mặc định=%d, dòng đầu=%q", c.name, def, items[3].Text)
+		}
+		if strings.Count(all, "đăng nhập Discord")+strings.Count(all, "Đăng nhập lại Discord") != 1 {
+			t.Errorf("%s: mục đăng nhập phải có đúng 1 lần: %s", c.name, all)
+		}
+	}
+	// Chưa có dữ liệu agent hoặc link không an toàn: không có mục mở web.
+	bad := base
+	bad.Manage, bad.Login = "http://s.example/owner", ""
+	for _, st := range []*traystate.State{nil, &bad} {
+		all, _ := texts(trayMenu(st, traystate.View{Level: traystate.ViewCleaning}))
+		if strings.Contains(all, "web") || strings.Contains(all, "quản lý") {
+			t.Errorf("không được có mục mở web: %s", all)
+		}
+		for _, b := range dialogButtons(st, traystate.View{Level: traystate.ViewCleaning}) {
+			if b.id == actClean || b.id == actManage {
+				t.Errorf("không được có nút mở web: %+v", b)
+			}
+		}
+	}
+	if b := dialogButtons(&base, traystate.View{Level: traystate.ViewCleaning}); b[0].id != actClean {
+		t.Errorf("chờ dọn: nút đầu phải là xác nhận dọn: %+v", b)
+	}
+	if b := dialogButtons(&base, traystate.View{Level: traystate.ViewCleaning, Passing: true}); b[0].id != actManage {
+		t.Errorf("đang ngắt phiên thì chưa mời xác nhận: %+v", b)
 	}
 }
 

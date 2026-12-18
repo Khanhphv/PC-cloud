@@ -7,14 +7,14 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-
-	"pc-agent/internal/traystate"
 )
 
 // Hằng số TaskDialog (commctrl.h).
 const (
 	tdfUseHiconMain          = 0x0002
 	tdfAllowDialogCancel     = 0x0008
+	tdfUseCommandLinks       = 0x0010
+	idClose                  = 8
 	tdfCallbackTimer         = 0x0800
 	tdfSizeToContent         = 0x01000000
 	tdcbfCloseButton         = 0x0020
@@ -29,9 +29,6 @@ const (
 	tdmUpdateIcon            = wmUser + 116
 	tdieIconMain             = 0
 	sFalse                   = 1
-	btnCopy                  = 101
-	btnFolder                = 102
-	btnManage                = 103
 	taskDialogConfigSize     = 160 // TASKDIALOGCONFIG trên x64, khai báo #pragma pack(1)
 	taskDialogButtonSize     = 12  // TASKDIALOG_BUTTON: int + PCWSTR, pack(1)
 	dialogRefreshEveryMillis = 2000
@@ -49,6 +46,7 @@ const (
 	tdcContent          = 52
 	tdcButtonCount      = 60
 	tdcButtons          = 64
+	tdcDefaultButton    = 72
 	tdcExpandedInfo     = 100
 	tdcExpandedCtrlText = 108
 	tdcCollapsedCtrl    = 116
@@ -79,26 +77,21 @@ func (k *tdStrings) dynamic(element uintptr, s string) uintptr {
 	return uintptr(unsafe.Pointer(&u[0]))
 }
 
-type tdButton struct {
-	id    int32
-	label string
-}
-
 func put32(b []byte, off int, v uint32)   { binary.LittleEndian.PutUint32(b[off:], v) }
 func putPtr(b []byte, off int, v uintptr) { binary.LittleEndian.PutUint64(b[off:], uint64(v)) }
 
 // taskDialogConfig dựng TASKDIALOGCONFIG + mảng TASKDIALOG_BUTTON dạng byte (pack 1).
 // Không bật TDF_ENABLE_HYPERLINKS: nội dung có lỗi nguyên văn từ lệnh con, không để `<a>` thành link.
-func taskDialogConfig(k *tdStrings, c dialogContent, icon windows.Handle, buttons []tdButton, callback uintptr) (cfg, btn []byte) {
+func taskDialogConfig(k *tdStrings, c dialogContent, icon windows.Handle, buttons []dialogButton, callback uintptr) (cfg, btn []byte) {
 	btn = make([]byte, taskDialogButtonSize*len(buttons))
 	for i, b := range buttons {
 		put32(btn, i*taskDialogButtonSize, uint32(b.id))
-		putPtr(btn, i*taskDialogButtonSize+4, k.ptr(b.label))
+		putPtr(btn, i*taskDialogButtonSize+4, k.ptr(b.label+"\n"+b.sub))
 	}
 	cfg = make([]byte, taskDialogConfigSize)
 	put32(cfg, tdcCbSize, taskDialogConfigSize)
 	putPtr(cfg, tdcHwndParent, 0)
-	put32(cfg, tdcFlags, tdfUseHiconMain|tdfAllowDialogCancel|tdfCallbackTimer|tdfSizeToContent)
+	put32(cfg, tdcFlags, tdfUseHiconMain|tdfUseCommandLinks|tdfAllowDialogCancel|tdfCallbackTimer|tdfSizeToContent)
 	put32(cfg, tdcCommonButtons, tdcbfCloseButton)
 	putPtr(cfg, tdcWindowTitle, k.ptr("PC Cloud"))
 	putPtr(cfg, tdcMainIcon, uintptr(icon))
@@ -108,6 +101,7 @@ func taskDialogConfig(k *tdStrings, c dialogContent, icon windows.Handle, button
 	if len(btn) > 0 {
 		putPtr(cfg, tdcButtons, uintptr(unsafe.Pointer(&btn[0])))
 	}
+	put32(cfg, tdcDefaultButton, idClose) // Enter lỡ tay không mở trình duyệt
 	if c.Expanded != "" {
 		putPtr(cfg, tdcExpandedInfo, k.ptr(c.Expanded))
 		putPtr(cfg, tdcExpandedCtrlText, k.ptr("Ẩn thông tin máy"))
@@ -155,12 +149,8 @@ func (a *trayApp) showDetails() {
 		}
 	}()
 
-	buttons := []tdButton{{btnCopy, "Sao chép chẩn đoán"}, {btnFolder, "Mở thư mục agent"}}
-	if a.state != nil && traystate.SafeLink(a.state.Manage) {
-		buttons = append(buttons, tdButton{btnManage, "Mở quản lý PC"})
-	}
 	icon := a.bigIcon(d)
-	cfg, btn := taskDialogConfig(&d.strs, d.content, icon, buttons, windows.NewCallback(taskDialogCallback))
+	cfg, btn := taskDialogConfig(&d.strs, d.content, icon, dialogButtons(a.state, a.view), windows.NewCallback(taskDialogCallback))
 	procTaskDialogIndirect.Call(uintptr(unsafe.Pointer(&cfg[0])), 0, 0, 0)
 	runtime.KeepAlive(cfg)
 	runtime.KeepAlive(btn)
@@ -217,7 +207,7 @@ func taskDialogCallback(hwnd windows.HWND, notification uint32, wParam, lParam, 
 		d.content = c
 	case tdnButtonClicked:
 		switch wParam {
-		case btnCopy:
+		case actCopy:
 			msg := "Đã sao chép chẩn đoán (đã ẩn token và mật khẩu) — dán vào tin nhắn gửi hỗ trợ."
 			if err := setClipboardText(hwnd, a.diagnostics()); err != nil {
 				msg = "Không sao chép được: " + err.Error()
@@ -225,13 +215,8 @@ func taskDialogCallback(hwnd windows.HWND, notification uint32, wParam, lParam, 
 			setElement(hwnd, d, tdeFooter, msg)
 			d.lastRefresh = time.Now().Add(3 * time.Second) // giữ thông báo vài giây
 			return sFalse
-		case btnFolder:
-			a.openFolder()
-			return sFalse
-		case btnManage:
-			if a.state != nil && traystate.SafeLink(a.state.Manage) {
-				shellOpen(hwnd, a.state.Manage, "")
-			}
+		case actFolder, actManage, actClean, actLogin:
+			a.command(hwnd, wParam)
 			return sFalse
 		}
 	}

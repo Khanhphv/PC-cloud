@@ -12,16 +12,6 @@ import (
 	"pc-agent/internal/traystate"
 )
 
-// ID mục menu.
-const (
-	cmdDetails = 10 + iota
-	cmdLogin
-	cmdManage
-	cmdCopy
-	cmdOpenFolder
-	cmdExit
-)
-
 const (
 	refreshTimerID = 1
 	refreshEvery   = 2 * time.Second
@@ -222,6 +212,28 @@ func appendMenu(menu uintptr, flags uintptr, id uintptr, text string) {
 // menuText: '&' trong tên máy/tài khoản sẽ thành phím tắt gạch chân trong menu Win32.
 func menuText(s string) string { return strings.ReplaceAll(s, "&", "&&") }
 
+// fillMenu dựng menu Win32 từ trayMenu. Menu con thuộc về menu cha, DestroyMenu hủy luôn cả cây.
+func fillMenu(menu uintptr, items []menuItem) {
+	for _, it := range items {
+		switch {
+		case it.Separator:
+			appendMenu(menu, mfSeparator, 0, "")
+		case it.Sub != nil:
+			if sub, _, _ := procCreatePopupMenu.Call(); sub != 0 {
+				fillMenu(sub, it.Sub)
+				appendMenu(menu, mfPopup, sub, menuText(it.Text))
+			}
+		case it.Disabled:
+			appendMenu(menu, mfString|mfGrayed, 0, menuText(it.Text))
+		default:
+			appendMenu(menu, mfString, it.ID, menuText(it.Text))
+			if it.Default {
+				procSetMenuDefaultItem.Call(menu, it.ID, 0)
+			}
+		}
+	}
+}
+
 func (a *trayApp) showMenu(x, y int32) {
 	a.refresh()
 	menu, _, _ := procCreatePopupMenu.Call()
@@ -229,27 +241,7 @@ func (a *trayApp) showMenu(x, y int32) {
 		return
 	}
 	defer procDestroyMenu.Call(menu)
-	appendMenu(menu, mfString|mfGrayed, 1, menuText(a.view.Title))
-	appendMenu(menu, mfString|mfGrayed, 2, menuText(a.view.Detail))
-	appendMenu(menu, mfSeparator, 0, "")
-	appendMenu(menu, mfString, cmdDetails, "Xem chi tiết…")
-	if a.state != nil && traystate.SafeLink(a.state.Login) {
-		label := "Đăng nhập Discord"
-		if a.state.NeedsLogin {
-			label = "Kích hoạt PC (đăng nhập Discord)"
-		} else if a.state.Account != "" {
-			label = "Đăng nhập lại Discord"
-		}
-		appendMenu(menu, mfString, cmdLogin, label)
-	}
-	if a.state != nil && traystate.SafeLink(a.state.Manage) {
-		appendMenu(menu, mfString, cmdManage, "Mở quản lý PC")
-	}
-	appendMenu(menu, mfString, cmdCopy, "Sao chép chẩn đoán")
-	appendMenu(menu, mfString, cmdOpenFolder, "Mở thư mục agent")
-	appendMenu(menu, mfSeparator, 0, "")
-	appendMenu(menu, mfString, cmdExit, "Thoát tray (agent vẫn chạy)")
-	procSetMenuDefaultItem.Call(menu, cmdDetails, 0)
+	fillMenu(menu, trayMenu(a.state, a.view))
 
 	pt := struct{ x, y int32 }{x, y}
 	if x == 0 && y == 0 {
@@ -259,28 +251,28 @@ func (a *trayApp) showMenu(x, y int32) {
 	cmd, _, _ := procTrackPopupMenuEx.Call(menu, tpmReturnCmd|tpmRightButton|tpmBottomAlign,
 		uintptr(pt.x), uintptr(pt.y), uintptr(a.hwnd), 0)
 	procPostMessageW.Call(uintptr(a.hwnd), wmNull, 0, 0)
-	a.command(int(cmd))
+	a.command(a.hwnd, cmd)
 }
 
-func (a *trayApp) command(cmd int) {
+func (a *trayApp) command(owner windows.HWND, cmd uintptr) {
 	switch cmd {
-	case cmdDetails:
+	case actDetails:
 		a.showDetails()
-	case cmdLogin:
+	case actLogin:
 		if a.state != nil && traystate.SafeLink(a.state.Login) {
 			a.tracker.StartLogin(a.state, time.Now())
-			shellOpen(a.hwnd, a.state.Login, "")
+			shellOpen(owner, a.state.Login, "")
 			a.refresh()
 		}
-	case cmdManage:
-		if a.state != nil && traystate.SafeLink(a.state.Manage) {
-			shellOpen(a.hwnd, a.state.Manage, "")
+	case actManage, actClean:
+		if link := traystate.ManageLink(a.state, cmd == actClean); link != "" {
+			shellOpen(owner, link, "")
 		}
-	case cmdCopy:
+	case actCopy:
 		a.copyDiagnostics()
-	case cmdOpenFolder:
+	case actFolder:
 		a.openFolder()
-	case cmdExit:
+	case actExit:
 		procDestroyWindow.Call(uintptr(a.hwnd))
 	}
 }

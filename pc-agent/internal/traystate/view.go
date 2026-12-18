@@ -1,6 +1,8 @@
 package traystate
 
 import (
+	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -16,10 +18,12 @@ const StartupGrace = 90 * time.Second
 
 // View: những gì tray hiển thị cho 1 State (logic thuần, không phụ thuộc Win32 để test được).
 type View struct {
-	Level   string // LevelXxx — chọn icon
+	Level   string // LevelXxx hoặc ViewXxx — chọn icon
 	Title   string // "<tên máy> · <tài khoản>"
 	Detail  string // dòng trạng thái trong menu
 	Tooltip string // tối đa 127 ký tự (giới hạn NOTIFYICONDATA.szTip)
+	Until   int64  // hạn phiên đang chạy (unix ms), 0 = không có
+	Passing bool   // trạng thái quá độ của lượt thuê (đang giữ máy, đang ngắt): chưa bật thông báo
 }
 
 // Tracker giữ trạng thái phía tray giữa các lần đọc state.json: đang chờ đăng nhập Discord,
@@ -82,14 +86,15 @@ func (t *Tracker) Present(st *State, now time.Time) View {
 		v.Level = LevelChecking
 	}
 	v.Detail = joinNonEmpty(" · ", st.Status, st.Advice)
+	v.applySession(st, now)
 
 	stale := now.Unix()-st.Updated > StaleAfter
 	switch {
 	case stale && st.Updated < t.started.Unix() && now.Sub(t.started) < StartupGrace:
-		v.Level = LevelChecking
+		v.Level, v.Until, v.Passing = LevelChecking, 0, false
 		v.Detail = "Đang kiểm tra · chờ agent khởi động"
 	case stale:
-		v.Level = LevelOffline
+		v.Level, v.Until, v.Passing = LevelOffline, 0, false
 		v.Detail = "Agent không phản hồi · kiểm tra PC Cloud Agent còn chạy không"
 	case !t.waiting.IsZero() && st.LoginResult != "" && loginKey(st) != t.loginBaseline:
 		t.waiting = time.Time{}
@@ -126,6 +131,63 @@ func (t *Tracker) Present(st *State, now time.Time) View {
 	return v
 }
 
+// applySession đổi sang "Đang thuê" / "Chờ dọn máy" theo lượt thuê trên PC. Lỗi nặng hơn (mất
+// kết nối, mục kiểm tra hỏng, việc khác server đang nhắc) vẫn được ưu tiên.
+func (v *View) applySession(st *State, now time.Time) {
+	switch st.Phase {
+	case "arming", "armed":
+		if v.Level == LevelReady {
+			v.Level, v.Passing = ViewRented, true
+			v.Detail = "Đang thuê · chờ người thuê vào máy"
+		}
+	case "committing", "running":
+		if v.Level == LevelReady {
+			v.Level, v.Until = ViewRented, st.Until
+			if left := st.Until - now.UnixMilli(); left >= 60_000 {
+				v.Detail = fmt.Sprintf("Đang thuê · còn %d phút", left/60_000)
+			} else {
+				v.Detail = "Đang thuê · sắp hết giờ"
+			}
+		}
+	case "cleanup":
+		if v.Level == LevelReady {
+			v.Level, v.Passing = ViewCleaning, true
+			v.Detail = "Chờ dọn máy · đang ngắt phiên"
+		}
+	case "dirty":
+		for _, c := range st.Checks {
+			if c.Level == CheckFail {
+				return
+			}
+		}
+		if v.Level == LevelReady || v.Level == LevelAttention {
+			v.Level = ViewCleaning
+			v.Detail = "Chờ dọn máy · kiểm tra desktop rồi xác nhận trên web"
+		}
+	default:
+		if v.Level == LevelReady && st.Enabled != nil && !*st.Enabled {
+			v.Detail = "Sẵn sàng · đang tắt cho thuê"
+		}
+	}
+}
+
+// ManageLink: link mở đúng PC này trên web (clean: thẳng màn dọn máy). Rỗng nếu không có link
+// an toàn. Tray chỉ mở web chứ không gửi lệnh: người thuê điều khiển chính desktop này, phần mềm
+// họ để lại có thể tự bấm xác nhận.
+func ManageLink(st *State, clean bool) string {
+	if st == nil || !SafeLink(st.Manage) {
+		return ""
+	}
+	if st.AgentID == "" || strings.ContainsAny(st.Manage, "?#") {
+		return st.Manage
+	}
+	link := st.Manage + "?pc=" + url.QueryEscape(st.AgentID)
+	if clean {
+		link += "&action=clean"
+	}
+	return link
+}
+
 // Notification: thông báo nổi (balloon) cần bật, rỗng = không bật.
 type Notification struct {
 	Title, Text string
@@ -136,7 +198,7 @@ type Notification struct {
 // "Đang kiểm tra" (trạng thái quá độ). Lần đầu thấy level ổn định thì chỉ báo nếu là lỗi —
 // không làm phiền mỗi lần đăng nhập Windows khi máy vẫn bình thường.
 func (t *Tracker) Notify(v View) Notification {
-	if v.Level == LevelChecking || v.Level == t.notified {
+	if v.Level == LevelChecking || v.Passing || v.Level == t.notified {
 		return Notification{}
 	}
 	first := t.notified == ""
@@ -147,6 +209,14 @@ func (t *Tracker) Notify(v View) Notification {
 			return Notification{}
 		}
 		return Notification{Title: "PC Cloud · Sẵn sàng", Text: "Máy đã sẵn sàng cho thuê."}
+	case ViewRented:
+		text := "Đừng tắt máy hay chơi trên PC này."
+		if v.Until > 0 {
+			text = "Phiên kết thúc lúc " + time.UnixMilli(v.Until).Format("15:04") + ". " + text
+		}
+		return Notification{Title: "Có người đang thuê máy này", Text: text}
+	case ViewCleaning:
+		return Notification{Title: "Phiên đã kết thúc, hãy dọn máy", Text: "Kiểm tra desktop rồi xác nhận để PC quay lại danh sách cho thuê.", Warning: true}
 	case LevelAttention:
 		return Notification{Title: "PC Cloud · Cần xử lý", Text: v.Detail, Warning: true}
 	case LevelOffline:

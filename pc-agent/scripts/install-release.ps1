@@ -66,12 +66,12 @@ foreach ($folder in @('pilot-private','pilot-status')) {
 }
 # Tray: pc-cloud-tray.exe (Go/Win32) thay cho pilot-tray.ps1 cu. Dung tray cu truoc khi chep de
 # khong bi khoa file, va xoa script cu khoi thu muc cai.
-$trayExe = Join-Path $dir 'pc-cloud-tray.exe'
+$trayDest = Join-Path $dir 'pc-cloud-tray.exe'
 Stop-ScheduledTask -TaskName 'pc-cloud-tray' -ErrorAction SilentlyContinue
 Get-Process -Name 'pc-cloud-tray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Copy-Item -LiteralPath $TrayExe -Destination $trayExe -Force
+Copy-Item -LiteralPath $TrayExe -Destination $trayDest -Force
 Remove-Item -LiteralPath (Join-Path $dir 'pilot-tray.ps1') -Force -ErrorAction SilentlyContinue
-$trayAction = New-ScheduledTaskAction -Execute $trayExe -WorkingDirectory $dir
+$trayAction = New-ScheduledTaskAction -Execute $trayDest -WorkingDirectory $dir
 $trayUser = New-ScheduledTaskPrincipal -UserId $desktopSid -LogonType Interactive -RunLevel Limited
 $trayTrigger = New-ScheduledTaskTrigger -AtLogOn -User $desktopSid
 $traySettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries

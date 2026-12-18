@@ -190,7 +190,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 | `tailscale.setup` | `{auth_key, login_server}`: cài và join Tailscale |
 | `agent.update` / `-approved` / `-confirmed` | Hàng đợi cập nhật agent (bản phát hành ký Ed25519) |
 | `pilot.lease` | Hạn pilot (`arming` khi giữ máy, `committing` khi có hình đầu); gửi ngay khi đổi phase + đồng bộ theo `host.health` |
-| `pilot.status` | Trạng thái tài khoản/PC cho tray (agent ghi vào `pilot-status/state.json`) |
+| `pilot.status` | Trạng thái tài khoản/PC/phiên đang thuê cho tray (agent ghi vào `pilot-status/state.json`) |
 
 Trước khi mở WebSocket, agent xin token riêng của máy qua `POST /api/v1/agents/enroll {agent_id, install, claim}` (`pc-agent/enroll.go` ↔ `src/hosts/agent-enroll.controller.ts`): `pending` tới khi chủ máy đăng nhập Discord trên tray, rồi `active` + token 24h (gia hạn khi còn dưới 12h, WS trả 401 thì xin lại). Không còn `AGENT_TOKEN` dùng chung.
 

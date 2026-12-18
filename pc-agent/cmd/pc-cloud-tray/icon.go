@@ -9,8 +9,10 @@ import (
 // Màu chấm trạng thái (RGB).
 var levelColor = map[string][3]uint8{
 	traystate.LevelReady:     {0x22, 0xc5, 0x5e}, // xanh lá
-	traystate.LevelChecking:  {0x3b, 0x82, 0xf6}, // xanh dương
+	traystate.ViewRented:     {0x3b, 0x82, 0xf6}, // xanh dương
+	traystate.LevelChecking:  {0x9c, 0xa3, 0xaf}, // xám, vẽ vòng rỗng
 	traystate.LevelAttention: {0xf5, 0x9e, 0x0b}, // vàng cam
+	traystate.ViewCleaning:   {0xf5, 0x9e, 0x0b},
 	traystate.LevelOffline:   {0xef, 0x44, 0x44}, // đỏ
 }
 
@@ -42,8 +44,9 @@ func inRoundRect(x, y, x0, y0, x1, y1, r float64) bool {
 func iconPixels(level string, size int) []byte {
 	dot, ok := levelColor[level]
 	if !ok {
-		dot = levelColor[traystate.LevelChecking]
+		level, dot = traystate.LevelChecking, levelColor[traystate.LevelChecking]
 	}
+	hollow := level == traystate.LevelChecking
 	border := rgba{0.89, 0.91, 0.94, 1}
 	screen := rgba{0.20, 0.25, 0.33, 1}
 	dark := rgba{0.07, 0.09, 0.15, 1}
@@ -67,7 +70,7 @@ func iconPixels(level string, size int) []byte {
 		if d <= 4.2 {
 			c = over(c, dark)
 		}
-		if d <= 3.2 {
+		if d <= 3.2 && (!hollow || d >= 1.9) {
 			c = status
 		}
 		return c

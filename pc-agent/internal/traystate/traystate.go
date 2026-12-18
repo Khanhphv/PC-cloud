@@ -34,6 +34,15 @@ const (
 	LevelOffline   = "offline"
 )
 
+// Mức chỉ dùng để hiển thị trong tray (View.Level), KHÔNG ghi ra state.json: tray cũ không biết
+// 2 giá trị này. State vẫn là ready/attention kèm Phase, tray mới tự suy ra.
+const (
+	ViewRented   = "rented"
+	ViewCleaning = "cleaning"
+)
+
+var viewStatus = map[string]string{ViewRented: "Đang thuê", ViewCleaning: "Chờ dọn máy"}
+
 var levelStatus = map[string]string{
 	LevelChecking:  "Đang kiểm tra",
 	LevelReady:     "Sẵn sàng",
@@ -44,8 +53,13 @@ var levelStatus = map[string]string{
 // severity: mức nghiêm trọng để gộp trạng thái local với trạng thái server gửi xuống.
 var severity = map[string]int{LevelReady: 0, LevelChecking: 1, LevelAttention: 2, LevelOffline: 3}
 
-// StatusText trả chuỗi tiếng Việt của level (rỗng nếu level lạ).
-func StatusText(level string) string { return levelStatus[level] }
+// StatusText trả chuỗi tiếng Việt của level hoặc mức hiển thị (rỗng nếu lạ).
+func StatusText(level string) string {
+	if s, ok := viewStatus[level]; ok {
+		return s
+	}
+	return levelStatus[level]
+}
 
 // LevelOf đổi ngược chuỗi Status (server cũ chỉ gửi chuỗi tiếng Việt) sang level.
 func LevelOf(status string) string {
@@ -86,6 +100,11 @@ type State struct {
 	// NeedsLogin: PC chưa được kích hoạt (chưa gắn tài khoản chủ máy) — tray mời đăng nhập
 	// Discord và tự mở trình duyệt một lần.
 	NeedsLogin bool `json:"needs_login,omitempty"`
+	// Lượt thuê hiện tại trên PC, chỉ có khi đang kết nối server (server cũ không gửi → rỗng).
+	Phase   string `json:"phase,omitempty"`   // arming/armed/committing/running/cleanup/dirty
+	Until   int64  `json:"until,omitempty"`   // hạn của phase, unix ms
+	Attempt string `json:"attempt,omitempty"` // mã lần kết nối, để gửi hỗ trợ
+	Enabled *bool  `json:"enabled,omitempty"` // chủ máy có đang mở cho thuê không; nil = chưa biết
 
 	// Field cũ (pilot-tray.ps1 cũng đọc).
 	LoginResult  string `json:"login_result"`
@@ -107,6 +126,10 @@ type ServerStatus struct {
 	Name         string `json:"name"`
 	LoginResult  string `json:"login_result"`
 	LoginUpdated int64  `json:"login_updated"`
+	Phase        string `json:"phase"`
+	Until        int64  `json:"until"`
+	Attempt      string `json:"attempt"`
+	Enabled      *bool  `json:"enabled"`
 }
 
 // Trạng thái kết nối WebSocket tới server.
@@ -165,6 +188,9 @@ func Compose(in Inputs) State {
 		}
 		if s.Name != "" {
 			st.Name = s.Name
+		}
+		if in.Conn == ConnConnected && !in.Pending {
+			st.Phase, st.Until, st.Attempt, st.Enabled = s.Phase, s.Until, s.Attempt, s.Enabled
 		}
 		// Trạng thái server chỉ còn ý nghĩa khi đang kết nối; nặng hơn local thì lấy của server
 		// (vd chưa liên kết tài khoản, desktop chưa dọn — agent không tự biết được).
