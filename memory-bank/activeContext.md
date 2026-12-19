@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (quy tắc 5, `CLAUDE.md` § Memory bank). Lịch sử: `decisions-log.md`; bản chi tiết cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-19 (đồng bộ app/tray với web, chưa phát hành).
+Cập nhật lần cuối: 2026-12-19 (đã phát hành agent v0.5.1; client mới chưa phát hành).
 
 ## Trọng tâm hiện tại
 
@@ -16,30 +16,30 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 
 ## Vừa làm (2026-12-17 → 19)
 
-- **Đồng bộ app/tray với web (2026-12-19, Claude, nhánh `fix/app-web-consistency`, chưa merge):** sửa thông báo hết lượt/hết giờ sai, icon + accent cam, màu/chữ trạng thái tray, ghi chú chưa thu tiền. **`pc-agent-v0.5.0` đang phát hành bị lỗi bộ cài; bản sửa có trên `main`, cần phát hành `v0.5.1`.** Đã đề xuất tự phát hành khi tăng số phiên bản, người dùng chưa duyệt.
+- **Đồng bộ app/tray với web (2026-12-19, Claude, đã merge PR #21, web đã lên production):** sửa thông báo hết lượt/hết giờ sai, icon + accent cam, màu/chữ trạng thái tray, ghi chú chưa thu tiền. **Đã phát hành `pc-agent-v0.5.1` (sửa bộ cài lỗi của v0.5.0), `/download/agent-setup` đã trỏ bản này; chưa cài thử trên host thật.** Client mới (giao diện mới) chưa phát hành. Đã đề xuất tự phát hành khi tăng số phiên bản, người dùng chưa duyệt.
 
 - **Giao diện mới theo bản thiết kế (Claude, đã merge PR #18, #19, #20):** code xong W1–W6, A1–A3, C1–C3.
   - Web: Mantine 9 thay Cloudscape, trang giới thiệu `/`, Tổng quan `/app/admin/overview`, bỏ web người thuê.
   - Tray: trạng thái "Đang thuê"/"Chờ dọn", menu và cửa sổ Chi tiết mới; bộ cài có bước, mã lỗi, log `%TEMP%\pc-cloud-setup.log`.
   - App người thuê: `PilotView.qml` giữ trạng thái, vẽ ở `PilotWelcome/Offers/Connect/Session.qml`, có nút Hủy; nhắc giờ có dấu (Be Vietnam Pro).
-  - **Review Opus xong, đã sửa hết 7 lỗi.** Nặng nhất: `install-release.ps1` gán `$trayExe` đè tham số `$TrayExe` nên dừng giữa chừng; bản đã phát hành `pc-agent-v0.5.0` cũng có lỗi này → **phải phát hành agent mới trước khi cài host**.
+  - **Review Opus xong, đã sửa hết 7 lỗi.** Nặng nhất: `install-release.ps1` gán `$trayExe` đè tham số `$TrayExe` nên dừng giữa chừng; `pc-agent-v0.5.0` có lỗi này, đã sửa ở `v0.5.1`.
   - Đã test: Nest trong Docker, Go, Qt Test C++/QML trên Linux. Chưa: build MSVC (CI), thuê thật đầu-cuối. **Merge vào `main` là production tự deploy web, phải hỏi người dùng.**
 
 - **MSI client tự mở app sau khi cài (2026-12-18, Claude, đã merge PR #17):** người dùng cài MSI client trên laptop dev, tưởng là agent, thấy "không có gì xảy ra" vì MSI không mở app. `Product.wxs` thêm `WixShellExec` sau `InstallFinalize`, chỉ khi `UILevel = 5` (nhấp đúp). Tự cập nhật `/passive` đã tự mở lại app, còn `/qn`/bundle thì không mở. `smoke-install-msi.ps1` kiểm bảng MSI và kiểm `/qn` không mở app. Chưa thử nhấp đúp trên Windows thật. Laptop này chưa cài agent host.
 
 - **Đã merge + phát hành (2026-12-18, Claude): kích hoạt agent bằng Discord + rà UX (PR #12, #13), `pc-agent-v0.5.0` + `pc-client-v0.3.0`, sau đó `pc-client-v0.3.1` (sửa lỗi 1406 khi cài thẳng MSI, PR #15).** Production Nest đã autodeploy: `/download/agent-setup`, `/download/client` trỏ đúng release, server tự đọc GitHub Releases. Không còn `AGENT_TOKEN`: agent ≤ v0.4.0 không kết nối được, phải cài lại bằng `PCCloudAgentSetup.cmd`. **Người dùng cần xoá `AGENT_TOKEN` khỏi `.env` EC2** (server không đọc nữa, chỉ dọn). Chưa thử trên Windows thật: `docs/unverified-on-windows.md`.
-- **Đăng ký tự do cho người thuê (`PC_CLOUD_OPEN_SIGNUP`, mặc định tắt), nhánh `feat/nest-open-signup`, PR mở, chưa merge.** Ai đăng nhập Discord cũng thuê được, 1 lượt thử/tài khoản. `npm test` 32 pass trong Docker `node:24`. EC2: đã thêm `PC_CLOUD_OPEN_SIGNUP=1` vào `~/pc-cloud-deploy/current/.env` (backup `.env.bak-20261217171808`), có hiệu lực khi code này lên `main` và autodeploy chạy. Cloudscape đã merge (PR #10) + deploy 17:14 UTC. Xem `decisions-log.md` 2026-12-18.
-- **Pipeline Sunshine bản vá pilot (nhánh `feat/sunshine-pilot-build`, chưa merge):** release `sunshine-pilot-v2026.1216.54335-pc1` đã có, SHA MSI ghim trong agent. `.github/workflows/sunshine-pilot-build.yml` build từ commit upstream ghim (`pc-agent/sunshine/upstream.env`, `v2026.1216.54335`) + `apply-pilot.py`, phát hành MSI ở Release repo này; agent cài đè Sunshine thiếu `PcCloudLeaseGate`; job CI `sunshine-patch`. Tag ghim cũ đã bị upstream xoá. Xem `decisions-log.md`.
+- **Đăng ký tự do cho người thuê (`PC_CLOUD_OPEN_SIGNUP`, mặc định tắt), đã merge PR #11.** Ai đăng nhập Discord cũng thuê được, 1 lượt thử/tài khoản. `npm test` 32 pass trong Docker `node:24`. EC2: đã thêm `PC_CLOUD_OPEN_SIGNUP=1` vào `~/pc-cloud-deploy/current/.env` (backup `.env.bak-20261217171808`), có hiệu lực khi code này lên `main` và autodeploy chạy. Cloudscape đã merge (PR #10) + deploy 17:14 UTC. Xem `decisions-log.md` 2026-12-18.
+- **Pipeline Sunshine bản vá pilot (đã merge PR #5):** release `sunshine-pilot-v2026.1216.54335-pc1` đã có, SHA MSI ghim trong agent. `.github/workflows/sunshine-pilot-build.yml` build từ commit upstream ghim (`pc-agent/sunshine/upstream.env`, `v2026.1216.54335`) + `apply-pilot.py`, phát hành MSI ở Release repo này; agent cài đè Sunshine thiếu `PcCloudLeaseGate`; job CI `sunshine-patch`. Tag ghim cũ đã bị upstream xoá. Xem `decisions-log.md`.
 
 ## Điểm chặn
 
-- **Sunshine bản vá pilot: đã build + release, SHA đã ghim.** Còn: merge PR, phát hành agent mới, thử cài đè trên host thật (`/serverinfo` có gate). Chặn V04.
+- **Sunshine bản vá pilot: đã build + release, SHA đã ghim.** Còn: thử cài đè trên host thật (`/serverinfo` có gate). Chặn V04.
 - **Discord app thật:** đã có `DISCORD_CLIENT_ID`/`SECRET` (máy dev + `~/pc-cloud-deploy/nest-main/.env` trên EC2). Còn thiếu: xác nhận khai báo 2 redirect `http://127.0.0.1:47831/discord/callback` + `https://server.pc-cloud.vsharp.net:8443/pilot/callback` trên Developer Portal.
 - Agent Windows thật chưa xác nhận trỏ `wss://server.pc-cloud.vsharp.net:8443/ws` (không có WSS thì không relay PIN).
 
 ## Tiếp theo
 
-1. Merge `fix/app-web-consistency`, phát hành agent và client mới; sau đó chạy thử một phiên thuê thật trên Windows.
+1. Cài `pc-agent-v0.5.1` lên host thật, phát hành client mới; sau đó chạy thử một phiên thuê thật trên Windows.
 2. Đăng nhập `/app/login` bằng `admin`, đổi mật khẩu; test agent/tray/client thật với Nest `main` trên production (đăng nhập Discord, liên kết PC, relay PIN).
 3. Cài agent bản mới lên host bằng `PCCloudAgentSetup.cmd` (agent ≤ v0.4.0 phải cài lại: không còn token chung), kích hoạt bằng Discord trên tray.
 4. Nghiệm thu pilot V02–V05 (`docs/pilot-windows-run.md`).
