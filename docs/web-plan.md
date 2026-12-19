@@ -86,7 +86,7 @@ Web dùng cho 3 vai trò: **người thuê**, **người cho thuê (chủ máy)*
 
 **Cập nhật 2026-12-18:** web thay giao diện theo bản thiết kế (Mantine), bỏ khu web người thuê (`/app/me` chỉ dẫn tải app), thêm trang giới thiệu ở `/`.
 
-**Trạng thái (2026-12-17): T1–T10 đã làm trong `pc-server-nest/`** (code + test tự động, chưa chạy với agent/client Windows thật, chưa deploy). Khác kế hoạch: SPA đặt dưới `/app/` (`/app/me`, `/app/host`, `/app/admin`) vì `/admin/*` vẫn là trang render từ server; T10 không đổi Caddy — `pc-server-nest/docker-compose.yml` dùng cùng cổng 8080 với server Go. Hướng dẫn chuyển: `pc-server-nest/README.md` § Chuyển từ server Go.
+**Trạng thái (2026-12-17): T1–T10 đã làm trong `pc-server-nest/`** (code + test tự động, đã deploy production 2026-12-17, chưa chạy với agent/client Windows thật). Khác kế hoạch: SPA đặt dưới `/app/` (`/app/me`, `/app/host`, `/app/admin`) vì `/admin/*` vẫn là trang render từ server; T10 không đổi Caddy — `pc-server-nest/docker-compose.yml` dùng cùng cổng 8080 với server Go. Hướng dẫn chuyển: `pc-server-nest/README.md` § Chuyển từ server Go.
 
 Mỗi task làm và kiểm tra được độc lập, có UT trong `pc-server-nest/test` (CI Linux). Thứ tự theo cột "Cần trước".
 

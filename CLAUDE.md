@@ -11,7 +11,7 @@ Phần dài, đọc khi việc đang làm cần: `docs/design-decisions.md` (quy
 - **Không viết quy tắc dùng chung vào file này** — Codex không đọc `CLAUDE.md`. Quy tắc mới cho mọi agent thì sửa `AGENTS.md` (giữ dưới 32 KiB, phần dài đưa sang `docs/`); file này chỉ giữ điều chỉ Claude Code dùng.
 - Việc lớn, bước 7 (review độc lập): tạo subagent dùng model **Opus** review toàn bộ thay đổi, rồi báo kết quả cho người dùng.
 - Lập kế hoạch việc lớn: dùng chế độ Plan.
-- Máy dev Windows chỉ có Node 20: build/test `pc-server-nest` trong Docker `node:24`.
+- Máy dev Windows này test được cả 4 module tại chỗ bằng `python scripts/check.py` (có Node 24 cài qua winget, Qt `F:\Qt\6.12.1`, MSVC Build Tools). `node` trong PATH vẫn là bản 20, đừng gọi `npm test` trực tiếp.
 
 ## Tham chiếu cũ "xem CLAUDE.md § ..." trong comment code
 

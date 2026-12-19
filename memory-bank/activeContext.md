@@ -2,11 +2,11 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (quy tắc 5, `CLAUDE.md` § Memory bank). Lịch sử: `decisions-log.md`; bản chi tiết cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-18 (giao diện mới cho web, tray, app đã code xong, đang ở 3 PR).
+Cập nhật lần cuối: 2026-12-19 (đồng bộ app/tray với web, chưa phát hành).
 
 ## Trọng tâm hiện tại
 
-Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-nest`** (bước 6, `docs/web-plan.md`). Code đã đủ ở cả 2 phía: pilot C/P/A/W trên Go, T1–T10 (pilot + web 3 vai trò, SPA `/app/`) trên Nest, tray Go/Win32 cho chủ máy. **Chưa có gì chạy thật đầu-cuối**: production EC2 vẫn là server Go, Nest chưa deploy, host Windows chưa cài agent/tray bản mới, Sunshine bản vá chưa build.
+Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-nest`** (bước 6, `docs/web-plan.md`). Code đã đủ ở cả 2 phía: pilot C/P/A/W trên Go, T1–T10 (pilot + web 3 vai trò, SPA `/app/`) trên Nest, tray Go/Win32 cho chủ máy. **Chưa có gì chạy thật đầu-cuối**: production EC2 đã chạy Nest (mục dưới), nhưng host Windows chưa cài agent/tray bản mới và Sunshine bản vá (đã build) chưa thử trên host thật.
 
 ## Production EC2 thực tế (kiểm tra 2026-12-17)
 
@@ -14,9 +14,11 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 - Từ 2026-12-15 tới khi nâng cấp chạy Nest `d6db80c` (không pilot/web), Go đã dừng. Lúc nâng cấp không agent nào online (lần cuối 2026-12-16 21:39 UTC). Đã dọn `pc-server-log-test` + tag Go release/rollback, đĩa `/` còn ~1.7G (79%); giữ `pc-server-server:latest` (container Go đã dừng) và `pc-server-nest:d6db80c`.
 - SSH: `ssh -i ~/.ssh/pc-cloud-sgp ubuntu@52.76.171.207`, Security Group chỉ mở cổng 22 cho IP cụ thể.
 
-## Vừa làm (2026-12-17 → 18)
+## Vừa làm (2026-12-17 → 19)
 
-- **Giao diện mới theo bản thiết kế (Claude, 3 PR chưa merge: `feat/tray-redesign` (tray + bộ cài, merge trước), `feat/web-mantine` (web + API), `feat/client-redesign` (app)):** code xong W1–W6, A1–A3, C1–C3.
+- **Đồng bộ app/tray với web (2026-12-19, Claude, nhánh `fix/app-web-consistency`, chưa merge):** sửa thông báo hết lượt/hết giờ sai, icon + accent cam, màu/chữ trạng thái tray, ghi chú chưa thu tiền. **`pc-agent-v0.5.0` đang phát hành bị lỗi bộ cài; bản sửa có trên `main`, cần phát hành `v0.5.1`.** Đã đề xuất tự phát hành khi tăng số phiên bản, người dùng chưa duyệt.
+
+- **Giao diện mới theo bản thiết kế (Claude, đã merge PR #18, #19, #20):** code xong W1–W6, A1–A3, C1–C3.
   - Web: Mantine 9 thay Cloudscape, trang giới thiệu `/`, Tổng quan `/app/admin/overview`, bỏ web người thuê.
   - Tray: trạng thái "Đang thuê"/"Chờ dọn", menu và cửa sổ Chi tiết mới; bộ cài có bước, mã lỗi, log `%TEMP%\pc-cloud-setup.log`.
   - App người thuê: `PilotView.qml` giữ trạng thái, vẽ ở `PilotWelcome/Offers/Connect/Session.qml`, có nút Hủy; nhắc giờ có dấu (Be Vietnam Pro).
@@ -37,7 +39,7 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 
 ## Tiếp theo
 
-1. Merge 3 PR giao diện mới khi người dùng đồng ý, phát hành agent mới; sau đó chạy thử một phiên thuê thật trên Windows.
+1. Merge `fix/app-web-consistency`, phát hành agent và client mới; sau đó chạy thử một phiên thuê thật trên Windows.
 2. Đăng nhập `/app/login` bằng `admin`, đổi mật khẩu; test agent/tray/client thật với Nest `main` trên production (đăng nhập Discord, liên kết PC, relay PIN).
 3. Cài agent bản mới lên host bằng `PCCloudAgentSetup.cmd` (agent ≤ v0.4.0 phải cài lại: không còn token chung), kích hoạt bằng Discord trên tray.
 4. Nghiệm thu pilot V02–V05 (`docs/pilot-windows-run.md`).
