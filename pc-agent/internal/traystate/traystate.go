@@ -41,13 +41,13 @@ const (
 	ViewCleaning = "cleaning"
 )
 
-var viewStatus = map[string]string{ViewRented: "Đang thuê", ViewCleaning: "Chờ dọn máy"}
+var viewStatus = map[string]string{ViewRented: "Đang thuê", ViewCleaning: "Chờ dọn"}
 
 var levelStatus = map[string]string{
 	LevelChecking:  "Đang kiểm tra",
 	LevelReady:     "Sẵn sàng",
 	LevelAttention: "Cần xử lý",
-	LevelOffline:   "Mất kết nối",
+	LevelOffline:   "Offline",
 }
 
 // severity: mức nghiêm trọng để gộp trạng thái local với trạng thái server gửi xuống.
@@ -63,6 +63,9 @@ func StatusText(level string) string {
 
 // LevelOf đổi ngược chuỗi Status (server cũ chỉ gửi chuỗi tiếng Việt) sang level.
 func LevelOf(status string) string {
+	if status == "Mất kết nối" { // tên cũ trước khi dùng chung chữ với web (server Go, state.json cũ)
+		return LevelOffline
+	}
 	for l, s := range levelStatus {
 		if s == status {
 			return l

@@ -185,12 +185,12 @@ void PilotApi::finishLogin(const QString& token, const QString& error)
     emit discordFinished(token, error);
 }
 
-// Trang trình duyệt thấy sau khi đăng nhập Discord: tiếng Việt, nền tối giống app.
+// Trang trình duyệt thấy sau khi đăng nhập Discord: tiếng Việt, màu giống web.
 static QByteArray loginDonePage()
 {
     return QStringLiteral(
         "<!doctype html><html lang=\"vi\"><meta charset=\"utf-8\"><title>PC Cloud</title>"
-        "<body style=\"background:#202020;color:#fff;font-family:Segoe UI,sans-serif;text-align:center;padding-top:15vh\">"
+        "<body style=\"background:#f3f1ec;color:#16150f;font-family:Segoe UI,sans-serif;text-align:center;padding-top:15vh\">"
         "<h1>Đã đăng nhập PC Cloud</h1><p>Bạn có thể đóng tab này và quay lại app PC Cloud.</p>"
         "<script>setTimeout(function(){window.close()},1500)</script></body></html>").toUtf8();
 }

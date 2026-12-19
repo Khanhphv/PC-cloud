@@ -42,7 +42,7 @@ Flickable {
                     spacing: 8
                     Label {
                         text: root.ended ? qsTr("Phiên đã kết thúc") : root.running ? qsTr("Phiên của bạn · đã thoát stream") : qsTr("Phiên của bạn · chưa lên hình")
-                        color: "#4cc2ff"
+                        color: root.app.accent
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                     }

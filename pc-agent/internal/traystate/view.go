@@ -131,7 +131,7 @@ func (t *Tracker) Present(st *State, now time.Time) View {
 	return v
 }
 
-// applySession đổi sang "Đang thuê" / "Chờ dọn máy" theo lượt thuê trên PC. Lỗi nặng hơn (mất
+// applySession đổi sang "Đang thuê" / "Chờ dọn" theo lượt thuê trên PC. Lỗi nặng hơn (mất
 // kết nối, mục kiểm tra hỏng, việc khác server đang nhắc) vẫn được ưu tiên.
 func (v *View) applySession(st *State, now time.Time) {
 	switch st.Phase {
@@ -152,7 +152,7 @@ func (v *View) applySession(st *State, now time.Time) {
 	case "cleanup":
 		if v.Level == LevelReady {
 			v.Level, v.Passing = ViewCleaning, true
-			v.Detail = "Chờ dọn máy · đang ngắt phiên"
+			v.Detail = "Chờ dọn · đang ngắt phiên"
 		}
 	case "dirty":
 		for _, c := range st.Checks {
@@ -162,7 +162,7 @@ func (v *View) applySession(st *State, now time.Time) {
 		}
 		if v.Level == LevelReady || v.Level == LevelAttention {
 			v.Level = ViewCleaning
-			v.Detail = "Chờ dọn máy · kiểm tra desktop rồi xác nhận trên web"
+			v.Detail = "Chờ dọn · kiểm tra desktop rồi xác nhận trên web"
 		}
 	default:
 		if v.Level == LevelReady && st.Enabled != nil && !*st.Enabled {
@@ -220,7 +220,7 @@ func (t *Tracker) Notify(v View) Notification {
 	case LevelAttention:
 		return Notification{Title: "PC Cloud · Cần xử lý", Text: v.Detail, Warning: true}
 	case LevelOffline:
-		return Notification{Title: "PC Cloud · Mất kết nối", Text: v.Detail, Warning: true}
+		return Notification{Title: "PC Cloud · Offline", Text: v.Detail, Warning: true}
 	}
 	return Notification{}
 }

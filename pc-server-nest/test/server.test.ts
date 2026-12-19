@@ -32,8 +32,11 @@ async function runningServer(
   const file = databasePath(t);
   const app = await createApp(settings(file.database), false);
   let db: DatabaseSync | undefined;
+  // Kết nối test mở thêm, đóng trước khi xóa thư mục: Windows không xóa được file đang mở.
+  const opened: DatabaseSync[] = [];
   t.after(async () => {
     db?.close();
+    opened.forEach((extra) => extra.close());
     await app.close();
     file.remove();
   });
@@ -42,7 +45,7 @@ async function runningServer(
   db = new DatabaseSync(file.database, { readOnly: true });
   const ws = url.replace('http:', 'ws:') + '/ws';
   databases.set(ws, file.database);
-  return { url, ws, db, path: file.database };
+  return { url, ws, db, path: file.database, opened };
 }
 
 function payload(type: string, data: object) {
@@ -277,12 +280,12 @@ test('agent setup is sent once per secure socket and records the Headscale addre
 });
 
 test('HTTP client enrollment and Headscale key use TLS, device grants and update policy', async (t) => {
-  const { url, path } = await runningServer(t, (database) => new Settings(
+  const { url, path, opened } = await runningServer(t, (database) => new Settings(
     'test-api', database, 'proxy-secret',
     { loginServer: 'https://headscale.test:8443/', clientApiKey: 'upstream-api-key', clientUserId: '42' },
   ));
   const sqlite = new DatabaseSync(path);
-  t.after(() => sqlite.close());
+  opened.push(sqlite);
   const fetchHTTP = globalThis.fetch;
   const upstreamCalls: { target: string; options: RequestInit | undefined }[] = [];
   let upstreamResponse = () => Response.json({ preAuthKey: { key: 'one-use-key', reusable: false } });

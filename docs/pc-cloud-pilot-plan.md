@@ -22,7 +22,7 @@ Qt/QML dùng lại giao diện và đường vào stream hiện có của client
 ## 2. Đăng ký PC, trạng thái agent và quản lý trên web
 
 1. Sau khi chủ máy đăng nhập, agent tự đăng ký PC vào tài khoản và gửi tên máy, CPU, GPU và RAM. Lưu định danh cài đặt bền vững trước khi báo thành công. Kết nối lại, khởi động lại hoặc nâng cấp cập nhật cùng bản ghi và giữ tên hiển thị cùng cấu hình đã lưu trên web.
-2. Tray hiển thị tài khoản đã liên kết, tên PC và trạng thái **Đang kiểm tra**, **Sẵn sàng**, **Mất kết nối** hoặc **Cần xử lý**. Khi cần xử lý, hiển thị lý do và bước tiếp theo theo tình trạng server, Sunshine, mục Desktop hoặc mạng. Nút **Mở quản lý PC** dẫn đến web. Thông tin chẩn đoán có thể sao chép sau khi lọc token, mật khẩu và thông tin đăng nhập.
+2. Tray hiển thị tài khoản đã liên kết, tên PC và trạng thái **Đang kiểm tra**, **Sẵn sàng**, **Đang thuê**, **Chờ dọn**, **Offline** hoặc **Cần xử lý**. Khi cần xử lý, hiển thị lý do và bước tiếp theo theo tình trạng server, Sunshine, mục Desktop hoặc mạng. Nút **Mở quản lý PC** dẫn đến web. Thông tin chẩn đoán có thể sao chép sau khi lọc token, mật khẩu và thông tin đăng nhập.
 3. Tray chạy bằng quyền người dùng thông thường và đọc trạng thái có cấu trúc qua kênh cục bộ giới hạn quyền. Tiến trình Go chạy nền qua Task Scheduler, cấu hình host, cập nhật và thực thi hạn phiên. Thoát tray vẫn để agent chạy.
 4. Trên web, chủ máy xem cấu hình và trạng thái PC, đặt tên hiển thị, bật hoặc tắt cho thuê, đặt giá theo giờ và chỉnh thời lượng thử riêng cho từng PC. Máy mới mặc định có lượt thử 10 phút.
 

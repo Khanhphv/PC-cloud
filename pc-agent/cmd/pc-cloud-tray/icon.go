@@ -6,14 +6,14 @@ import (
 	"pc-agent/internal/traystate"
 )
 
-// Màu chấm trạng thái (RGB).
+// Màu chấm trạng thái (RGB), cùng nghĩa với web (web/src/lib/pcs.ts): đỏ = cần xử lý, vàng = chờ dọn, xám = offline.
 var levelColor = map[string][3]uint8{
 	traystate.LevelReady:     {0x22, 0xc5, 0x5e}, // xanh lá
 	traystate.ViewRented:     {0x3b, 0x82, 0xf6}, // xanh dương
 	traystate.LevelChecking:  {0x9c, 0xa3, 0xaf}, // xám, vẽ vòng rỗng
-	traystate.LevelAttention: {0xf5, 0x9e, 0x0b}, // vàng cam
-	traystate.ViewCleaning:   {0xf5, 0x9e, 0x0b},
-	traystate.LevelOffline:   {0xef, 0x44, 0x44}, // đỏ
+	traystate.LevelAttention: {0xef, 0x44, 0x44}, // đỏ
+	traystate.ViewCleaning:   {0xf5, 0x9e, 0x0b}, // vàng cam
+	traystate.LevelOffline:   {0x9c, 0xa3, 0xaf}, // xám đặc
 }
 
 type rgba struct{ r, g, b, a float64 }

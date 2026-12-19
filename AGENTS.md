@@ -74,7 +74,15 @@ Thay đổi tài liệu hoặc định dạng thuần túy không cần thêm UT
 
 ### Lệnh kiểm tra
 
-Chạy từ thư mục gốc repo. Chọn các lệnh tương ứng với module đã sửa.
+Chạy từ thư mục gốc repo, trên mọi hệ điều hành (cần Python 3.10+):
+
+```sh
+python scripts/check.py                  # các module có file đổi so với origin/main
+python scripts/check.py pc-server-nest   # một module: pc-agent, pc-simulator, pc-server-nest, pc-client
+python scripts/check.py all
+```
+
+Script chọn module giống CI, tự tìm Node ≥ 24, Qt và MSVC, rồi chạy gofmt/vet/test. Tự dò không ra thì đặt `PC_CLOUD_NODE` hoặc `PC_CLOUD_QMAKE`. Không kiểm patch Sunshine và không build app `pc-client` đầy đủ (chỉ Qt Test) — hai phần đó xem CI. Lệnh gốc khi cần chạy tay:
 
 | Module | Lệnh | Nền tảng CI |
 | --- | --- | --- |
@@ -104,8 +112,8 @@ Trên Windows, dùng `qmake` và `nmake /NOLOGO check` trong môi trường MSVC
 
 ```
 pc-cloud/
-├── pc-server-nest/  SERVER CHÍNH (NestJS, Node ≥ 24): WebSocket agent, SQLite, API client/admin, cập nhật, pilot, web SPA `/app/`. Có CI. Chưa deploy
-├── pc-server/       Server Go cũ — VẪN ĐANG CHẠY PRODUCTION trên EC2 tới khi cutover. Không còn CI. Chứa `headscale/` (Headscale+derper+Caddy)
+├── pc-server-nest/  SERVER CHÍNH (NestJS, Node ≥ 24): WebSocket agent, SQLite, API client/admin, cập nhật, pilot, web SPA `/app/`. Có CI. **Đang chạy production** (EC2 tự deploy từ `main`)
+├── pc-server/       Server Go cũ, đã dừng, không còn CI. Thư mục con `headscale/` (Headscale+derper+Caddy) VẪN ĐANG DÙNG
 ├── pc-agent/        Agent trên host (`pc-agent.exe`) + tray chủ máy (`cmd/pc-cloud-tray`): số liệu, Sunshine/Tailscale, hạn pilot, tự cập nhật
 ├── pc-simulator/    Giả lập nhiều máy gửi số liệu (dùng trong test pc-server-nest)
 ├── pc-client/       App client "PC Cloud" (fork moonlight-qt, Qt/C++) — xem dưới
@@ -114,7 +122,7 @@ pc-cloud/
 └── .github/         CI `pc-cloud-ci.yml` (chọn job theo file đổi qua `scripts/select_ci.py`), release, build client Windows
 ```
 
-**`pc-server-nest` thay `pc-server` (Go):** tính năng server mới làm ở Nest. Nest đã có đủ luồng pilot (T1–T10 trong `docs/web-plan.md`) và giữ nguyên API/message mà `pc-client`/`pc-agent` đang gọi, nhưng **production vẫn là bản Go** cho tới khi cutover (dừng compose Go → `migrate-go-db` → bật `pc-server-nest/docker-compose.yml`, cùng cổng 8080 nên Caddy không đổi — xem `pc-server-nest/README.md`). Chỉ sửa `pc-server/` khi cần vá production trước cutover; vá ở Go thì xem có phải vá cả Nest không.
+**`pc-server-nest` đã thay `pc-server` (Go) trên production** (từ 2026-12-15, tự deploy từ 2026-12-17): mọi tính năng và bản vá server làm ở Nest. **Merge vào `main` có đổi `pc-server-nest/` là lên production trong vài phút, không có bước duyệt** — hỏi người dùng trước khi merge. Vận hành, tạm dừng, quay lại bản trước: `pc-server-nest/deploy/ec2/README.md`. Không sửa code Go trong `pc-server/` trừ khi người dùng yêu cầu; nó chỉ còn để đối chiếu, riêng `pc-server/headscale/` vẫn là hạ tầng đang chạy.
 
 **`internal/proto/proto.go` được chép ở cả 3 project Go.** Sửa định dạng message thì phải sửa cả 3 bản, rồi `go vet ./...` ở từng project — **và** cập nhật phía `pc-server-nest` (TypeScript, không dùng chung file Go: xử lý message ở `src/agent-socket.ts`). Bản `pc-simulator` đang lệch field `CanUpdate` so với 2 bản còn lại (lỗi đã biết).
 
@@ -203,15 +211,11 @@ Kế hoạch `docs/pc-cloud-pilot-plan.md`, checklist `docs/pc-cloud-pilot-tasks
 ## Lệnh thường dùng
 
 ```bash
-# Server chính NestJS (Node ≥ 24; máy dev Windows chỉ có Node 20 → build/test trong Docker node:24)
+# Server chính NestJS (Node ≥ 24)
 cd pc-server-nest && cp .env.example .env   # API_TOKEN, PC_CLOUD_PROXY_SECRET, DISCORD_*... (mật khẩu admin web đầu in ở log)
 docker compose up -d --build                # cổng 8080, SQLite ./data/pcdata.db
 npm ci && npm run build && API_TOKEN=b npm start   # chạy tay: 127.0.0.1:8081 (không còn AGENT_TOKEN: agent tự kích hoạt)
-# Test: xem bảng lệnh trong AGENTS.md (cần build pc-simulator trước)
-
-# Server Go cũ (production hiện tại, tới khi cutover)
-cd pc-server && cp .env.example .env && docker compose up -d --build
-docker compose logs -f server
+# Test: python scripts/check.py pc-server-nest
 
 # Agent
 cd pc-agent && ./build.sh                # dist/pc-agent.exe + pc-cloud-tray.exe (đều -H windowsgui) + bản Mac

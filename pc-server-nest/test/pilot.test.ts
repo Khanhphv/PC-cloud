@@ -767,11 +767,14 @@ async function localLogin(url: string, username: string, password: string, heade
 
 test('default admin account is created once with a logged password that must be changed before use', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-admins-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const database = join(dir, 'pilot.db');
   const apiBase = await fakeDiscord(t);
   let server = await startWithLog(t, database, apiBase);
-  t.after(() => server.app.close());
+  // Đóng server trước khi xóa: Windows không xóa được file SQLite đang mở.
+  t.after(async () => {
+    await server.app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
   const initial = server.password!;
   assert.ok(initial && initial.length >= 16, 'mật khẩu ban đầu in ra log');
   const stored = new DatabaseSync(database, { readOnly: true });
@@ -843,9 +846,12 @@ test('default admin account is created once with a logged password that must be 
 
 test('failed admin logins lock out the caller address for a while', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-admins-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const server = await startWithLog(t, join(dir, 'pilot.db'), await fakeDiscord(t));
-  t.after(() => server.app.close());
+  // Đóng server trước khi xóa: Windows không xóa được file SQLite đang mở.
+  t.after(async () => {
+    await server.app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
   const attacker = { 'X-PC-Cloud-Peer': '203.0.113.9' };
   for (let i = 0; i < 5; i++) assert.equal((await localLogin(server.url, 'admin', 'guess-' + i, attacker)).status, 401);
   assert.equal((await localLogin(server.url, 'admin', server.password!, attacker)).status, 429, 'khóa cả khi đúng mật khẩu');
@@ -866,10 +872,13 @@ test('failed admin logins lock out the caller address for a while', async (t) =>
 
 test('reset script gives the admin a new password that must be changed and ends its sessions', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-admins-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const database = join(dir, 'pilot.db');
   const server = await startWithLog(t, database, await fakeDiscord(t));
-  t.after(() => server.app.close());
+  // Đóng server trước khi xóa: Windows không xóa được file SQLite đang mở.
+  t.after(async () => {
+    await server.app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
   const session = (await localLogin(server.url, 'admin', server.password!)).session!;
   const api = web(server.url, session);
   assert.equal((await api('/password', 'POST', { current: server.password, next: 'changed-password-1' })).status, 200);
@@ -892,7 +901,6 @@ test('settings reject invalid web redirect URLs', () => {
 test('Go database migrates to Nest with pilot owners, PCs, grants and leases intact', async (t) => {
   t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
   const dir = mkdtempSync(join(tmpdir(), 'pc-migrate-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = join(dir, 'go.db');
   const go = new DatabaseSync(source);
   // Dạng DB của server Go: agents chưa có cột kết nối, pairing v1, bảng pilot cùng tên.
@@ -916,7 +924,10 @@ test('Go database migrates to Nest with pilot owners, PCs, grants and leases int
   });
   assert.throws(() => migrateGoDatabase(source, target), /không ghi đè/);
   const nest = new DatabaseSync(target, { readOnly: true });
-  t.after(() => nest.close());
+  t.after(() => {
+    nest.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
   assert.equal(nest.prepare('PRAGMA user_version').get()?.user_version, 2);
   assert.equal(nest.prepare("SELECT name FROM pilot_pcs WHERE owner='200'").get()?.name, 'Máy A');
   assert.ok(nest.prepare("SELECT 1 FROM sqlite_master WHERE name='attempt_events'").get());

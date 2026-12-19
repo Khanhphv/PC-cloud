@@ -45,7 +45,7 @@ Bộ cài tự tải agent và tray của đúng bản đó và kiểm SHA-256 t
 
 Lỡ đóng trình duyệt: bấm icon PC Cloud ở khay → **Kích hoạt PC (đăng nhập Discord)**.
 
-- **Nâng cấp hoặc cài lại:** tải `PCCloudAgentSetup.cmd` của bản mới và nháy đúp; máy đã kích hoạt thì không phải đăng nhập lại. Agent và tray cũng tự cập nhật khi có bản mới.
+- **Nâng cấp hoặc cài lại:** tải `PCCloudAgentSetup.cmd` của bản mới và nháy đúp; máy đã kích hoạt thì không phải đăng nhập lại. Quản trị cũng cập nhật được agent và tray từ xa.
 - **Chuyển máy cho tài khoản khác / ngừng cho thuê hẳn:** trên trang Chủ máy bấm **Gỡ máy**. PC về trạng thái chưa kích hoạt; đăng nhập Discord trên tray để gắn lại.
 - **Đổi server:** tải `pc-agent-windows-x64.exe`, `pc-cloud-tray.exe`, `install-release.ps1` vào cùng thư mục, rồi trong PowerShell Admin chạy `powershell -ExecutionPolicy Bypass -File .\install-release.ps1 -Server wss://<server>/ws`.
 - **Log:** `C:\Program Files\PC Cloud Agent\agent.log`.

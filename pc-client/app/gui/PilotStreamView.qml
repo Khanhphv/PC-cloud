@@ -145,6 +145,17 @@ PilotView {
                 page.reload()
                 return
             }
+            if (action && status === 410) {
+                // Server trả 410 cả khi hết giờ thuê lẫn khi quá hạn chờ hình (chưa lên hình, lượt còn nguyên).
+                if (page.deadline > 0)
+                    page.deadline = Math.min(page.deadline, Date.now())
+                else if (!page.launchError)
+                    page.launchError = action === "reserve" ? qsTr("Lượt ở máy này không còn dùng được. Hãy chọn máy khác.") :
+                                                             qsTr("PC chưa sẵn sàng kịp. Chưa lên hình nên lượt của bạn vẫn còn.")
+                page.notice = page.launchError
+                page.reload()
+                return
+            }
             if (status !== 200 || !page.applyRemote(state, Date.now())) {
                 page.session = "none"
                 page.deadline = 0
@@ -156,7 +167,7 @@ PilotView {
                 }
                 page.notice = status === 401 ? qsTr("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.") :
                               status === 403 ? qsTr("Tài khoản chưa được cấp lượt thuê. Liên hệ quản trị PC Cloud.") :
-                              status === 410 ? qsTr("Hết giờ thuê.") : qsTr("Không kết nối được tới PC Cloud. Kiểm tra mạng rồi bấm Thử lại.")
+                              qsTr("Không kết nối được tới PC Cloud. Kiểm tra mạng rồi bấm Thử lại.")
                 page.errorDetail = (action || "session") + " HTTP " + status
                 page.catalog = status === 401 || status === 403 ? "signedOut" : "error"
                 return
@@ -167,8 +178,8 @@ PilotView {
                 page.reload()
                 return
             }
-            if (!page.launchError)
-                page.notice = ""
+            // Lần tải trước có thể đã ghi đè bằng "Không kết nối được": trả lại kết quả của thao tác (hoặc xoá).
+            page.notice = page.launchError
             if (action && state.host && (page.session === "pending" || page.session === "disconnected"))
                 page.prepareHost(state.host)
         }

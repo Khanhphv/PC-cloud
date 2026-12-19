@@ -11,6 +11,6 @@ void applyPcCloudStyle()
     QQuickStyle::setStyle(pcCloudQuickStyleName());
 
     // Icon của app (kế thừa từ Moonlight) vẽ cho nền tối, nên luôn ép dark thay vì
-    // theo theme sáng/tối của Windows. Màu accent vẫn lấy theo accent hệ thống.
+    // theo theme sáng/tối của Windows. Màu accent đặt ở palette của main.qml.
     QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
 }

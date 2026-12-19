@@ -29,7 +29,7 @@ Flickable {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 10
-                Label { text: "PC CLOUD"; color: "#4cc2ff"; font.pixelSize: 13; font.bold: true }
+                Label { text: "PC CLOUD"; color: root.app.accent; font.pixelSize: 13; font.bold: true }
                 Label {
                     text: qsTr("Thuê PC chơi game từ xa")
                     font.pixelSize: root.wide ? 38 : 28
