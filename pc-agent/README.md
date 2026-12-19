@@ -22,7 +22,7 @@ pc-agent.exe -once | Out-Host   # in toàn bộ số liệu + trạng thái Suns
 
 | | |
 |---|---|
-| Icon | Màn hình + chấm màu: xanh lá **Sẵn sàng**, xanh dương **Đang kiểm tra**, vàng **Cần xử lý**, đỏ **Mất kết nối** (hoặc agent không ghi file quá 45 giây) |
+| Icon | Màn hình + chấm màu: xanh lá **Sẵn sàng**, xanh dương **Đang thuê**, vàng **Chờ dọn**, đỏ **Cần xử lý**, vòng xám rỗng **Đang kiểm tra**, xám đặc **Offline** (hoặc agent không ghi file quá 45 giây) |
 | Thông báo | Khi trạng thái đổi (bỏ qua "Đang kiểm tra"; lần đầu mở chỉ báo nếu đang lỗi) |
 | Click trái | Cửa sổ **Chi tiết**: từng mục kiểm tra (server, Sunshine, Windows Firewall, Tailscale, phần mềm bảo mật) kèm bước xử lý; tự cập nhật khi đang mở |
 | Menu chuột phải | Xem chi tiết, Kích hoạt PC / Đăng nhập Discord, Mở quản lý PC, Sao chép chẩn đoán, Mở thư mục agent, Thoát tray |

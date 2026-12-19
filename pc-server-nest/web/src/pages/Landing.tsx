@@ -105,7 +105,7 @@ export function LandingPage() {
             <p>Đặt tên, giá theo giờ và bật tắt cho thuê lúc nào cũng được. Quản lý một hay nhiều máy trên cùng một trang.</p>
             <ul className="landing-list">
               {['Không cần tự mở port: có mạng riêng của PC Cloud khi không kết nối thẳng được.', 'Người thuê chỉ vào được khi có phiên, hết giờ là tự ngắt.',
-                'Sau mỗi phiên, máy chờ bạn xác nhận sạch rồi mới cho người tiếp theo.', 'Agent tự cập nhật, bản cài được kiểm chữ ký.']
+                'Sau mỗi phiên, máy chờ bạn xác nhận sạch rồi mới cho người tiếp theo.', 'Có bản mới thì PC Cloud cập nhật agent từ xa, bản cài được kiểm chữ ký.']
                 .map((text) => <li key={text}><Icon name="check" /><span>{text}</span></li>)}
             </ul>
           </div>

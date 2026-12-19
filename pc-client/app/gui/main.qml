@@ -23,6 +23,10 @@ ApplicationWindow {
     id: window
     width: 1280
     height: 600
+    // Cam thương hiệu như web, thay màu accent của Windows.
+    palette.accent: "#ff5a1f"
+    // palette.accent đè cả nhóm disabled: trả lại màu mờ mặc định của style, nếu không nút tắt vẫn cam.
+    palette.disabled.accent: "#28ffffff"
 
     // This function runs prior to creation of the initial StackView item
     function doEarlyInit() {

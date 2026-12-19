@@ -393,8 +393,8 @@ func TestSessionShownFromPhase(t *testing.T) {
 		{"", LevelReady, LevelReady, "Sẵn sàng"},
 		{"armed", LevelReady, ViewRented, "Đang thuê · chờ người thuê vào máy"},
 		{"running", LevelReady, ViewRented, "Đang thuê · còn 43 phút"},
-		{"cleanup", LevelReady, ViewCleaning, "Chờ dọn máy · đang ngắt phiên"},
-		{"dirty", LevelAttention, ViewCleaning, "Chờ dọn máy · kiểm tra desktop rồi xác nhận trên web"},
+		{"cleanup", LevelReady, ViewCleaning, "Chờ dọn · đang ngắt phiên"},
+		{"dirty", LevelAttention, ViewCleaning, "Chờ dọn · kiểm tra desktop rồi xác nhận trên web"},
 	} {
 		st, v := present(Inputs{Host: healthyHost(), Server: server(c.phase)})
 		if st.Level != c.level || v.Level != c.view || v.Detail != c.detail {
@@ -423,6 +423,9 @@ func TestSessionShownFromPhase(t *testing.T) {
 	}
 	if _, v := present(Inputs{Host: healthyHost(), Server: &ServerStatus{Status: "Sẵn sàng", Enabled: &off}}); v.Level != LevelReady || !strings.Contains(v.Detail, "đang tắt cho thuê") {
 		t.Errorf("tắt cho thuê: %+v", v)
+	}
+	if LevelOf("Offline") != LevelOffline || LevelOf("Mất kết nối") != LevelOffline {
+		t.Error("phải nhận cả chữ mới lẫn chữ cũ của trạng thái offline")
 	}
 	if LevelOf("Đang thuê") != "" {
 		t.Error("mức chỉ để hiển thị không được đi vào state.json")

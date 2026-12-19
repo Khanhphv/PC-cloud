@@ -41,6 +41,8 @@ Page {
         return "offers"
     }
     readonly property var order: sortedOrder(offers, sortKey)
+    // Cam của web (theme.ts, signal.4), bậc sáng hơn cho chữ trên nền tối. Nút chính theo palette ở main.qml.
+    readonly property color accent: "#ff7d47"
 
     property bool serverBacked: false
     property var offers: []
@@ -123,8 +125,13 @@ Page {
     function priceText(price) {
         return price > 0 ? qsTr("%1 đ/giờ").arg(Number(price).toLocaleString(Qt.locale("vi_VN"), "f", 0)) : qsTr("Miễn phí")
     }
-    function trialText(minutes) {
-        return minutes > 0 ? qsTr("Lượt thử %1 phút").arg(minutes) : qsTr("Đã dùng hết lượt thử")
+    // 0 phút có nhiều lý do: chỉ nói "hết lượt" khi server báo đã dùng (hoặc server cũ không báo).
+    function trialText(minutes, trial) {
+        if (minutes > 0)
+            return qsTr("Lượt thử %1 phút").arg(minutes)
+        if (trial === "cleanup" || trial === "reserved")
+            return qsTr("Lượt thử chờ dọn máy trước")
+        return trial === "closed" || trial === "available" ? qsTr("Không có lượt ở máy này") : qsTr("Đã dùng hết lượt thử")
     }
     function canPlay(index) {
         return catalog === "ready" && index >= 0 && index < offers.length && offers[index].minutes > 0 &&

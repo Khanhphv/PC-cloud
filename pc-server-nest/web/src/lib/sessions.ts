@@ -77,7 +77,7 @@ export function grantStatus(g: { phase: string; deadline: number }, now = Date.n
   if (isLive(g.phase)) return { group: 'active', tone: g.phase === 'arming' || g.phase === 'armed' ? 'gray' : 'blue', label: phaseLabel(g.phase) };
   if (g.deadline > now) return { group: 'active', tone: 'blue', label: 'Đang chơi' };
   if (g.deadline > 0) return { group: 'used', tone: 'gray', label: 'Đã dùng' };
-  if (g.phase) return { group: 'active', tone: 'yellow', label: 'Chờ dọn máy' };
+  if (g.phase) return { group: 'active', tone: 'yellow', label: 'Chờ dọn' };
   return { group: 'unused', tone: 'green', label: 'Chưa dùng' };
 }
 

@@ -128,6 +128,38 @@ Item {
             compare(page.deadline, end)
         }
 
+        function test_waitTimeoutKeepsTrial() {
+            reserve()
+            answerPoll({}, 410)
+            answer("", {status: "cleanup", agent: "a", name: "Máy A", attempt: "id1", deadline: 0,
+                        offers: [{agent: "b", name: "Máy B", minutes: 0}], trial: "cleanup"}, 200)
+            compare(page.view, "offers")
+            compare(page.catalog, "ready", "không hiện thẻ lỗi tải danh sách")
+            var notice = findChild(page, "offersNotice").text
+            verify(notice.indexOf("lượt của bạn vẫn còn") > 0, notice)
+            verify(notice.indexOf("Hết giờ") < 0, notice)
+            verify(findChild(page, "pilotPriceNote").visible)
+        }
+
+        function test_noticeRecoversAfterFailedReload() {
+            reserve()
+            answerPoll({}, 410)
+            answer("", {}, 0)
+            compare(page.catalog, "error")
+            click("retryOffers")
+            answer("", {status: "cleanup", agent: "a", name: "Máy A", attempt: "id1", deadline: 0, offers: offers, trial: "cleanup"}, 200)
+            verify(page.notice.indexOf("PC chưa sẵn sàng kịp") === 0, page.notice)
+        }
+
+        function test_expiredResumeShowsEnded() {
+            page.reload()
+            answer("", {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: Date.now() + 600000, offers: []}, 200)
+            click("resumeSession")
+            answer("resume", {}, 410)
+            answer("", {status: "expired", agent: "a", name: "Máy A", attempt: "id1", deadline: Date.now() - 1, offers: offers}, 200)
+            compare(page.view, "ended")
+        }
+
         function test_endSession() {
             page.reload()
             answer("", {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: Date.now() + 600000, offers: []}, 200)

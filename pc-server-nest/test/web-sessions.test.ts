@@ -53,6 +53,7 @@ test('session filters and counts', () => {
 });
 
 test('only an untouched grant counts as unused', () => {
+  assert.deepEqual(grantStatus({ phase: 'cleanup', deadline: 0 }), { group: 'active', tone: 'yellow', label: 'Chờ dọn' }, 'cùng chữ với trạng thái PC và tray');
   assert.equal(grantStatus({ phase: '', deadline: 0 }, now).group, 'unused');
   assert.equal(grantStatus({ phase: 'dirty', deadline: 0 }, now).group, 'active', 'máy chưa dọn xong');
   assert.equal(grantStatus({ phase: 'dirty', deadline: now - 1 }, now).group, 'used');

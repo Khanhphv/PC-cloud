@@ -15,6 +15,16 @@ func pixel(p []byte, size, x, y int) (b, g, r, a uint8) {
 	return p[i], p[i+1], p[i+2], p[i+3]
 }
 
+// Màu phải cùng nghĩa với web: cần xử lý không được trùng chờ dọn, offline là màu xám.
+func TestLevelColorsMatchWeb(t *testing.T) {
+	if levelColor[traystate.LevelAttention] == levelColor[traystate.ViewCleaning] {
+		t.Error("cần xử lý và chờ dọn phải khác màu")
+	}
+	if levelColor[traystate.LevelOffline] != levelColor[traystate.LevelChecking] {
+		t.Error("offline phải là màu xám")
+	}
+}
+
 func TestIconPixels(t *testing.T) {
 	for _, size := range []int{16, 20, 24, 32, 48} {
 		for level, want := range levelColor {

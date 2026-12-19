@@ -48,6 +48,15 @@ Flickable {
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
                 }
+                Label {
+                    objectName: "pilotPriceNote"
+                    visible: root.hasOffers && !root.failed
+                    text: qsTr("Đang chạy thử, chưa thu tiền. Giá trên thẻ chỉ để tham khảo.")
+                    color: "#c8c8c8"
+                    font.pixelSize: 13
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
             }
             Button {
                 objectName: "sortOffers"
@@ -189,7 +198,7 @@ Flickable {
                         RowLayout {
                             Layout.fillWidth: true
                             Label { text: root.app.priceText(card.offer.price || 0); font.pixelSize: 18; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
-                            Label { text: root.app.trialText(card.offer.minutes || 0); color: "#9d9d9d"; font.pixelSize: 12 }
+                            Label { text: root.app.trialText(card.offer.minutes || 0, root.app.trial); color: "#9d9d9d"; font.pixelSize: 12 }
                         }
                         Button {
                             objectName: "play" + card.index

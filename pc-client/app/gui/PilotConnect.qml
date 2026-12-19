@@ -53,13 +53,13 @@ Flickable {
                             Layout.preferredHeight: 24
                             Layout.alignment: Qt.AlignTop
                             radius: 12
-                            color: line.done ? "#4cc2ff" : "transparent"
+                            color: line.done ? root.app.accent : "transparent"
                             border.width: line.done ? 0 : 2
-                            border.color: line.current ? "#4cc2ff" : "#9d9d9d"
+                            border.color: line.current ? root.app.accent : "#9d9d9d"
                             Label {
                                 anchors.centerIn: parent
                                 text: line.done ? "✓" : line.index + 1
-                                color: line.done ? "#000000" : line.current ? "#4cc2ff" : "#9d9d9d"
+                                color: line.done ? "#000000" : line.current ? root.app.accent : "#9d9d9d"
                                 font.pixelSize: 12
                                 font.bold: true
                             }
