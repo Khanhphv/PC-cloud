@@ -2,11 +2,13 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (quy tắc 5, `CLAUDE.md` § Memory bank). Lịch sử: `decisions-log.md`; bản chi tiết cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-19 (đã phát hành agent v0.5.1; client mới chưa phát hành).
+Cập nhật lần cuối: 2026-12-21 (bắt đầu phase thanh toán, P1 xong trên nhánh `feat/payments`).
 
 ## Trọng tâm hiện tại
 
 Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-nest`** (bước 6, `docs/web-plan.md`). Code đã đủ ở cả 2 phía: pilot C/P/A/W trên Go, T1–T10 (pilot + web 3 vai trò, SPA `/app/`) trên Nest, tray Go/Win32 cho chủ máy. **Chưa có gì chạy thật đầu-cuối**: production EC2 đã chạy Nest (mục dưới), nhưng host Windows chưa cài agent/tray bản mới và Sunshine bản vá (đã build) chưa thử trên host thật.
+
+**Đang code: thanh toán** (`docs/payments-plan.md`, nhánh `feat/payments`, làm từng task, chờ người dùng bảo mới sang task sau). P1 (sổ cái + ví + mã nạp, chưa có API) xong, đã review và vá hiệu năng/bảo mật; đã commit, chưa push; tiếp theo P2 nạp SePay. Người dùng cần: tài khoản SePay, tỷ lệ phí, chỗ backup ngoài EC2. Chỉ bật trên production khi đã có một phiên thuê thật chạy trọn và backup ngoài EC2.
 
 ## Production EC2 thực tế (kiểm tra 2026-12-17)
 

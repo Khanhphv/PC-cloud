@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createApp } from './app';
+import { paymentsFromEnv } from './billing/payment-settings';
 import { Settings } from './settings';
 
 const defaultUpdateKey = 'qAfKPk6ev2GToN6kTMmeR1Won6D2545NIH/Kz0EqecI=';
@@ -26,6 +27,7 @@ async function main() {
       updateKey: process.env.PC_CLOUD_UPDATE_KEY || defaultUpdateKey,
       releaseRepo: process.env.PC_CLOUD_RELEASE_REPO ?? 'Khanhphv/PC-cloud',
       openSignup: process.env.PC_CLOUD_OPEN_SIGNUP === '1',
+      payments: paymentsFromEnv(process.env),
       discord: {
         clientId: process.env.DISCORD_CLIENT_ID,
         secret: process.env.DISCORD_CLIENT_SECRET,

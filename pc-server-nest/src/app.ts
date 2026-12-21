@@ -5,7 +5,10 @@ import {
 import { NestFactory } from '@nestjs/core';
 import { AgentSocket } from './agent-socket';
 import { AgentEnrollController } from './hosts/agent-enroll.controller';
+import { MetricsRetention } from './metrics-retention';
 import { AgentTokens } from './hosts/agent-tokens';
+import { Ledger } from './billing/ledger';
+import { Wallet } from './billing/wallet';
 import { Database } from './database';
 import { ClientApiController } from './hosts/client-api.controller';
 import { ListClientHosts } from './hosts/host-directory.use-case';
@@ -76,6 +79,7 @@ class AgentsController {
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
     AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
+    Ledger, Wallet, MetricsRetention,
     {
       provide: ListClientHosts,
       inject: [HostsSqlite, AgentSocket],

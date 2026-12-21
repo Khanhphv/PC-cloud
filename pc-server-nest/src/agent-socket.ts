@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
+import { AgentQuota } from './agent-quota';
 import { Settings } from './settings';
 import { ManageUpdates } from './updates/manage-updates.use-case';
 import { Telemetry } from './telemetry';
@@ -38,6 +39,7 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
   private readonly server = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
   private readonly connections = new Map<string, Connection>();
   private readonly logger = new Logger(AgentSocket.name);
+  private readonly quota = new AgentQuota((agent) => this.logger.warn(`Agent ${agent} gửi quá nhiều dữ liệu, đang bỏ bớt`));
   private httpServer?: Server;
 
   constructor(
@@ -199,7 +201,10 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
       if (this.connections.get(agentId) !== connection) return;
       idle.refresh();
       try {
+        const bytes = (data as Buffer).length; // binaryType mặc định của ws: luôn là Buffer
+        if (!this.quota.receive(agentId, bytes)) return;
         const message = JSON.parse(data.toString());
+        if (!this.quota.store(agentId, String(message?.type), bytes)) return;
         if (message?.type === 'host.status') {
           connection.status?.abort();
           connection.status = new AbortController();

@@ -126,7 +126,7 @@ export function HostPage() {
                       { id: 'state', header: 'Trạng thái', cell: (pc) => <PcPill pc={pc} />, sortingComparator: (a, b) => pcGroup(a).localeCompare(pcGroup(b)) },
                       { id: 'reason', header: 'Phiên / lý do', cell: (pc) => pcReason(pc, Date.now(), true) },
                       { id: 'price', header: 'Giá (đ/giờ)', sortingField: 'price', cell: (pc) => (
-                        <InlineNumber label={`Giá của ${pc.name}`} value={pc.price} min={0} disabled={busy} onSave={(price) => void save([pc], { price })} />
+                        <InlineNumber label={`Giá của ${pc.name}`} value={pc.price} min={0} max={10_000_000} disabled={busy} onSave={(price) => void save([pc], { price })} />
                       ) },
                       { id: 'minutes', header: 'Lượt thử (phút)', cell: (pc) => (
                         <InlineNumber label={`Lượt thử của ${pc.name}`} value={pc.minutes} min={1} max={1440} width={76} disabled={busy} onSave={(minutes) => void save([pc], { minutes })} />
@@ -204,7 +204,7 @@ function SettingsForm({ pc, busy, onSave }: { pc: Pc; busy: boolean; onSave: (ch
         <div className="eyebrow">Cấu hình cho thuê</div>
         <TextInput label="Tên hiển thị" value={name} error={name.trim() ? undefined : 'Nhập tên hiển thị'} onChange={(event) => setEdit({ ...edit, name: [...event.currentTarget.value].slice(0, 100).join('') })} />
         <Group grow align="flex-start">
-          <NumberInput label="Giá (đ/giờ)" min={0} thousandSeparator="." decimalSeparator="," value={price} onChange={(value) => { if (value !== price) setEdit({ ...edit, price: value }); }} />
+          <NumberInput label="Giá (đ/giờ)" allowDecimal={false} min={0} max={10_000_000} thousandSeparator="." decimalSeparator="," value={price} onChange={(value) => { if (value !== price) setEdit({ ...edit, price: value }); }} />
           <NumberInput label="Lượt thử (phút)" min={1} max={1440} allowDecimal={false} value={minutes} onChange={(value) => { if (value !== minutes) setEdit({ ...edit, minutes: value }); }} />
         </Group>
         <Switch label="Mở cho thuê" checked={enabled} onChange={(event) => setEdit({ ...edit, enabled: event.currentTarget.checked })} />
@@ -219,7 +219,7 @@ function PriceModal({ pcs, onClose, onSave }: { pcs: Pc[]; onClose: () => void; 
   return (
     <Modal opened onClose={onClose} centered title={<b>Đặt giá cho {pcs.length} PC</b>} closeButtonProps={{ 'aria-label': 'Đóng' }}>
       <form onSubmit={(event) => { event.preventDefault(); if (price !== '') onSave(Number(price)); }}>
-        <NumberInput label="Giá (đ/giờ)" data-autofocus min={0} thousandSeparator="." decimalSeparator="," value={price} onChange={setPrice}
+        <NumberInput label="Giá (đ/giờ)" allowDecimal={false} data-autofocus min={0} max={10_000_000} thousandSeparator="." decimalSeparator="," value={price} onChange={setPrice}
           description={pcs.map((pc) => pc.name).join(', ')} />
         <Group justify="flex-end" mt="lg" gap="xs">
           <Button variant="default" onClick={onClose}>Huỷ</Button><Button type="submit" disabled={price === ''}>Lưu giá</Button>

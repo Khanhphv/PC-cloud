@@ -101,6 +101,31 @@ CREATE INDEX IF NOT EXISTS idx_attempt_events_agent ON attempt_events(agent, id)
 CREATE INDEX IF NOT EXISTS idx_attempt_events_kind ON attempt_events(kind, at_ms);
 `;
 
+// Tiền (src/billing/). Mọi số tiền là số nguyên VND, tài khoản là Discord ID.
+export const billingSchema = `
+-- Sổ cái chỉ thêm; số dư = tổng amount. UNIQUE chống ghi hai lần cùng một giao dịch.
+CREATE TABLE IF NOT EXISTS ledger(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  book TEXT NOT NULL CHECK(book IN ('renter','owner')),
+  account TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK(typeof(amount)='integer' AND amount<>0),
+  ref TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  created_ms INTEGER NOT NULL,
+  UNIQUE(book,kind,ref)
+);
+CREATE INDEX IF NOT EXISTS idx_ledger_account ON ledger(book,account,id);
+CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON ledger BEGIN SELECT RAISE(ABORT,'ledger is append-only'); END;
+-- REPLACE xóa dòng cũ mà không chạy trigger DELETE: trùng khóa thì bỏ qua dòng mới.
+CREATE TRIGGER IF NOT EXISTS ledger_no_replace BEFORE INSERT ON ledger
+  WHEN EXISTS(SELECT 1 FROM ledger WHERE id=NEW.id OR (book=NEW.book AND kind=NEW.kind AND ref=NEW.ref))
+  BEGIN SELECT RAISE(IGNORE); END;
+CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON ledger BEGIN SELECT RAISE(ABORT,'ledger is append-only'); END;
+-- Mã nạp cố định của mỗi người thuê, ghi trong nội dung chuyển khoản.
+CREATE TABLE IF NOT EXISTS wallet_codes(discord TEXT PRIMARY KEY NOT NULL,code TEXT UNIQUE NOT NULL);
+`;
+
 export const pairingSchemaV1 = `
 CREATE TABLE clients (
   client_id TEXT PRIMARY KEY NOT NULL,

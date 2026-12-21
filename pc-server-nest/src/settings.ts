@@ -1,3 +1,5 @@
+import { PaymentSettings, validatePayments } from './billing/payment-settings';
+
 export interface HeadscaleSettings {
   loginServer?: string;
   hostKey?: string;
@@ -25,6 +27,8 @@ export interface ServerOptions {
   discord?: DiscordSettings;
   // Ai đăng nhập Discord cũng thành người thuê và có 1 lượt thử tự động (PC_CLOUD_OPEN_SIGNUP=1).
   openSignup?: boolean;
+  // Ví + thuê trả tiền (PC_CLOUD_PAYMENTS=1). Bỏ trống = tắt.
+  payments?: PaymentSettings;
 }
 
 export const discordIdPattern = /^[1-9][0-9]{0,19}$/;
@@ -59,6 +63,7 @@ export class Settings {
       }
     }
     this.headscale = { ...headscale, loginServer: loginServer && new URL(loginServer).origin };
+    if (options.payments) validatePayments(options.payments);
     const redirect = options.discord?.webRedirect;
     if (redirect && !webRedirect(redirect)) {
       throw new Error('DISCORD_WEB_REDIRECT_URI must be an HTTPS URL ending in /pilot/callback');
@@ -71,6 +76,10 @@ export class Settings {
 
   get openSignup(): boolean {
     return this.options.openSignup === true;
+  }
+
+  get payments(): PaymentSettings | undefined {
+    return this.options.payments;
   }
 }
 

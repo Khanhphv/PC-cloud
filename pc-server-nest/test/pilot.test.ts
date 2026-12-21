@@ -355,6 +355,8 @@ test('pilot PC registers by installation key, links to its owner from the tray a
   assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'Máy A', price: 15000, minutes: 30, enabled: true })).status, 200);
   assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'Máy A', price: -1, minutes: 30, enabled: true })).status, 400);
   assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'x', price: Number.NaN, minutes: 30, enabled: true })).status, 400);
+  assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'x', price: 15000.5, minutes: 30, enabled: true })).status, 400, 'giá là số nguyên VND');
+  assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'x', price: 10_000_001, minutes: 30, enabled: true })).status, 400, 'giá có mức trần');
   const other = web(url, (await webLogin(url, 'other-owner-code')).session!);
   assert.equal((await other('/host/pcs/host-1', 'PUT', { name: 'Chiếm', price: 1, minutes: 5, enabled: true })).status, 403);
   assert.deepEqual((await other('/host/pcs')).body, []);

@@ -49,8 +49,10 @@ export class Telemetry {
       case 'metrics':
       case 'network': {
         const data = object(envelope.data);
-        const ts = number(envelope.ts);
-        if (!Number.isSafeInteger(ts)) throw new Error('Expected Unix seconds');
+        const measured = number(envelope.ts);
+        if (!Number.isSafeInteger(measured)) throw new Error('Expected Unix seconds');
+        // Đồng hồ PC chạy nhanh: không để số liệu "tương lai" luôn đứng đầu khi lấy bản mới nhất.
+        const ts = Math.min(measured, now);
 
         if (envelope.type === 'metrics') {
           this.saveMetrics(agentId, data, ts, now);
