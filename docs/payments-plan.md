@@ -1,6 +1,6 @@
 # Kế hoạch: Thanh toán (ví nạp VietQR, thuê trả tiền, doanh thu chủ máy)
 
-> Trạng thái: **P1 xong (2026-12-21)**, P2–P7 chưa làm. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
+> Trạng thái: **P1, P2 xong (2026-12-21)**, P3–P7 chưa làm. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
 
 ## Context
 
@@ -40,9 +40,11 @@ Tiền là **số nguyên VND**. Tài khoản khóa theo **Discord ID**, không 
 ### Nạp tiền
 - `POST /api/v1/payments/sepay`: qua TLS, kiểm HMAC-SHA256 trên `rawBody` (`{timestamp}.{body}`, lệch tối đa 5 phút, so bằng `matchingToken`). Chỉ nhận tiền vào đúng tài khoản. Tìm mã ở `code`, không có thì ở `content`. Không khớp thì lưu `unmatched` và vẫn trả `{"success": true}`.
 - **Đối soát qua API** `userapi.sepay.vn/v2/transactions`: lúc khởi động và mỗi 10 phút, quét lại 3 ngày. Cần thiết vì SePay chỉ gửi lại webhook khoảng 33 phút, và `deploy.sh` khôi phục DB cũ khi deploy lỗi.
-- **Chống cộng hai lần:** `id` webhook là số nguyên, `id` của API là UUID. Khử trùng theo tài khoản + mã tham chiếu ngân hàng (`referenceCode` ↔ `reference_number`), thêm `id` webhook. Mã tham chiếu trống, hoặc trùng mã mà khác số tiền → `review`, quản trị xử lý, không tự cộng.
+- **Chống cộng hai lần:** `id` webhook là số nguyên, `id` của API là UUID. Khử trùng theo tài khoản + mã tham chiếu ngân hàng (`referenceCode` ↔ `reference_number`), thêm `id` webhook. Trùng mã mà khác số tiền, cùng nguồn báo lại mã cũ với `id` khác, hoặc hai nguồn báo hai mã khác nhau cho giao dịch giống nhau (cùng số tiền, cùng nội dung hoặc cùng người nạp, lệch dưới 10 phút) → `review`, quản trị xử lý, không tự cộng. Mã tham chiếu trống thì chờ ở `review` tới khi nguồn kia có mã rồi mới cộng. Webhook và đối soát cùng đi qua `BankTransactions.record()`.
 - **Ảnh QR:** server lấy ảnh từ `vietqr.app` (host cố định) rồi trả lại cùng origin, dùng chung cho app và web. Nhờ vậy CSP của SPA giữ nguyên `img-src 'self'`. Lỗi ảnh thì vẫn có số tài khoản, số tiền, mã nạp để chép tay.
-- SePay không nói có gọi được cổng 8443 không. Nếu không, rút chu kỳ đối soát xuống 30 giây; không cần code khác.
+- SePay không nói có gọi được cổng 8443 không. Nếu không, đặt `SEPAY_POLL_SECONDS=30`; không cần code khác.
+- **API cho app và web (đã có từ P2):** `GET /api/v1/payments/topup` (ngân hàng, số tài khoản, tên, mã nạp, mức tối thiểu/tối đa) và `GET /api/v1/payments/topup/qr?amount=` (PNG). Đăng nhập bằng token app hoặc cookie web, phải có vai trò người thuê. Mỗi mã QR từ 10.000 đến 20.000.000 đ; chuyển khoản ngoài khoảng này vẫn được cộng đúng số nhận.
+- **Giới hạn đã biết:** server tắt quá 3 ngày thì đối soát không quét tới phần cũ hơn, phải xử lý tay.
 
 ### Khu người thuê trên web (`/app/me`)
 - **Tổng quan:** số dư khả dụng, tiền đang giữ, nút Nạp tiền (QR + mã nạp, tự làm mới khi tiền về), link tải app.
@@ -129,7 +131,7 @@ Dùng lại: `transaction()`/`PilotError`, `isSecure`/`matchingToken`, `replyAsy
 Xong hết thì review độc lập bằng subagent Opus, trọng tâm là cộng/trừ tiền trùng và nhánh chốt tiền.
 
 ## Việc của người dùng (làm song song)
-1. Tạo tài khoản SePay, nối ngân hàng, đặt mã thanh toán tiền tố `PCC` + 8 ký tự chữ và số, webhook ký HMAC. Tự điền khóa vào `.env` trên EC2.
+1. Tạo tài khoản SePay, nối ngân hàng, đặt mã thanh toán tiền tố `PCC` + 8 ký tự chữ và số, webhook ký HMAC (khóa ≥ 16 ký tự), kiểu nội dung `application/json`, địa chỉ `https://<tên miền server>:8443/api/v1/payments/sepay`. Tự điền khóa vào `.env` trên EC2.
 2. Chốt tỷ lệ phí nền tảng.
 3. Chọn chỗ chứa backup ngoài EC2.
 4. Trước khi mở rộng: hỏi luật sư/kế toán về ví trả trước (Nghị định 52/2024) và thuế khi trả tiền cho chủ máy; quyết định license GPL-3.0 của app.
@@ -151,6 +153,6 @@ Xong hết thì review độc lập bằng subagent Opus, trọng tâm là cộn
 
 **Lệnh:** `python3 scripts/check.py pc-server-nest` và `pc-client`. Máy Mac này chưa có Go (test server cần để build simulator) nên chạy phần đó trong Docker; build app Windows xem CI.
 
-**Đầu-cuối, theo thứ tự:** SePay chế độ thử → chuyển khoản thật số nhỏ → một phiên thuê trả tiền thật trên host RTX 5070 (kết thúc sớm, hết giờ, và tắt app đột ngột).
+**Đầu-cuối, theo thứ tự:** SePay chế độ thử (kiểm thêm: gọi được cổng 8443, `referenceCode` của webhook giống `reference_number` của API, ngân hàng giữ nguyên mã nạp trong nội dung) → chuyển khoản thật số nhỏ → một phiên thuê trả tiền thật trên host RTX 5070 (kết thúc sớm, hết giờ, và tắt app đột ngột).
 
 **Điều kiện bật công tắc trên production:** đã có một phiên thuê thử thật chạy trọn trên Windows (hiện chưa có), backup ngoài EC2 đã chạy và khôi phục thử được. Hỏi người dùng trước mỗi lần merge vào `main`.

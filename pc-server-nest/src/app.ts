@@ -8,6 +8,10 @@ import { AgentEnrollController } from './hosts/agent-enroll.controller';
 import { MetricsRetention } from './metrics-retention';
 import { AgentTokens } from './hosts/agent-tokens';
 import { Ledger } from './billing/ledger';
+import { BankTransactions } from './billing/bank-transactions';
+import { PaymentsController } from './billing/payments.controller';
+import { SepayReconcile } from './billing/sepay-reconcile';
+import { TopupQr } from './billing/topup-qr';
 import { Wallet } from './billing/wallet';
 import { Database } from './database';
 import { ClientApiController } from './hosts/client-api.controller';
@@ -74,12 +78,12 @@ class AgentsController {
   controllers: [
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
     PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, SpaController,
-    DownloadsController,
+    DownloadsController, PaymentsController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
     AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
-    Ledger, Wallet, MetricsRetention,
+    Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, MetricsRetention,
     {
       provide: ListClientHosts,
       inject: [HostsSqlite, AgentSocket],

@@ -156,6 +156,11 @@ export class PilotAccounts {
     return row ? String(row.renter) : undefined;
   }
 
+  discordForRenter(renter: string): string | undefined {
+    const row = this.db.prepare('SELECT discord_id FROM pilot_discord_accounts WHERE renter=?').get(renter);
+    return row ? String(row.discord_id) : undefined;
+  }
+
   // Mời lại cùng tài khoản không tạo bản ghi trùng. legacy: liên kết người thuê cũ
   // (có lượt nhưng chưa gắn Discord) để giữ lượt và hạn đã cấp.
   invite(discord: string, role: 'renter' | 'owner', legacy?: string) {

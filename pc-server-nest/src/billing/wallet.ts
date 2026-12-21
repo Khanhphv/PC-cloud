@@ -11,6 +11,14 @@ export const walletCodePrefix = 'PCC';
 const alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const walletCodePattern = new RegExp(`^${walletCodePrefix}[${alphabet}]{8}$`);
 
+// Mọi chuỗi giống mã nạp trong nội dung chuyển khoản. Bỏ khoảng trắng vì ngân hàng có thể ngắt dòng
+// giữa mã; tìm chồng nhau vì chữ đứng trước có thể trông như phần đầu của mã. Có đúng mã của ai
+// không thì phải tra bảng wallet_codes.
+export function walletCodesIn(...texts: string[]): string[] {
+  const search = new RegExp(`(?=(${walletCodePrefix}[${alphabet}]{8}))`, 'g');
+  return [...new Set(texts.flatMap((text) => [...text.replace(/\s+/g, '').toUpperCase().matchAll(search)].map((match) => match[1])))];
+}
+
 export function randomWalletCode(): string {
   let code = walletCodePrefix;
   for (let i = 0; i < 8; i++) code += alphabet[randomInt(alphabet.length)];

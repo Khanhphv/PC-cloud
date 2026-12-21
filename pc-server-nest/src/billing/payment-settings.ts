@@ -9,6 +9,10 @@ export interface PaymentSettings {
   // SePay: khóa ký webhook (HMAC) và token đọc giao dịch để đối soát.
   webhookSecret: string;
   apiToken: string;
+  pollSeconds: number; // chu kỳ đối soát
+  // Chỉ test đổi để trỏ tới dịch vụ giả lập.
+  apiUrl?: string;
+  qrUrl?: string;
 }
 
 type Env = Record<string, string | undefined>;
@@ -23,6 +27,7 @@ export function paymentsFromEnv(env: Env): PaymentSettings | undefined {
     accountName: env.PC_CLOUD_BANK_ACCOUNT_NAME?.trim() ?? '',
     webhookSecret: env.SEPAY_WEBHOOK_SECRET?.trim() ?? '',
     apiToken: env.SEPAY_API_TOKEN?.trim() ?? '',
+    pollSeconds: Number(env.SEPAY_POLL_SECONDS?.trim() || 600),
   };
 }
 
@@ -44,4 +49,7 @@ export function validatePayments(payments: PaymentSettings) {
   // Đoán được khóa này là tự cộng tiền vào ví được.
   if (payments.webhookSecret.length < 16) throw new Error('SEPAY_WEBHOOK_SECRET must be at least 16 characters');
   if (!payments.apiToken) throw new Error('SEPAY_API_TOKEN is required');
+  if (!Number.isInteger(payments.pollSeconds) || payments.pollSeconds < 10 || payments.pollSeconds > 3600) {
+    throw new Error('SEPAY_POLL_SECONDS must be between 10 and 3600');
+  }
 }

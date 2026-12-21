@@ -6,6 +6,7 @@
 
 - **Chốt hướng thanh toán** (người dùng chọn; `docs/payments-plan.md`, tóm tắt `docs/design-decisions.md`): ví nạp trước không rút, giữ tiền rồi trừ phút đã dùng, SePay, trả chủ máy bằng tay, web người thuê có số dư + nạp + lịch sử. Không cho gia hạn giữa phiên vì agent và app chốt hạn một lần. Làm từng task, dừng chờ người dùng sau mỗi task.
 - **P1 xong (Claude, nhánh `feat/payments`):** sổ cái chỉ thêm, ví, mã nạp `PCC…`, công tắc `PC_CLOUD_PAYMENTS`. Giá thuê giờ bắt buộc số nguyên VND, giá lẻ cũ tự làm tròn khi server mở DB.
+- **P2 xong (Claude, `feat/payments`):** webhook SePay ký HMAC, đối soát API mỗi 10 phút, mã QR qua server. Nghi trùng thì để `review`, không tự cộng. Mới test với SePay giả, chưa có giao dịch thật.
 - **Chốt cách biết người thuê đã thoát, ưu tiên quyền lợi người thuê** (`docs/payments-plan.md`): có thể đang chơi thì không ngắt; chỉ tính tiền tới lần cuối có bằng chứng đang dùng (nhịp của app + `enc_sessions`); chấp nhận rủi ro khách cố tình tắt cả hai tín hiệu được chơi miễn phí tới hết phiên. Làm ở P3/P6.
 - **Review hiệu năng + bảo mật (Claude), đã vá trên `feat/payments`:** sổ cái bị `INSERT OR REPLACE` ghi đè (thêm trigger), agent dội dữ liệu làm đầy ổ (`src/agent-quota.ts`), `metrics` không bao giờ xóa (giữ 30 ngày), khóa webhook ≥ 16 ký tự, giá tối đa 10 triệu đ/giờ. Chưa vá: xem `progress.md`.
 

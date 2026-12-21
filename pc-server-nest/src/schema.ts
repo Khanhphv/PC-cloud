@@ -124,6 +124,22 @@ CREATE TRIGGER IF NOT EXISTS ledger_no_replace BEFORE INSERT ON ledger
 CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON ledger BEGIN SELECT RAISE(ABORT,'ledger is append-only'); END;
 -- Mã nạp cố định của mỗi người thuê, ghi trong nội dung chuyển khoản.
 CREATE TABLE IF NOT EXISTS wallet_codes(discord TEXT PRIMARY KEY NOT NULL,code TEXT UNIQUE NOT NULL);
+-- Tiền vào tài khoản nhận, mỗi giao dịch một dòng dù SePay báo qua webhook, API hay cả hai.
+-- credited: đã cộng ví; unmatched: không thấy mã nạp; review: nghi trùng, không tự cộng;
+-- ignored: quản trị bỏ qua. paid_at: giờ Việt Nam như SePay gửi.
+CREATE TABLE IF NOT EXISTS bank_transactions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account TEXT NOT NULL, reference TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK(typeof(amount)='integer' AND amount>0),
+  content TEXT NOT NULL, bank TEXT NOT NULL, paid_at TEXT NOT NULL,
+  webhook_id TEXT UNIQUE, api_id TEXT UNIQUE,
+  status TEXT NOT NULL CHECK(status IN ('credited','unmatched','review','ignored')),
+  reason TEXT NOT NULL DEFAULT '', discord TEXT,
+  created_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bank_reference ON bank_transactions(account,reference);
+CREATE INDEX IF NOT EXISTS idx_bank_amount ON bank_transactions(account,amount);
+CREATE INDEX IF NOT EXISTS idx_bank_status ON bank_transactions(status,id);
 `;
 
 export const pairingSchemaV1 = `
