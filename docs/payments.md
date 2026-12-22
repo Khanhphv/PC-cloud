@@ -22,8 +22,8 @@ Bật khi đủ cả 5 điều:
 
    | Biến | Ý nghĩa |
    |---|---|
-   | `PC_CLOUD_PAYMENTS=1` | Bật. Thiếu biến nào dưới đây thì server không khởi động và báo tên biến thiếu |
-   | `PC_CLOUD_PLATFORM_FEE_PERCENT` | Phí nền tảng, ví dụ `20`. Chụp lại lúc khách thuê, đổi sau không ảnh hưởng phiên cũ |
+   | `PC_CLOUD_PAYMENTS=1` | Bật. Thiếu biến nào dưới đây (trừ phí) thì server không khởi động và báo tên biến thiếu |
+   | `PC_CLOUD_PLATFORM_FEE_PERCENT` | Phí nền tảng, **bỏ trống = `1`** (1%). Chụp lại lúc khách thuê, đổi sau không ảnh hưởng phiên cũ |
    | `PC_CLOUD_BANK`, `PC_CLOUD_BANK_ACCOUNT`, `PC_CLOUD_BANK_ACCOUNT_NAME` | Tài khoản nhận tiền, hiện cho khách chuyển khoản |
    | `SEPAY_WEBHOOK_SECRET`, `SEPAY_API_TOKEN` | Khóa tạo ở bước 1 |
    | `SEPAY_POLL_SECONDS` | Chu kỳ đối soát, mặc định `600`. SePay không gọi được cổng 8443 thì đặt `30` |

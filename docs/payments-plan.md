@@ -21,7 +21,7 @@ Pilot hiện chỉ có lượt thử miễn phí; `pilot_pcs.price` chỉ để 
 ## Thiết kế
 
 ### Công tắc
-`PC_CLOUD_PAYMENTS=1`, mặc định tắt, vì merge vào `main` là lên production. Bật mà thiếu cấu hình SePay, tài khoản nhận hoặc tỷ lệ phí thì `Settings` báo lỗi lúc khởi động. Không đặt sẵn tỷ lệ phí: người dùng phải điền.
+`PC_CLOUD_PAYMENTS=1`, mặc định tắt, vì merge vào `main` là lên production. Bật mà thiếu cấu hình SePay hoặc tài khoản nhận thì `Settings` báo lỗi lúc khởi động. Tỷ lệ phí bỏ trống = **1%** (chốt 2026-12-22, `DEFAULT_FEE_BPS`); điền sai dạng vẫn là lỗi.
 
 ### Dữ liệu (module mới `src/billing/`, bảng tạo bằng `CREATE TABLE IF NOT EXISTS`)
 Tiền là **số nguyên VND**. Tài khoản khóa theo **Discord ID**, không theo mã `renter` (`revokeRenter` xóa mã này, mời lại sinh mã mới).
@@ -165,7 +165,7 @@ Xong hết thì review độc lập bằng subagent Opus, trọng tâm là cộn
 
 ## Việc của người dùng (làm song song)
 1. Tạo tài khoản SePay, nối ngân hàng, đặt mã thanh toán tiền tố `PCC` + 8 ký tự chữ và số, webhook ký HMAC (khóa ≥ 16 ký tự), kiểu nội dung `application/json`, địa chỉ `https://<tên miền server>:8443/api/v1/payments/sepay`. Tự điền khóa vào `.env` trên EC2.
-2. Chốt tỷ lệ phí nền tảng.
+2. ~~Chốt tỷ lệ phí nền tảng.~~ Đã chốt 2026-12-22: mặc định 1%.
 3. Chọn chỗ chứa backup ngoài EC2.
 4. Trước khi mở rộng: hỏi luật sư/kế toán về ví trả trước (Nghị định 52/2024) và thuế khi trả tiền cho chủ máy; quyết định license GPL-3.0 của app.
 

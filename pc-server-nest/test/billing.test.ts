@@ -145,10 +145,14 @@ test('payments stay off by default and refuse to start half configured', () => {
 
   const start = (change: Record<string, string>) => new Settings('test-api', ':memory:', '', {}, false, { payments: paymentsFromEnv({ ...env, ...change }) });
   assert.equal(start({}).payments!.feeBps, 2_000);
-  for (const [percent, bps] of [['0', 0], ['12.5', 1_250], ['7.05', 705], ['100', 10_000]] as const) {
+  // Không điền phí thì dùng mặc định 1%, không phải lỗi và không phải 0%.
+  assert.equal(start({ PC_CLOUD_PLATFORM_FEE_PERCENT: '' }).payments!.feeBps, 100);
+  assert.equal(start({ PC_CLOUD_PLATFORM_FEE_PERCENT: '  ' }).payments!.feeBps, 100);
+  assert.equal(paymentsFromEnv({ ...env, PC_CLOUD_PLATFORM_FEE_PERCENT: undefined })!.feeBps, 100);
+  for (const [percent, bps] of [['0', 0], ['1', 100], ['12.5', 1_250], ['7.05', 705], ['100', 10_000]] as const) {
     assert.equal(start({ PC_CLOUD_PLATFORM_FEE_PERCENT: percent }).payments!.feeBps, bps);
   }
-  for (const percent of ['', 'abc', '-1', '100.01', '12.345', '1e1']) {
+  for (const percent of ['abc', '-1', '100.01', '12.345', '1e1']) {
     assert.throws(() => start({ PC_CLOUD_PLATFORM_FEE_PERCENT: percent }), /PC_CLOUD_PLATFORM_FEE_PERCENT/, percent);
   }
   assert.throws(() => start({ SEPAY_WEBHOOK_SECRET: 'quá-ngắn' }), /SEPAY_WEBHOOK_SECRET must be at least 16/);

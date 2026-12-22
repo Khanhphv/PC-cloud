@@ -17,11 +17,15 @@ export interface PaymentSettings {
 
 type Env = Record<string, string | undefined>;
 
-// Đọc từ biến môi trường. Không có giá trị mặc định cho phí: thiếu là lỗi, không phải 0%.
+// Phí nền tảng khi không điền PC_CLOUD_PLATFORM_FEE_PERCENT (người dùng chốt 2026-12-22): 1%.
+export const DEFAULT_FEE_BPS = 100;
+
+// Đọc từ biến môi trường. Phí bỏ trống dùng mặc định; điền sai dạng là lỗi, không phải 0%.
 export function paymentsFromEnv(env: Env): PaymentSettings | undefined {
   if (env.PC_CLOUD_PAYMENTS !== '1') return undefined;
+  const feePercent = env.PC_CLOUD_PLATFORM_FEE_PERCENT?.trim() ?? '';
   return {
-    feeBps: percentToBps(env.PC_CLOUD_PLATFORM_FEE_PERCENT ?? ''),
+    feeBps: feePercent === '' ? DEFAULT_FEE_BPS : percentToBps(feePercent),
     bank: env.PC_CLOUD_BANK?.trim() ?? '',
     account: env.PC_CLOUD_BANK_ACCOUNT?.trim() ?? '',
     accountName: env.PC_CLOUD_BANK_ACCOUNT_NAME?.trim() ?? '',
