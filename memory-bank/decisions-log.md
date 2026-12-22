@@ -4,6 +4,8 @@
 
 ## 2026-12-22
 
+- **Bật thanh toán trên production, người dùng chấp nhận bỏ qua checklist (Claude thực hiện phần hạ tầng):** cài bộ `deploy/ec2` mới lên EC2 (có `apply-env.sh`, backup), cài rclone, thêm khối biến thanh toán vào `.env` (còn tắt, khóa để người dùng tự điền), bỏ `AGENT_TOKEN`. Security Group: CIDR SSH đổi sang IP hiện tại, đóng cổng 8080 (terraform apply).
+- **`terraform apply` suýt phá production:** data source `aws_ami` trỏ sang Ubuntu mới nên plan đòi thay instance. Đã thêm `lifecycle { ignore_changes = [ami, user_data] }` ở `terraform/compute.tf`; muốn đổi máy phải bỏ dòng đó chủ ý. Trước khi apply luôn đọc `Plan:` phải là `0 to destroy`.
 - **Chốt phí nền tảng mặc định 1% (người dùng quyết, Claude sửa, `feat/payments`):** `PC_CLOUD_PLATFORM_FEE_PERCENT` bỏ trống → `DEFAULT_FEE_BPS = 100` thay vì lỗi khởi động; điền sai dạng vẫn là lỗi. Ghi ở `docs/design-decisions.md` § Thanh toán; `docs/payments.md`, `payments-plan.md`, `.env.example` đã theo.
 - **Review độc lập server P1–P4 (Opus) và đã sửa hết 7 mục:** số liệu GPU sai dạng từ một PC làm hỏng danh sách máy và kẹt tiền giữ (giờ tính lúc nhận, cột `metrics.encoding`); Giữ máy khi host chết không còn bị tính tiền; chủ máy đang quay màn hình thì không ngắt khách; lượt thử dùng được sau khi thuê trả tiền; tối đa 2 máy giữ-rồi-bỏ chưa dọn.
 - **Soát lại các bản sửa sau review tổng (Opus) và sửa 5 lỗi (Claude):** app sập ngay sau hình đầu vẫn tự kết thúc sau 10 phút; đồng hồ PC nhanh đo ở `hello`, áp cho cả số liệu gửi bù; `env.good` chỉ nhận `.env` mà container đã chạy thật; lỗi không do `.env` thì trả lại bản vừa sửa; yêu cầu Kết thúc để dành được gửi khi chủ của nó đăng nhập lại.
