@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { Rentals } from '../billing/rentals';
 import { Database } from '../database';
 import { discordIdPattern, Settings } from '../settings';
 import { AttemptEvents } from './attempt-events';
@@ -29,7 +30,8 @@ export function randomText(bytes = 16): string {
 export class PilotAccounts {
   private readonly db: DatabaseSync;
 
-  constructor(database: Database, private readonly events: AttemptEvents, private readonly settings: Settings) {
+  constructor(database: Database, private readonly events: AttemptEvents, private readonly settings: Settings,
+    private readonly rentals: Rentals) {
     this.db = database.connection;
   }
 
@@ -208,6 +210,7 @@ export class PilotAccounts {
       endSessions(this.db, leases.map((lease) => String(lease.attempt)));
       this.db.prepare(`UPDATE pilot_leases SET phase='cleanup' WHERE phase!='dirty' AND ${owned}`).run(discord);
       for (const lease of leases) this.events.record(String(lease.attempt), String(lease.agent), 'admin', 'revoke', 'thu hồi quyền thuê');
+      for (const lease of leases) this.rentals.finish(String(lease.attempt), 'revoke');
       this.db.prepare('DELETE FROM pilot_logins WHERE discord_id=?').run(discord);
       this.db.prepare('DELETE FROM pilot_discord_accounts WHERE discord_id=?').run(discord);
       this.db.prepare('INSERT INTO pilot_signup_blocked VALUES(?) ON CONFLICT DO NOTHING').run(discord);
@@ -298,7 +301,9 @@ export class PilotAccounts {
       FROM pilot_grants g JOIN pilot_discord_accounts a USING(renter)
       LEFT JOIN pilot_sessions s USING(renter,agent)
       LEFT JOIN pilot_pcs p ON p.agent=g.agent LEFT JOIN agents ag ON ag.agent_id=g.agent
-      WHERE ?1 IS NULL OR a.discord_id=?1
+      WHERE (?1 IS NULL OR a.discord_id=?1)
+        -- Lượt tạm của phiên trả tiền không phải lượt được cấp.
+        AND NOT EXISTS(SELECT 1 FROM rentals r WHERE r.attempt=s.attempt AND r.status='held')
       ORDER BY a.discord_id, g.agent`).all(discord ?? null);
   }
 }

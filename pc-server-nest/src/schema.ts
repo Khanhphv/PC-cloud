@@ -140,6 +140,32 @@ CREATE TABLE IF NOT EXISTS bank_transactions(
 CREATE INDEX IF NOT EXISTS idx_bank_reference ON bank_transactions(account,reference);
 CREATE INDEX IF NOT EXISTS idx_bank_amount ON bank_transactions(account,amount);
 CREATE INDEX IF NOT EXISTS idx_bank_status ON bank_transactions(status,id);
+-- Mỗi lần thuê trả tiền, khóa theo mã lần kết nối. Giá, tỷ lệ phí và chủ máy chụp lúc giữ máy.
+-- held: đang giữ tiền; settled: đã trừ; released: trả lại hết. renter/owner là Discord ID.
+CREATE TABLE IF NOT EXISTS rentals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  attempt TEXT NOT NULL UNIQUE, agent TEXT NOT NULL, renter TEXT NOT NULL, owner TEXT NOT NULL,
+  price INTEGER NOT NULL CHECK(typeof(price)='integer' AND price>0), fee_bps INTEGER NOT NULL,
+  minutes INTEGER NOT NULL, hold INTEGER NOT NULL CHECK(typeof(hold)='integer' AND hold>0),
+  created_ms INTEGER NOT NULL,
+  until_ms INTEGER NOT NULL,             -- hạn chờ hình, rồi hạn ngắt khi đã có hình
+  started_ms INTEGER NOT NULL DEFAULT 0, -- hình đầu
+  confirmed INTEGER NOT NULL DEFAULT 0,  -- host đã nhận hạn ngắt
+  ended_ms INTEGER NOT NULL DEFAULT 0, end_reason TEXT NOT NULL DEFAULT '',
+  alive_ms INTEGER NOT NULL DEFAULT 0,   -- nhịp cuối của app
+  used_until INTEGER NOT NULL DEFAULT 0, -- lần cuối có bằng chứng khách đang dùng máy
+  holding INTEGER NOT NULL DEFAULT 0,    -- khách chọn Giữ máy
+  enc_base INTEGER NOT NULL,             -- số phiên mã hóa của GPU trước khi thuê
+  status TEXT NOT NULL CHECK(status IN ('held','settled','released')),
+  used_minutes INTEGER NOT NULL DEFAULT 0, charged INTEGER NOT NULL DEFAULT 0,
+  fee INTEGER NOT NULL DEFAULT 0, earning INTEGER NOT NULL DEFAULT 0,
+  flagged INTEGER NOT NULL DEFAULT 0,    -- quản trị nên xem: host hoặc server mất mạng giữa phiên
+  settled_ms INTEGER NOT NULL DEFAULT 0,
+  CHECK(charged=fee+earning AND charged BETWEEN 0 AND hold)
+);
+CREATE INDEX IF NOT EXISTS idx_rentals_renter ON rentals(renter,id);
+CREATE INDEX IF NOT EXISTS idx_rentals_owner ON rentals(owner,id);
+CREATE INDEX IF NOT EXISTS idx_rentals_held ON rentals(id) WHERE status='held';
 `;
 
 export const pairingSchemaV1 = `

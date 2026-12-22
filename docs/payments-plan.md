@@ -1,6 +1,6 @@
 # Kế hoạch: Thanh toán (ví nạp VietQR, thuê trả tiền, doanh thu chủ máy)
 
-> Trạng thái: **P1, P2 xong (2026-12-21)**, P3–P7 chưa làm. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
+> Trạng thái: **P1, P2 (2026-12-21) và P3 (2026-12-22) xong**, P4–P7 chưa làm. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
 
 ## Context
 
@@ -67,10 +67,10 @@ Tiền là **số nguyên VND**. Tài khoản khóa theo **Discord ID**, không 
 | Hủy, quá hạn chờ, chưa lên hình | Trả hết tiền giữ |
 | Host xác nhận hạn, hết giờ | Trừ tới `used_until`; chơi hoặc Giữ máy tới cuối là đủ số phút |
 | Kết thúc sớm, tự kết thúc do mất kết nối, quản trị ngắt, thu hồi quyền | Trừ số phút tới `used_until` |
-| Báo hình nhưng host không xác nhận hạn | Trả hết khi host báo dọn xong, hoặc quá hạn 10 phút |
+| Báo hình nhưng host không xác nhận hạn | Trả hết khi host báo dọn xong, hoặc 10 phút sau khi phiên dừng. Host báo đã nhận hạn (`committed`) thì trừ phút đã dùng |
 
 - `used_until`: lần cuối có bằng chứng khách đang dùng máy, xem mục dưới. Host mất mạng mà khách không chơi được thì phần còn lại tự trả về ví.
-- Chốt xong thì **xóa dòng `pilot_grants` của lần thuê đó**, nếu không lượt đã hoàn tiền thành lượt miễn phí. `trial()`/`claimTrial()` phải bỏ qua phiên có trong `rentals`, nếu không thuê trả tiền làm mất lượt thử.
+- Chốt xong thì **xóa dòng `pilot_grants` của lần thuê đó**, nếu không lượt đã hoàn tiền thành lượt miễn phí. Còn lượt thử chưa dùng ở PC nào thì PC đó không thuê trả tiền được, nên thuê trả tiền không bao giờ làm mất lượt thử.
 - Hoàn tiền sau chốt: cộng ví người thuê, trừ phần chủ máy theo đúng tỷ lệ; tổng hoàn không vượt tiền đã trừ.
 
 ### Biết lúc nào người thuê đã thoát (2026-12-21, người dùng chốt hướng: ưu tiên quyền lợi người thuê)
@@ -109,6 +109,15 @@ Tiền là **số nguyên VND**. Tài khoản khóa theo **Discord ID**, không 
 - Khách xem được trên app và web: phút đã dùng, phút không tính, lý do dừng.
 - Lịch sử thuê ghi lý do dừng: khách kết thúc, tự kết thúc do mất kết nối, hết giờ, quản trị ngắt.
 - **Máy chủ (P3):** `POST /api/v1/pilot/session/alive?attempt=&state=`; `rentals` thêm `alive_ms`, `used_until`, `holding`, `enc_base`; timer 30 giây kết thúc phiên bằng đúng đường của `end` rồi gọi `settleRentals`. Lấy `enc_sessions` lớn nhất của mọi GPU NVIDIA trong `metrics.raw`, không chỉ GPU đầu. Server vừa khởi động lại thì đếm lại đủ 10 phút, và khoảng server tắt không làm khách bị ngắt. Chỉ áp dụng cho phiên trả tiền, lượt thử và app cũ giữ nguyên.
+- **API cho app (đã có từ P3):**
+  - `GET /pilot/wallet` → `{balance, held, available}`; `GET /pilot/session?catalog=1` có thêm `wallet` và `offers[].paid` (thuê trả tiền được không).
+  - `reserve` nhận `minutes` + `price`; gửi lại cùng yêu cầu thì trả đúng lần giữ máy cũ. Mã lỗi: 400 sai thời lượng, 402 thiếu tiền, 409 còn lại.
+  - Phiên trả tiền có thêm `rental` (tiền giữ, tiền trừ, số phút, lý do dừng). Đã chốt thì `GET session?attempt=` vẫn trả biên nhận, `end` gửi lại vẫn 200, `alive`/`resume` trả 410.
+- **Cách tính `used_until` (`src/billing/rentals.ts`):** nhịp app trong 45 giây trước lúc dừng thì tính tới đúng lúc dừng, không thì tới bằng chứng cuối. Tự kết thúc cần đủ mẫu GPU suốt 10 phút (≥ 75% số mẫu, mẫu cuối trong 60 giây).
+- **Giới hạn đã biết của P3:**
+  - `used_until` là một mốc, không cộng từng đoạn: mất kết nối 5 phút rồi vào chơi tiếp thì 5 phút đó vẫn tính tiền.
+  - Chủ máy bật quay màn hình **sau** khi khách đã giữ máy thì server tưởng khách còn chơi: không tự kết thúc, và tính tiền tiếp. Số liệu GPU do máy của chủ máy gửi nên chủ máy gian lận được; quản trị hoàn tiền bằng tay (P4).
+  - Đồng hồ host chậm quá 2 phút thì không đọc được tín hiệu GPU mới, PC đó không thuê trả tiền được.
 - **App (P6):** nhịp báo phải chạy ở luồng nền như `PilotApi::submitFrame`, vì vòng lặp SDL chiếm luồng chính và Qt dừng xử lý trong lúc stream.
 - **Phải kiểm trên Windows thật trước khi bật:** Sunshine đang stream thì `enc_sessions` ≥ 1, thoát stream hoặc rút mạng khách thì về 0 sau bao lâu. Không đúng như vậy thì chỉ dựa vào nhịp của app để tính tiền, và tắt phần tự kết thúc.
 

@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, RawBodyRequest, Req, Res } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentSocket } from '../agent-socket';
+import { Rentals } from '../billing/rentals';
 import { deviceIdPattern, deviceTokenHash } from '../hosts/client-device.use-case';
 import { HeadscaleHttp } from '../hosts/headscale-http';
 import { validPin } from '../hosts/pair-host.use-case';
@@ -29,6 +30,7 @@ export class PilotClientController {
     private readonly policy: VersionPolicy,
     private readonly events: AttemptEvents,
     private readonly hosts: PilotHosts,
+    private readonly rentals: Rentals,
   ) {}
 
   @Get('discord')
@@ -66,6 +68,22 @@ export class PilotClientController {
     }));
   }
 
+  // Số dư ví của người thuê đang đăng nhập app.
+  @Get('wallet')
+  wallet(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    reply(response, () => {
+      const renter = this.renter(request);
+      if (!this.rentals.enabled) throw new PilotError(404, 'payments disabled');
+      return this.rentals.wallet(this.discordId(renter));
+    });
+  }
+
+  // Nhịp 30 giây của app khi đang thuê trả tiền: state=streaming (đang chơi) hoặc holding (Giữ máy).
+  @Post('session/alive')
+  alive(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Query() query: Record<string, unknown>) {
+    reply(response, () => this.rentals.alive(this.discordId(this.renter(request)), text(query.attempt) ?? '', text(query.state)));
+  }
+
   @Post('session/:action')
   act(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('action') action: string, @Query() query: Record<string, unknown>) {
     reply(response, () => {
@@ -73,6 +91,7 @@ export class PilotClientController {
       if (!['reserve', 'cancel', 'frame', 'resume', 'end'].includes(action)) throw new PilotError(404, 'not found');
       return this.sessions.execute({
         renter, method: 'POST', action: action as SessionAction, agent: text(query.agent), attempt: text(query.attempt),
+        minutes: whole(query.minutes), price: whole(query.price),
       });
     });
   }
@@ -142,6 +161,12 @@ export class PilotClientController {
     return renter;
   }
 
+  private discordId(renter: string): string {
+    const discord = this.accounts.discordForRenter(renter);
+    if (!discord) throw new PilotError(401, 'unauthorized');
+    return discord;
+  }
+
   private requireTLS(request: IncomingMessage) {
     if (!isSecure(request, this.settings.proxySecret)) throw new PilotError(403, 'HTTPS required');
   }
@@ -149,6 +174,12 @@ export class PilotClientController {
 
 function text(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
+}
+
+// Không gửi → undefined; gửi sai dạng → NaN, để bị từ chối chứ không thành lượt thử miễn phí.
+function whole(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  return typeof value === 'string' && /^\d{1,9}$/.test(value) ? Number(value) : NaN;
 }
 
 export function send(response: ServerResponse, status: number, body: unknown) {

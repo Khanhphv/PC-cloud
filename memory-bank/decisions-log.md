@@ -2,6 +2,10 @@
 
 > Nhật ký các quyết định/thay đổi quan trọng theo thời gian, mới nhất lên đầu. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì chuyển vào `CLAUDE.md` § Quyết định thiết kế, chỉ ghi ở đây một dòng trỏ tới đó. Mục cũ hơn 2026-12-10: xem `decisions-log-archive.md`.
 
+## 2026-12-22
+
+- **P3 xong (Claude, `feat/payments`):** thuê trả tiền trên server: giữ tiền, chốt theo phút đã dùng, tự kết thúc khi khách đã thoát 10 phút, API cho app. Lượt thử miễn phí và app cũ không đổi. Tín hiệu `enc_sessions` chưa kiểm trên Windows thật; giới hạn đã biết ở `docs/payments-plan.md`.
+
 ## 2026-12-21
 
 - **Chốt hướng thanh toán** (người dùng chọn; `docs/payments-plan.md`, tóm tắt `docs/design-decisions.md`): ví nạp trước không rút, giữ tiền rồi trừ phút đã dùng, SePay, trả chủ máy bằng tay, web người thuê có số dư + nạp + lịch sử. Không cho gia hạn giữa phiên vì agent và app chốt hạn một lần. Làm từng task, dừng chờ người dùng sau mỗi task.
