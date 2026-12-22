@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (quy tắc 5, `CLAUDE.md` § Memory bank). Lịch sử: `decisions-log.md`; bản chi tiết cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-22 (phase thanh toán, P1–P7 code xong trên nhánh `feat/payments`).
+Cập nhật lần cuối: 2026-12-22 (phase thanh toán, P1–P7 code xong trên nhánh `feat/payments`; đổi domain sang `pc-gaming.cloud` và bỏ `:8443` trên nhánh `feat/fee-rates`).
 
 ## Trọng tâm hiện tại
 
@@ -38,16 +38,18 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 ## Điểm chặn
 
 - **Sunshine bản vá pilot: đã build + release, SHA đã ghim.** Còn: thử cài đè trên host thật (`/serverinfo` có gate). Chặn V04.
-- **Discord app thật:** đã có `DISCORD_CLIENT_ID`/`SECRET` (máy dev + `~/pc-cloud-deploy/nest-main/.env` trên EC2). Còn thiếu: xác nhận khai báo 2 redirect `http://127.0.0.1:47831/discord/callback` + `https://server.pc-cloud.vsharp.net:8443/pilot/callback` trên Developer Portal.
-- Agent Windows thật chưa xác nhận trỏ `wss://server.pc-cloud.vsharp.net:8443/ws` (không có WSS thì không relay PIN).
+- **Đổi domain `pc-cloud.vsharp.net` → `pc-gaming.cloud` (2026-12-22, Claude; repo trên nhánh `feat/fee-rates` chưa push, EC2 đã áp dụng):** repo đổi ở agent default, client `app.pro`/`main.cpp`/`Info.plist`, Headscale/Caddy/derper, `deploy/ec2/common.sh`, terraform, tài liệu. EC2: stack Headscale recreate với domain mới + Caddy giữ hostname cũ, cert đủ 3 host, Nest `TS_LOGIN_SERVER` mới (`apply-env.sh` pass). **Còn thiếu (người dùng):** redirect Discord mới rồi đổi `DISCORD_WEB_REDIRECT_URI` trong `.env`, biến GitHub `PC_CLOUD_SERVER_URL`, webhook SePay, phát hành agent/client bản mới. **DNS cũ đã bị xoá nên agent/client đã phát hành và node Tailscale cũ đang mất kết nối** — chi tiết `docs/unverified-on-windows.md`.
+- **Discord app thật:** đã đổi sang app mới `1584864878177296493` trên production (2026-12-22, người dùng + Claude): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` mới và `DISCORD_WEB_REDIRECT_URI=https://server.pc-gaming.cloud:8443/pilot/callback` trong `~/pc-cloud-deploy/current/.env` (file đang chạy; `nest-main/.env` là bản cũ không dùng nữa), đã `apply-env.sh` lúc 09:41 UTC, `/pilot/login` gửi đúng client_id + redirect mới. Redirect trên Developer Portal người dùng nói đã khai domain mới; chưa thử đăng nhập thật end-to-end (web lẫn tray).
+- Agent Windows thật chưa xác nhận trỏ `wss://server.pc-gaming.cloud:8443/ws` (không có WSS thì không relay PIN).
 
 ## Tiếp theo
 
-1. Cài `pc-agent-v0.5.1` lên host thật, phát hành client mới; sau đó chạy thử một phiên thuê thật trên Windows.
-2. Đăng nhập `/app/login` bằng `admin`, đổi mật khẩu; test agent/tray/client thật với Nest `main` trên production (đăng nhập Discord, liên kết PC, relay PIN).
-3. Cài agent bản mới lên host bằng `PCCloudAgentSetup.cmd` (agent ≤ v0.4.0 phải cài lại: không còn token chung), kích hoạt bằng Discord trên tray.
-4. Nghiệm thu pilot V02–V05 (`docs/pilot-windows-run.md`).
-5. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
+1. **Bỏ `:8443` — (a) và (b) đã code xong trên `feat/fee-rates` (2026-12-22, Claude), còn (c) áp dụng EC2:** Caddy nghe 443 cho 4 hostname (trang giới thiệu ở domain gốc `pc-gaming.cloud`, web `/app/`+API+WS ở `server.`, `headscale.`, `derp.`), 8443 giữ cho bản cũ; derper plain HTTP `:3340` sau Caddy, STUN 3478/udp trực tiếp; default agent/client, `deploy.sh` (`PC_DEPLOY_TLS_PORT`, mặc định 443), docs, terraform đã bỏ cổng. Chi tiết `decisions-log.md`. **Trước khi áp dụng EC2:** người dùng trỏ A record `pc-gaming.cloud` → 52.76.171.207 (chưa có, kiểm 2026-12-22). Thứ tự áp dụng: chép 5 file stack mới lên `~/PC-cloud/pc-server/headscale/` (+ `PC_LANDING_DOMAIN` vào `.env`), `docker compose up -d derper` trước (nhả 443) rồi `up -d caddy`, rồi `restart headscale` (bind mount, `up -d` không thấy `server_url` đổi), kiểm 443 cả 4 host + 8443 + `tailscale netcheck`; **chỉ sau khi 443 chạy** mới cài lại bộ `deploy/ec2` (install.sh; `deploy.sh` mới kiểm qua 443, cài sớm là báo PRODUCTION DOWN oan); đổi `TS_LOGIN_SERVER` trong Nest `.env` + `apply-env.sh`. Sau đó người dùng đổi redirect Discord + `DISCORD_WEB_REDIRECT_URI`, biến GitHub `PC_CLOUD_SERVER_URL` **và `PC_CLOUD_HEADSCALE_URL` mới (workflow release giờ bắt buộc, phải khớp `TS_LOGIN_SERVER` cả cổng)**, webhook SePay sang URL không cổng, rồi mới phát hành agent/client bản mới (client bake `:8443` sẽ báo "khóa kết nối Headscale không hợp lệ" vì so cả cổng). Bước chuyển đổi đầy đủ: `pc-server/headscale/README.md`. Không dùng Cloudflare Proxy hay EIP thứ hai.
+2. Cài `pc-agent-v0.5.1` lên host thật, phát hành client mới; sau đó chạy thử một phiên thuê thật trên Windows.
+3. Đăng nhập `/app/login` bằng `admin`, đổi mật khẩu; test agent/tray/client thật với Nest `main` trên production (đăng nhập Discord, liên kết PC, relay PIN).
+4. Cài agent bản mới lên host bằng `PCCloudAgentSetup.cmd` (agent ≤ v0.4.0 phải cài lại: không còn token chung), kích hoạt bằng Discord trên tray.
+5. Nghiệm thu pilot V02–V05 (`docs/pilot-windows-run.md`).
+6. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
 
 ## Việc nhỏ còn treo
 

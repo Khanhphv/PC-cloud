@@ -53,8 +53,8 @@ smoke() {
 
 check_tls() {
   local actual
-  actual=$(curl --noproxy '*' --max-time 6 -s --resolve "$TLS_HOST:8443:127.0.0.1" \
-    -o /dev/null -w '%{http_code}' "https://$TLS_HOST:8443$1" || true)
+  actual=$(curl --noproxy '*' --max-time 6 -s --resolve "$TLS_HOST:$TLS_PORT:127.0.0.1" \
+    -o /dev/null -w '%{http_code}' "https://$TLS_HOST:$TLS_PORT$1" || true)
   log "$1 HTTP $actual (cần $2)"
   [ "$actual" = "$2" ]
 }

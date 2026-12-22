@@ -3,7 +3,7 @@
 Dựng **1 EC2 instance** (Ubuntu 22.04) chạy chung cả 2 docker-compose stack hiện có của dự án:
 `pc-server/docker-compose.yml` (server điều phối) và `pc-server/headscale/docker-compose.yml`
 (Headscale control-plane + derper DERP relay + Caddy). Lý do chạy chung 1 instance: quy mô 1
-operator, 2 stack không đụng cổng nhau (`8080` / `80`+`8443` / `443`+`3478/udp`; `8080` chỉ dùng nội bộ, Caddy gọi vào, không mở ra Internet).
+operator, 2 stack không đụng cổng nhau (`8080` / Caddy `80`+`443`+`8443` / derper `3340`+`3478/udp`; `8080` và `3340` chỉ dùng nội bộ, Caddy gọi vào, không mở ra Internet).
 
 **Terraform ở đây CHỈ dựng hạ tầng** (network, security group, EC2, Elastic IP, cài sẵn Docker
 qua `cloud-init.sh`). Terraform **KHÔNG** tự deploy app, không đụng `.env`/secrets, không trỏ DNS.
@@ -41,14 +41,16 @@ gắn vào instance đang chạy, tính phí nếu bỏ không dùng.
    ```bash
    terraform output public_ip
    ```
-4. **Trỏ DNS tay** (Terraform không làm bước này) — vào DNS provider của `vsharp.net`, tạo 3 A record
-   về IP ở bước 3 (xem `terraform output dns_records_to_create`):
+4. **Trỏ DNS tay** (Terraform không làm bước này) — vào DNS provider của `pc-gaming.cloud`, tạo 4 A record
+   về IP ở bước 3 (xem `terraform output dns_records_to_create`). Mọi host đều qua Caddy cổng 443
+   (8443 giữ thêm cho agent/client bản cũ):
 
-   | Subdomain | Dùng cho |
+   | Tên | Dùng cho |
    |---|---|
-   | `headscale.pc-cloud.vsharp.net` | Headscale (qua Caddy, cổng 8443) |
-   | `derp.pc-cloud.vsharp.net` | derper (DERP relay, cổng 443) |
-   | `server.pc-cloud.vsharp.net` | `pc-server-nest` (agent WebSocket + API + web, qua Caddy cổng 8443) |
+   | `pc-gaming.cloud` (domain gốc) | Trang giới thiệu (`pc-server-nest`); `/app/...` chuyển hướng sang `server.` |
+   | `server.pc-gaming.cloud` | `pc-server-nest`: web quản trị `/app/`, API, agent WebSocket |
+   | `headscale.pc-gaming.cloud` | Headscale |
+   | `derp.pc-gaming.cloud` | derper (DERP relay qua Caddy; STUN 3478/udp đi thẳng) |
 
 5. SSH vào instance (lệnh đầy đủ: `terraform output ssh_command`):
    ```bash

@@ -23,6 +23,7 @@ jobs:
         env:
           PC_CLOUD_UPDATE_KEY: ${{ vars.PC_CLOUD_UPDATE_KEY }}
           PC_CLOUD_SERVER_URL: ${{ vars.PC_CLOUD_SERVER_URL }}
+          PC_CLOUD_HEADSCALE_URL: ${{ vars.PC_CLOUD_HEADSCALE_URL }}
         run: |
           if ($env:GITHUB_REF_NAME -cnotmatch '^pc-(client|agent)-v((?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5}))$') {
             throw 'Use pc-client-vX.Y.Z or pc-agent-vX.Y.Z'
@@ -39,10 +40,16 @@ jobs:
           if ($component -eq 'client' -and $env:PC_CLOUD_SERVER_URL -cnotmatch '^https://[a-zA-Z0-9.-]+(?::[0-9]+)?$') {
             throw 'Configure PC_CLOUD_SERVER_URL as an HTTPS origin'
           }
+          # app.pro chỉ tự suy ra URL Headscale khi PC_CLOUD_SERVER_URL đúng bằng giá trị mặc định; đặt biến
+          # tường minh để bản phát hành không âm thầm mất chức năng tự join Tailscale khi đổi URL server.
+          if ($component -eq 'client' -and $env:PC_CLOUD_HEADSCALE_URL -cnotmatch '^https://[a-zA-Z0-9.-]+(?::[0-9]+)?$') {
+            throw 'Configure PC_CLOUD_HEADSCALE_URL as an HTTPS origin (must match TS_LOGIN_SERVER on the server, port included)'
+          }
           "component=$component" >> $env:GITHUB_OUTPUT
           "PC_CLOUD_VERSION=$version" >> $env:GITHUB_ENV
           "PC_CLOUD_UPDATE_KEY=$env:PC_CLOUD_UPDATE_KEY" >> $env:GITHUB_ENV
           "PC_CLOUD_SERVER_URL=$env:PC_CLOUD_SERVER_URL" >> $env:GITHUB_ENV
+          "PC_CLOUD_HEADSCALE_URL=$env:PC_CLOUD_HEADSCALE_URL" >> $env:GITHUB_ENV
 
       - name: Download client dependencies
         if: steps.tag.outputs.component == 'client'

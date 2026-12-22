@@ -460,7 +460,7 @@ int main(int argc, char *argv[])
     // These also ensure that our cache directory is named correctly. As such,
     // it is critical that these be called before Path::initialize().
     QCoreApplication::setOrganizationName("PC Cloud");
-    QCoreApplication::setOrganizationDomain("pc-cloud.vsharp.net");
+    QCoreApplication::setOrganizationDomain("pc-gaming.cloud");
     QCoreApplication::setApplicationName("PC Cloud");
 
     if (QFile(QDir::currentPath() + "/portable.dat").exists()) {

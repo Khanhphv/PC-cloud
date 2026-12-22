@@ -140,7 +140,7 @@ expect "đánh tag bản cũ để quay lại" '[ "$(cat "$STUB_DIR/tag_pc-serve
 expect "dừng trước khi backup" 'calls | grep -n "" | grep -E "docker stop|python3 backup" | head -1 | grep -q "docker stop"'
 expect "backup DB đúng file" 'calls | grep -q "python3 backup $PC_SERVER_DATA_DIR/pcdata.db $PC_DEPLOY_BACKUP_DIR/before-deploy-"'
 expect "chạy smoke" 'calls | grep -q "docker exec -i pc-server-nest node -"'
-expect "kiểm tra 4 URL HTTPS" '[ "$(calls | grep -c "^curl https://server.test:8443/")" = 4 ]'
+expect "kiểm tra 4 URL HTTPS qua cổng 443" '[ "$(calls | grep -c "^curl https://server.test:443/")" = 4 ]'
 expect "ghi current-image" '[ "$(cat "$PC_DEPLOY_STATE_DIR/current-image")" = "$DIGEST" ]'
 expect "chỉ xoá image không dùng" '[ "$(grep sha256 "$STUB_DIR/removed")" = sha256:stale ]'
 expect "giữ 3 backup mới nhất" '[ "$(ls "$PC_DEPLOY_BACKUP_DIR" | wc -l)" = 3 ] && [ -z "$(ls "$PC_DEPLOY_BACKUP_DIR" | grep -E "old-(1|2)")" ] && ls "$PC_DEPLOY_BACKUP_DIR" | grep -q before-deploy-'

@@ -14,13 +14,13 @@ docker compose logs -f server
 ```
 
 Server lắng nghe ở `:8080` (map ra `localhost:8080`). Đang chạy trên VPS Singapore (xem `../terraform/`
-để dựng VPS + `headscale/README.md` cho stack cùng instance), domain thật `server.pc-cloud.vsharp.net`
+để dựng VPS + `headscale/README.md` cho stack cùng instance), domain thật `server.pc-gaming.cloud`
 (trỏ DNS tay về Elastic IP của VPS). Agent kết nối:
 ```
-pc-agent.exe -server ws://server.pc-cloud.vsharp.net:8080/ws -token <AGENT_TOKEN>
+pc-agent.exe -server ws://server.pc-gaming.cloud:8080/ws -token <AGENT_TOKEN>
 ```
 Chạy ở nhà (cách cũ, không khuyến nghị — không có IP tĩnh): tự port-forward cổng `8080` trên router
-hoặc đặt sau reverse proxy/VPN riêng, rồi dùng IP/domain đó thay cho `server.pc-cloud.vsharp.net` ở trên.
+hoặc đặt sau reverse proxy/VPN riêng, rồi dùng IP/domain đó thay cho `server.pc-gaming.cloud` ở trên.
 
 Gọi API:
 ```bash
@@ -69,8 +69,8 @@ docker compose ps
 docker compose logs -f server
 
 # Từ máy khác (laptop, điện thoại 4G...), không phải từ trong VPS:
-curl -o /dev/null -s -w "%{http_code}\n" http://server.pc-cloud.vsharp.net:8080/
-curl -H "Authorization: Bearer <API_TOKEN>" http://server.pc-cloud.vsharp.net:8080/api/agents
+curl -o /dev/null -s -w "%{http_code}\n" http://server.pc-gaming.cloud:8080/
+curl -H "Authorization: Bearer <API_TOKEN>" http://server.pc-gaming.cloud:8080/api/agents
 ```
 - Trả JSON hợp lệ (mảng rỗng `[]` nếu chưa có agent nào connect) = server sống, cổng đã mở, DNS đã trỏ đúng.
 - Timeout/connection refused từ ngoài nhưng `curl localhost` trong VPS lại OK → DNS chưa trỏ đúng Elastic
@@ -105,7 +105,7 @@ Tailscale lần đầu, Windows vẫn có thể yêu cầu xác nhận cài đ�
    ```
 
 2. Đặt khóa công khai vào GitHub Actions variable `PC_CLOUD_UPDATE_KEY` và cùng giá trị trong `pc-server/.env`. Đặt nội dung PEM của **khóa riêng**, mã hóa base64 một dòng, vào secret `PC_CLOUD_SIGNING_KEY` của GitHub environment `pc-cloud-release`. Giữ khóa riêng ngoài repo và máy chủ.
-3. Triển khai cấu hình Caddy đã thêm reverse proxy cho `pc-server` trên cổng HTTPS 8443. Với domain hiện tại, đặt GitHub Actions variable `PC_CLOUD_SERVER_URL` thành `https://server.pc-cloud.vsharp.net:8443`. Agent cài lần đầu sẽ dùng `wss://server.pc-cloud.vsharp.net:8443/ws`. Nếu đổi domain, cấu hình `PC_SERVER_DOMAIN` của stack Caddy và các URL cho khớp.
+3. Triển khai cấu hình Caddy đã thêm reverse proxy cho `pc-server` trên HTTPS 443 (8443 giữ cho bản cũ). Với domain hiện tại, đặt GitHub Actions variable `PC_CLOUD_SERVER_URL` thành `https://server.pc-gaming.cloud`. Agent cài lần đầu sẽ dùng `wss://server.pc-gaming.cloud/ws`. Nếu đổi domain, cấu hình `PC_SERVER_DOMAIN` của stack Caddy và các URL cho khớp.
 4. Đặt `RELEASE_CATALOG=/data/releases.json` trong `pc-server/.env`. File phía host là `pc-server/data/releases.json`. Có thể bắt đầu với `{}`. Giữ `API_TOKEN` để đăng nhập màn hình quản trị cập nhật.
 
 ### Mỗi lần phát hành

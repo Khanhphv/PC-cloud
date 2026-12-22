@@ -1,9 +1,9 @@
 # Cấu hình tối thiểu cho Headscale tự host (control-plane thay login.tailscale.com).
-# Domain thật: headscale.pc-cloud.vsharp.net (khớp HEADSCALE_DOMAIN trong .env), khớp với derp.yaml
+# Domain thật: headscale.pc-gaming.cloud (khớp HEADSCALE_DOMAIN trong .env), khớp với derp.yaml
 # bên cạnh. Tham khảo đầy đủ: https://headscale.net/stable/ref/configuration/
 # (bản image 0.29.7 — các field có thể đổi khi nâng version, chưa kiểm chứng ngoài bản này).
 
-server_url: https://headscale.pc-cloud.vsharp.net:8443
+server_url: https://headscale.pc-gaming.cloud # qua Caddy :443 (từ 2026-12-22); :8443 vẫn mở cho node đã join bằng URL cũ
 listen_addr: 0.0.0.0:8080
 metrics_listen_addr: 127.0.0.1:9090
 grpc_listen_addr: 127.0.0.1:50443

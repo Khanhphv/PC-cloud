@@ -82,7 +82,7 @@ Headscale và DERP chạy như các dịch vụ riêng. Cấu hình Caddy của 
 | Biến | Công dụng |
 |---|---|
 | `PC_CLOUD_PROXY_SECRET` | Cùng giá trị với Caddy để xác nhận kết nối từ virtual host TLS. |
-| `TS_LOGIN_SERVER` | HTTPS origin của Headscale, ví dụ `https://headscale.example.test:8443`. |
+| `TS_LOGIN_SERVER` | HTTPS origin của Headscale, ví dụ `https://headscale.example.test`. |
 | `TS_AUTHKEY` | Key để agent Windows gia nhập Headscale. Server chỉ gửi cho agent kết nối qua WSS khi Sunshine đang chạy và host cần thiết lập Tailscale. |
 | `HEADSCALE_CLIENT_API_KEY` | Key của API Headscale để tạo preauth key dùng một lần cho client. |
 | `HEADSCALE_CLIENT_USER_ID` | ID người dùng Headscale dành cho client. |
