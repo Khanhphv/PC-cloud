@@ -34,7 +34,7 @@ services:
     environment:
       HEADSCALE_DOMAIN: ${HEADSCALE_DOMAIN:?cần HEADSCALE_DOMAIN trong .env}
       PC_CLOUD_PROXY_SECRET: ${PC_CLOUD_PROXY_SECRET:-}
-      PC_SERVER_DOMAIN: ${PC_SERVER_DOMAIN:-server.pc-cloud.vsharp.net}
+      PC_SERVER_DOMAIN: ${PC_SERVER_DOMAIN:-server.pc-gaming.cloud}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

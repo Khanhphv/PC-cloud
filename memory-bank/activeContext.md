@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (quy tắc 5, `CLAUDE.md` § Memory bank). Lịch sử: `decisions-log.md`; bản chi tiết cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-22 (phase thanh toán, P1–P7 code xong trên nhánh `feat/payments`).
+Cập nhật lần cuối: 2026-12-22 (phase thanh toán, P1–P7 code xong trên nhánh `feat/payments`; đổi domain sang `pc-gaming.cloud` trên nhánh `feat/fee-rates`).
 
 ## Trọng tâm hiện tại
 
@@ -38,16 +38,18 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 ## Điểm chặn
 
 - **Sunshine bản vá pilot: đã build + release, SHA đã ghim.** Còn: thử cài đè trên host thật (`/serverinfo` có gate). Chặn V04.
-- **Discord app thật:** đã có `DISCORD_CLIENT_ID`/`SECRET` (máy dev + `~/pc-cloud-deploy/nest-main/.env` trên EC2). Còn thiếu: xác nhận khai báo 2 redirect `http://127.0.0.1:47831/discord/callback` + `https://server.pc-cloud.vsharp.net:8443/pilot/callback` trên Developer Portal.
-- Agent Windows thật chưa xác nhận trỏ `wss://server.pc-cloud.vsharp.net:8443/ws` (không có WSS thì không relay PIN).
+- **Đổi domain `pc-cloud.vsharp.net` → `pc-gaming.cloud` (2026-12-22, Claude; repo trên nhánh `feat/fee-rates` chưa push, EC2 đã áp dụng):** repo đổi ở agent default, client `app.pro`/`main.cpp`/`Info.plist`, Headscale/Caddy/derper, `deploy/ec2/common.sh`, terraform, tài liệu. EC2: stack Headscale recreate với domain mới + Caddy giữ hostname cũ, cert đủ 3 host, Nest `TS_LOGIN_SERVER` mới (`apply-env.sh` pass). **Còn thiếu (người dùng):** redirect Discord mới rồi đổi `DISCORD_WEB_REDIRECT_URI` trong `.env`, biến GitHub `PC_CLOUD_SERVER_URL`, webhook SePay, phát hành agent/client bản mới. **DNS cũ đã bị xoá nên agent/client đã phát hành và node Tailscale cũ đang mất kết nối** — chi tiết `docs/unverified-on-windows.md`.
+- **Discord app thật:** đã có `DISCORD_CLIENT_ID`/`SECRET` (máy dev + `~/pc-cloud-deploy/nest-main/.env` trên EC2). Còn thiếu: khai báo 2 redirect `http://127.0.0.1:47831/discord/callback` + `https://server.pc-gaming.cloud:8443/pilot/callback` trên Developer Portal (redirect domain cũ đang có thì giữ tới khi tắt domain cũ).
+- Agent Windows thật chưa xác nhận trỏ `wss://server.pc-gaming.cloud:8443/ws` (không có WSS thì không relay PIN).
 
 ## Tiếp theo
 
-1. Cài `pc-agent-v0.5.1` lên host thật, phát hành client mới; sau đó chạy thử một phiên thuê thật trên Windows.
-2. Đăng nhập `/app/login` bằng `admin`, đổi mật khẩu; test agent/tray/client thật với Nest `main` trên production (đăng nhập Discord, liên kết PC, relay PIN).
-3. Cài agent bản mới lên host bằng `PCCloudAgentSetup.cmd` (agent ≤ v0.4.0 phải cài lại: không còn token chung), kích hoạt bằng Discord trên tray.
-4. Nghiệm thu pilot V02–V05 (`docs/pilot-windows-run.md`).
-5. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
+1. **Bỏ `:8443`, web dùng `https://server.pc-gaming.cloud` (người dùng yêu cầu ghi plan 2026-12-22, chưa làm, việc lớn 3 task):** (a) stack Headscale: derper ra sau Caddy (`-a=:3340` plain HTTP, STUN 3478/udp vẫn trực tiếp), Caddy giữ 443 cho 3 hostname và vẫn nghe 8443 cho agent/client cũ, `derp.yaml` `derpport: 443`, `config.yaml` `server_url` không cổng; (b) bỏ `:8443` ở default `pc-agent/main.go`, `app.pro`, `common.sh`, `.env.example`, docs, sửa `design-decisions.md` (bỏ quyết định "3 domain tách cổng"); (c) áp dụng EC2, xác minh cert 443, `/health`, trang derper, relay (`tailscale netcheck`). Sau đó người dùng đổi redirect Discord, biến GitHub `PC_CLOUD_SERVER_URL`, webhook SePay sang URL không cổng. Không dùng Cloudflare Proxy (mất IP thật của agent) hay EIP thứ hai.
+2. Cài `pc-agent-v0.5.1` lên host thật, phát hành client mới; sau đó chạy thử một phiên thuê thật trên Windows.
+3. Đăng nhập `/app/login` bằng `admin`, đổi mật khẩu; test agent/tray/client thật với Nest `main` trên production (đăng nhập Discord, liên kết PC, relay PIN).
+4. Cài agent bản mới lên host bằng `PCCloudAgentSetup.cmd` (agent ≤ v0.4.0 phải cài lại: không còn token chung), kích hoạt bằng Discord trên tray.
+5. Nghiệm thu pilot V02–V05 (`docs/pilot-windows-run.md`).
+6. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
 
 ## Việc nhỏ còn treo
 

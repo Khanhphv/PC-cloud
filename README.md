@@ -34,7 +34,7 @@ Log khi cần gửi cho quản trị: `%TEMP%\PCCloud-*.log`.
 
 Cần tài khoản Administrator trên máy và một tài khoản Discord. Không cần xin token hay chờ quản trị duyệt.
 
-1. Vào [trang Chủ máy](https://server.pc-cloud.vsharp.net:8443/app/host), đăng nhập Discord, bấm **Tải bộ cài** (hoặc tải `PCCloudAgentSetup.cmd` từ release `pc-agent-v…`).
+1. Vào [trang Chủ máy](https://server.pc-gaming.cloud:8443/app/host), đăng nhập Discord, bấm **Tải bộ cài** (hoặc tải `PCCloudAgentSetup.cmd` từ release `pc-agent-v…`).
 2. Nháy đúp `PCCloudAgentSetup.cmd`, bấm **Yes** ở hộp UAC.
 3. Trình duyệt tự mở trang kích hoạt → **Authorize** trên Discord. PC hiện ngay trên trang Chủ máy: đặt tên, giá rồi bật **Mở cho thuê**.
 

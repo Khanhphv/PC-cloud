@@ -33,7 +33,7 @@ var agentVersion = "0.3.0"
 // defaultServer: server mặc định, ghi đè được lúc build (-ldflags "-X main.defaultServer=...")
 // hoặc bằng agent-config.json/-server. Không còn token dùng chung: agent tự xin token riêng sau
 // khi chủ máy kích hoạt PC (enroll.go).
-var defaultServer = "wss://server.pc-cloud.vsharp.net:8443/ws"
+var defaultServer = "wss://server.pc-gaming.cloud:8443/ws"
 
 func main() {
 	console := setupConsole() // trước mọi output: agent build -H windowsgui không có console sẵn

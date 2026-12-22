@@ -14,7 +14,7 @@ BACKUP_DIR=${PC_DEPLOY_BACKUP_DIR:-$HOME/pc-cloud-deploy/backups}
 BACKUP_KEEP=${PC_DEPLOY_BACKUP_KEEP:-10}
 STATE_DIR=${PC_DEPLOY_STATE_DIR:-$DEPLOY_DIR/state}
 # Tên miền Caddy để kiểm tra HTTPS qua 127.0.0.1:8443; để rỗng thì bỏ qua bước này.
-TLS_HOST=${PC_DEPLOY_TLS_HOST-server.pc-cloud.vsharp.net}
+TLS_HOST=${PC_DEPLOY_TLS_HOST-server.pc-gaming.cloud}
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 

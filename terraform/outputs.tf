@@ -9,10 +9,10 @@ output "ssh_command" {
 }
 
 output "dns_records_to_create" {
-  description = "A record cần tự trỏ tay ở DNS provider của vsharp.net (Terraform không đụng DNS)"
+  description = "A record cần tự trỏ tay ở DNS provider của pc-gaming.cloud (Terraform không đụng DNS)"
   value = {
-    "headscale.pc-cloud.vsharp.net" = aws_eip.app.public_ip
-    "derp.pc-cloud.vsharp.net"      = aws_eip.app.public_ip
-    "server.pc-cloud.vsharp.net"    = aws_eip.app.public_ip
+    "headscale.pc-gaming.cloud" = aws_eip.app.public_ip
+    "derp.pc-gaming.cloud"      = aws_eip.app.public_ip
+    "server.pc-gaming.cloud"    = aws_eip.app.public_ip
   }
 }

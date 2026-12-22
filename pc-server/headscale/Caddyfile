@@ -1,8 +1,11 @@
-{$HEADSCALE_DOMAIN}:8443 {
+# Mỗi site khai thêm hostname domain cũ (pc-cloud.vsharp.net) để agent/client đã phát hành
+# và các node Tailscale đã join bằng URL cũ vẫn chạy trong lúc chuyển sang pc-gaming.cloud
+# (2026-12-22). Xóa các hostname *.pc-cloud.vsharp.net khi mọi host/khách đã lên bản mới.
+{$HEADSCALE_DOMAIN}:8443, headscale.pc-cloud.vsharp.net:8443 {
 	reverse_proxy headscale:8080
 }
 
-{$PC_SERVER_DOMAIN:server.pc-cloud.vsharp.net}:8443 {
+{$PC_SERVER_DOMAIN:server.pc-gaming.cloud}:8443, server.pc-cloud.vsharp.net:8443 {
 	reverse_proxy host.docker.internal:8080 {
 		header_up X-PC-Cloud-Proxy "{env.PC_CLOUD_PROXY_SECRET}"
 		header_up X-PC-Cloud-Peer {remote_host}

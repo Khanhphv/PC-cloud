@@ -16,7 +16,7 @@ Bật khi đủ cả 5 điều:
 
 1. **SePay** (<https://my.sepay.vn>): nối tài khoản ngân hàng nhận tiền, rồi tạo:
    - Mã thanh toán: tiền tố `PCC`, theo sau 8 ký tự chữ và số.
-   - Webhook: địa chỉ `https://server.pc-cloud.vsharp.net:8443/api/v1/payments/sepay`, kiểu `application/json`, xác thực HMAC-SHA256, khóa ngẫu nhiên từ 16 ký tự.
+   - Webhook: địa chỉ `https://server.pc-gaming.cloud:8443/api/v1/payments/sepay`, kiểu `application/json`, xác thực HMAC-SHA256, khóa ngẫu nhiên từ 16 ký tự.
    - API token có quyền đọc giao dịch.
 2. **Điền `~/pc-cloud-deploy/current/.env`.** Trước khi sửa, cập nhật bộ script deploy trên EC2 nếu ở đó chưa có `apply-env.sh` ([cách chép](../pc-server-nest/deploy/ec2/README.md)): làm sau khi đã sửa thì script không còn bản `.env` tốt để tự quay lại. Tự điền trên máy chủ, không gửi khóa qua chat và không commit.
 

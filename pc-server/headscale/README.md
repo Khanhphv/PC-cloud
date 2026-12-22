@@ -9,7 +9,7 @@ khó xin TLS tự động). Hiện đã chuyển cả `pc-server` lên cùng VPS
 để dựng VPS bằng Terraform — AWS `ap-southeast-1`), 1 instance chạy chung cả `pc-server` và stack
 Headscale/derper/Caddy ở đây (3 stack không đụng cổng nhau).
 
-Domain thật đang dùng: `headscale.pc-cloud.vsharp.net` (Headscale) và `derp.pc-cloud.vsharp.net`
+Domain thật đang dùng: `headscale.pc-gaming.cloud` (Headscale) và `derp.pc-gaming.cloud`
 (derper) — đã điền sẵn trong `.env.example`/`config/`.
 
 ## Vì sao 2 domain, cổng 8443 cho Headscale?
@@ -22,7 +22,7 @@ Domain thật đang dùng: `headscale.pc-cloud.vsharp.net` (Headscale) và `derp
 - Caddy tự xin cert cho `HEADSCALE_DOMAIN` qua cổng 80 (không đụng cổng 443/`derper`).
 
 **Đã kiểm chứng trên VPS thật (2026-12-05):** sơ đồ cổng trên đã deploy thật lên EC2 Singapore, `curl`
-từ máy ngoài VPS xác nhận cả `headscale.pc-cloud.vsharp.net:8443` và `derp.pc-cloud.vsharp.net` trả
+từ máy ngoài VPS xác nhận cả `headscale.pc-gaming.cloud:8443` và `derp.pc-gaming.cloud` trả
 response hợp lệ, cert Let's Encrypt hợp lệ — không xung đột cổng, không vấn đề gia hạn cert ban đầu.
 Chi tiết các lỗi thật gặp phải và cách sửa: xem `../../memory-bank/decisions-log.md` mục 2026-12-05.
 
@@ -31,11 +31,11 @@ Chi tiết các lỗi thật gặp phải và cách sửa: xem `../../memory-ban
 0. Dựng VPS bằng Terraform (`../../terraform/`, xem `README.md` ở đó) — tạo xong sẽ có 1 Elastic IP.
    Cổng cần mở (TCP 80, TCP 8443, TCP 443, UDP 3478) đã khai báo sẵn trong security group Terraform,
    không cần mở tay.
-1. Trỏ DNS tay (Terraform không làm việc này): `HEADSCALE_DOMAIN` (`headscale.pc-cloud.vsharp.net`)
-   và `DERP_DOMAIN` (`derp.pc-cloud.vsharp.net`) — A record về Elastic IP ở bước 0.
+1. Trỏ DNS tay (Terraform không làm việc này): `HEADSCALE_DOMAIN` (`headscale.pc-gaming.cloud`)
+   và `DERP_DOMAIN` (`derp.pc-gaming.cloud`) — A record về Elastic IP ở bước 0.
 2. SSH vào VPS (`terraform output ssh_command`), copy thư mục `pc-server/headscale/` lên đó.
 3. ```bash
-   cp .env.example .env     # domain thật đã điền sẵn (headscale.pc-cloud.vsharp.net / derp.pc-cloud.vsharp.net)
+   cp .env.example .env     # domain thật đã điền sẵn (headscale.pc-gaming.cloud / derp.pc-gaming.cloud)
    ```
    `config/config.yaml` và `config/derp.yaml` cũng đã điền sẵn 2 domain thật — chỉ cần đổi nếu dùng
    domain khác (Headscale/derp map đọc trực tiếp từ file, chưa template qua biến môi trường).
@@ -52,7 +52,7 @@ Chi tiết các lỗi thật gặp phải và cách sửa: xem `../../memory-ban
 6. Trên cùng VPS (nay `pc-server` cũng chạy ở đây, không còn ở nhà), điền vào `pc-server/.env`:
    ```
    TS_AUTHKEY=<key vừa tạo ở bước 5>
-   TS_LOGIN_SERVER=https://headscale.pc-cloud.vsharp.net:8443
+   TS_LOGIN_SERVER=https://headscale.pc-gaming.cloud:8443
    ```
    rồi `docker compose up -d --build` cho `pc-server` (xem `../README.md`).
 
@@ -67,8 +67,8 @@ docker compose ps
 docker compose logs -f headscale derper caddy
 
 # Từ máy khác, ngoài VPS:
-curl -v https://headscale.pc-cloud.vsharp.net:8443/health   # Headscale qua Caddy
-curl -v https://derp.pc-cloud.vsharp.net/                    # derper tự trả trang debug nếu sống
+curl -v https://headscale.pc-gaming.cloud:8443/health   # Headscale qua Caddy
+curl -v https://derp.pc-gaming.cloud/                    # derper tự trả trang debug nếu sống
 ```
 - Cả 2 phải trả response hợp lệ, không timeout, không lỗi TLS — lỗi cert ở bước này nghĩa là derper/Caddy
   chưa xin được Let's Encrypt (xem lại log ở trên).

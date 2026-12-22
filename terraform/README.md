@@ -41,14 +41,14 @@ gắn vào instance đang chạy, tính phí nếu bỏ không dùng.
    ```bash
    terraform output public_ip
    ```
-4. **Trỏ DNS tay** (Terraform không làm bước này) — vào DNS provider của `vsharp.net`, tạo 3 A record
+4. **Trỏ DNS tay** (Terraform không làm bước này) — vào DNS provider của `pc-gaming.cloud`, tạo 3 A record
    về IP ở bước 3 (xem `terraform output dns_records_to_create`):
 
    | Subdomain | Dùng cho |
    |---|---|
-   | `headscale.pc-cloud.vsharp.net` | Headscale (qua Caddy, cổng 8443) |
-   | `derp.pc-cloud.vsharp.net` | derper (DERP relay, cổng 443) |
-   | `server.pc-cloud.vsharp.net` | `pc-server-nest` (agent WebSocket + API + web, qua Caddy cổng 8443) |
+   | `headscale.pc-gaming.cloud` | Headscale (qua Caddy, cổng 8443) |
+   | `derp.pc-gaming.cloud` | derper (DERP relay, cổng 443) |
+   | `server.pc-gaming.cloud` | `pc-server-nest` (agent WebSocket + API + web, qua Caddy cổng 8443) |
 
 5. SSH vào instance (lệnh đầy đủ: `terraform output ssh_command`):
    ```bash
