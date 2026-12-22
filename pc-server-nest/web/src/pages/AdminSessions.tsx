@@ -5,6 +5,7 @@ import { api, ApiError } from '../api';
 import { Icon } from '../icons';
 import { formatTime, shortId } from '../lib/format';
 import { rentalMinutes, rentalMoney } from '../lib/money';
+import { follow } from '../shell';
 import {
   canStop, firstFrame, formatElapsed, matchesSession, remaining, sessionCounts, SessionFilter, sessionStatus, sessionSteps,
 } from '../lib/sessions';
@@ -155,7 +156,8 @@ function Timeline({ session, busy, refunds, onRefund, onStop }: {
       )}
       <Group gap="xs">
         {canStop(session) && <Button variant="outline" color="#c4261b" disabled={busy} onClick={onStop}>Ngắt phiên</Button>}
-        <Button variant="default" component="a" href={`/admin/logs/devices/agent/${encodeURIComponent(session.agent)}`}>Mở log thiết bị</Button>
+        <Button variant="default" component="a" href={`/app/admin/device-logs?source=agent&id=${encodeURIComponent(session.agent)}`}
+          onClick={(event) => follow(event, `/app/admin/device-logs?source=agent&id=${encodeURIComponent(session.agent)}`)}>Mở log thiết bị</Button>
       </Group>
     </Stack>
   );

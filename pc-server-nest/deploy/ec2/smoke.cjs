@@ -16,7 +16,9 @@ async function check() {
   await request('/api/v1/hosts', {}, 403);
   await request('/api/v1/hosts', { 'X-PC-Cloud-Proxy': process.env.PC_CLOUD_PROXY_SECRET }, 401);
   await request('/api/public/hosts', {}, 200);
-  await request('/admin/updates.js', {}, 200);
+  await request('/app/', {}, 200);
+  // API web (SPA) sống và vẫn đòi phiên: route này có ở mọi bản, nên smoke dùng được cho cả bản quay lại.
+  await request('/api/web/me', { 'X-PC-Cloud-Proxy': process.env.PC_CLOUD_PROXY_SECRET }, 401);
   const release = await (await request('/api/public/updates/client', {}, 200)).json();
   assert.equal(typeof release.minimum, 'string');
   assert.notEqual(release.catalog_error, true);

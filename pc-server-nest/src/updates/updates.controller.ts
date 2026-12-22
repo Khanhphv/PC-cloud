@@ -35,10 +35,9 @@ export class UpdatesController {
     const minimum = body?.minimum ?? '';
     if ((component !== 'client' && component !== 'agent') || typeof minimum !== 'string' ||
         (request.rawBody?.length ?? 0) > 4096) throw new HttpException('chính sách không hợp lệ', 400);
-    const agents = this.updates.changePolicy(component, minimum);
-    if (!agents) throw new HttpException('chưa có gói cài đáp ứng phiên bản tối thiểu', 400);
-    await Promise.all(agents.filter((id) => this.sockets.isOnline(id)).map((id) =>
-      this.updates.dispatch(id, (type, data) => this.sockets.send(id, type, data))));
+    if (!await this.updates.applyPolicy(component, minimum, this.online, this.send)) {
+      throw new HttpException('chưa có gói cài đáp ứng phiên bản tối thiểu', 400);
+    }
   }
 
   @Post('admin/agents/:id/update')
@@ -54,9 +53,8 @@ export class UpdatesController {
     if (typeof immediate !== 'boolean' || (request.rawBody?.length ?? 0) > 4096) {
       throw new HttpException('yêu cầu không hợp lệ', 400);
     }
-    const status = this.updates.queue(agent, immediate);
+    const status = await this.updates.queueAndDispatch(agent, immediate, this.online, this.send);
     if (status !== 202) throw new HttpException('không xếp lịch được bản cập nhật', status);
-    if (this.sockets.isOnline(agent)) await this.updates.dispatch(agent, (type, data) => this.sockets.send(agent, type, data));
   }
 
   @Get('admin/agents/updates')
@@ -67,4 +65,7 @@ export class UpdatesController {
       ...row, can_update: !!row.can_update, online: this.sockets.isOnline(String(row.id)),
     }));
   }
+
+  private readonly online = (id: string) => this.sockets.isOnline(id);
+  private readonly send = (id: string) => (type: string, data: object) => this.sockets.send(id, type, data);
 }

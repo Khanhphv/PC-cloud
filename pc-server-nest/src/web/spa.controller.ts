@@ -18,7 +18,7 @@ const spaCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-
   "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
 // Phục vụ trang giới thiệu tại / và web app tại /app/ (khu /app/host, /app/admin do router phía
-// trình duyệt xử lý). /admin/* giữ cho các trang render từ server (log, cập nhật...).
+// trình duyệt xử lý). /admin/devices, /admin/clients còn là trang render từ server (AdminController).
 @Controller()
 export class SpaController {
   @Get()

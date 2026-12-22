@@ -26,11 +26,11 @@ const areas: Array<{ path: string; role: Role; label: string; heading: string }>
   { path: '/app/me', role: 'renter', label: 'Thuê máy', heading: 'Người thuê' },
 ];
 
-// Trang render từ server (không thuộc SPA): mở bằng điều hướng thường.
+// Công cụ vận hành server: cùng phiên + vai trò admin như các trang quản trị khác.
 const adminTools: NavItem[] = [
-  { href: '/admin/logs', label: 'Log server', icon: 'file' },
-  { href: '/admin/logs/devices', label: 'Log thiết bị', icon: 'file' },
-  { href: '/admin/updates', label: 'Cập nhật', icon: 'upload' },
+  { href: '/app/admin/logs', label: 'Log server', icon: 'file' },
+  { href: '/app/admin/device-logs', label: 'Log thiết bị', icon: 'file' },
+  { href: '/app/admin/updates', label: 'Cập nhật', icon: 'upload' },
 ];
 
 // Router tối giản theo pathname: chỉ có vài trang, không cần thư viện router.
@@ -40,8 +40,8 @@ export function navigate(path: string, replace = false) {
   dispatchEvent(new PopStateEvent('popstate'));
 }
 
-// Link trong SPA thì đổi trang tại chỗ; link /admin/* và Ctrl/Shift+click thì để trình duyệt xử lý.
-function follow(event: MouseEvent<HTMLElement>, href: string, done?: () => void) {
+// Link trong SPA thì đổi trang tại chỗ; link ngoài /app/ và Ctrl/Shift+click thì để trình duyệt xử lý.
+export function follow(event: MouseEvent<HTMLElement>, href: string, done?: () => void) {
   if (!href.startsWith('/app/') || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   navigate(href);

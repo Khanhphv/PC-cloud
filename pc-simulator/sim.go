@@ -83,7 +83,7 @@ func (m *machine) run(ctx context.Context, url, token string, backfill, step, li
 			if err := m.send(conn, proto.TypeMetrics, t, metrics); err != nil {
 				return err
 			}
-			// Log giả lập — để test trang /admin/logs/devices trên pc-server mà không cần
+			// Log giả lập — để test trang Log thiết bị (/app/admin/device-logs) trên pc-server mà không cần
 			// máy Windows thật chạy pc-agent (xem CLAUDE.md § log tập trung giai đoạn dev).
 			logLines := proto.AgentLog{Lines: []string{simLogLine(t, m, metrics)}}
 			if err := m.send(conn, proto.TypeAgentLog, t, logLines); err != nil {
@@ -189,7 +189,7 @@ func (m *machine) networkTest(t time.Time, loc *time.Location, trigger string) p
 }
 
 // simLogLine: dòng log giả theo đúng khuôn log.Printf (giờ + nội dung) của pc-agent thật, chỉ
-// đủ để thấy luồng agent.log -> device_logs -> /admin/logs/devices hoạt động khi test.
+// đủ để thấy luồng agent.log -> device_logs -> trang Log thiết bị hoạt động khi test.
 func simLogLine(t time.Time, m *machine, x proto.Metrics) string {
 	status := "idle"
 	if m.busy {

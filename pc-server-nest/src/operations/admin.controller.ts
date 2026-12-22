@@ -2,20 +2,16 @@ import {
   Body, Controller, ForbiddenException, Get, Header, HttpException, Param, Post,
   Query, RawBodyRequest, Req, Res, UnauthorizedException,
 } from '@nestjs/common';
-import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { join } from 'node:path';
 import { AgentSocket } from '../agent-socket';
 import { isSecure, matchingToken, requireTokenTransport } from '../request-security';
 import { Settings } from '../settings';
 import { formatTimestamp, Telemetry } from '../telemetry';
 import { AdminSqlite } from './admin-sqlite';
 import { AgentQueries } from './agent-queries';
-import { RecentLogs } from './recent-logs';
 import { WebAuth } from '../web/web-auth';
 
 const htmlCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
-const updateCSP = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
 
 function h(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -31,7 +27,7 @@ nav{display:flex;gap:1rem;flex-wrap:wrap}section{margin:1rem 0;padding:1rem;bord
 table{border-collapse:collapse;width:100%;background:white}td,th{border:1px solid #d7dde5;padding:.5rem;text-align:left}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:white;padding:.65rem}form{display:inline}
 </style><nav><a href="/admin/devices">Thiết bị host</a><a href="/admin/clients">Quyền client</a>
-<a href="/app/admin">Quản trị pilot</a><a href="/admin/logs">Log server</a><a href="/admin/logs/devices">Log thiết bị</a><a href="/admin/updates">Cập nhật</a></nav>
+<a href="/app/admin">Quản trị</a></nav>
 <main><h1>${h(title)}</h1>${content}</main></html>`;
 }
 
@@ -52,7 +48,6 @@ export class AdminController {
     private readonly settings: Settings,
     private readonly sockets: AgentSocket,
     private readonly telemetry: Telemetry,
-    private readonly log: RecentLogs,
     private readonly web: WebAuth,
   ) {}
 
@@ -127,47 +122,33 @@ export class AdminController {
     response.end();
   }
 
+  // Log và cập nhật đã chuyển vào SPA quản trị (/app/admin/*): giữ URL cũ để bookmark còn dùng được.
   @Get('logs')
-  logs(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
-    this.login(request, response);
-    this.html(response, page('Log pc-server', this.log.newestFirst().map((line) => '<pre>' + h(line) + '</pre>').join('') ||
-      '<p>Chưa có log.</p>'));
-  }
+  logs(@Res() response: ServerResponse) { this.redirect(response, '/app/admin/logs'); }
 
   @Get('logs/devices')
-  logSources(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
-    this.login(request, response);
-    const sources = this.admin.logSources().map((source) => {
-      const path = [source.source, source.device_id].map((part) => encodeURIComponent(String(part))).join('/');
-      return row(source.source, source.device_id, source.lines, formatTimestamp(Number(source.last_seen)))
-        .replace('</tr>', `<td><a href="/admin/logs/devices/${h(path)}">Xem</a></td></tr>`);
-    });
-    this.html(response, page('Log thiết bị', table(['Nguồn', 'Thiết bị', 'Số dòng', 'Lần cuối', 'Log'], sources)));
-  }
+  logSources(@Res() response: ServerResponse) { this.redirect(response, '/app/admin/device-logs'); }
 
   @Get('logs/devices/:source/:id')
-  deviceLogs(@Req() request: IncomingMessage, @Res() response: ServerResponse,
-    @Param('source') source: string, @Param('id') id: string) {
-    this.login(request, response);
-    if (source !== 'agent' && source !== 'client') throw new HttpException('source unavailable', 404);
-    const lines = this.admin.deviceLogs(source, id);
-    this.html(response, page('Log ' + source + ': ' + id, lines.map((line) => '<pre>' + h(line.line) + '</pre>').join('') ||
-      '<p>Chưa có log.</p>'));
+  deviceLogs(@Res() response: ServerResponse, @Param('source') source: string, @Param('id') id: string) {
+    this.redirect(response, '/app/admin/device-logs?' + new URLSearchParams({ source, id }));
   }
 
   @Get('updates')
-  @Header('Content-Type', 'text/html; charset=utf-8')
-  @Header('Content-Security-Policy', updateCSP)
-  @Header('X-Content-Type-Options', 'nosniff')
-  updates() { return this.asset('update_admin.html'); }
+  updates(@Res() response: ServerResponse) { this.redirect(response, '/app/admin/updates'); }
 
+  // Tương thích tạm: smoke.cjs bản cũ đang cài trên EC2 (tự deploy không cập nhật script) đòi URL này
+  // trả 200; thiếu là deploy bị quay về bản cũ. Bỏ route này sau khi đã cài lại bộ deploy/ec2 mới.
   @Get('updates.js')
   @Header('Content-Type', 'text/javascript; charset=utf-8')
-  @Header('X-Content-Type-Options', 'nosniff')
-  updateScript() { return this.asset('update_admin.js'); }
+  @Header('Cache-Control', 'no-store')
+  updateScript() { return '// Trang cập nhật đã chuyển vào /app/admin/updates\n'; }
 
-  private asset(filename: string) {
-    return readFileSync(join(__dirname, '../../../assets', filename), 'utf8');
+  private redirect(response: ServerResponse, location: string) {
+    response.statusCode = 302;
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Location', location);
+    response.end();
   }
 
   private login(request: IncomingMessage, response: ServerResponse, tls = true) {

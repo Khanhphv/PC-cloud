@@ -74,8 +74,8 @@ Web dùng cho 3 vai trò: **người thuê**, **người cho thuê (chủ máy)*
 | Đội máy | Mọi PC mọi chủ, trạng thái realtime, lọc, ẩn/khóa PC, ép refresh/network-test/pair (✅ API) | P0 |
 | Lượt & phiên | Cấp lượt thử thủ công (Go: C03) | P0 |
 | | Phiên đang chạy, ngắt phiên, timeline sự kiện 1 lần kết nối (host/server/client) | P0 |
-| Log | ✅ `/admin/logs`, `/admin/logs/devices`; thêm tìm theo mã lần kết nối/thiết bị, lọc mức lỗi | P0 |
-| Cập nhật | ✅ policy phiên bản; thêm rollout theo nhóm, rollback | P1 |
+| Log | ✅ `/app/admin/logs` (lọc mức, lọc chữ), `/app/admin/device-logs` (tìm phía server, phân trang, tải `.txt`); thêm tìm theo mã lần kết nối | P0 |
+| Cập nhật | ✅ `/app/admin/updates` (policy phiên bản, xếp lịch từng máy); thêm rollout theo nhóm, rollback | P1 |
 | Hạ tầng | Node Headscale, hạn preauth/API key (key client hết hạn ~2027-03-10), health derper, tỷ lệ P2P/relay | P1 |
 | Tài chính | Đối soát VietQR, hoàn tiền, chi trả chủ máy, phí nền tảng, khuyến mãi | P1 |
 | Báo cáo | ✅ idle-by-hour, network; thêm doanh thu, tỷ lệ kết nối thành công, thời gian tới hình đầu, máy hay lỗi | P1 |

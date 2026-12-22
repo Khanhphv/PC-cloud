@@ -28,7 +28,7 @@ docker image inspect -f '{{.Id}}' ghcr.io/khanhphv/pc-server-nest:main; docker i
 ~/pc-cloud-deploy/current/install.sh --enable                              # bật timer
 ```
 
-`deploy.sh` chỉ chạy khi đã có container `pc-server-nest` (để còn bản quay lại). Container cũ thuộc compose project khác (vd `pc-cloud-nest-main`) vẫn được thay — script dừng/xoá theo tên container. Cập nhật script về sau: chạy lại 2 lệnh đầu (xóa thư mục tạm, scp) rồi chạy `/tmp/pc-server-deploy/install.sh` (không cần `--env` nữa); tự deploy chỉ thay image, **không** cập nhật các script này. Bộ script từ 2026-12-22 kiểm HTTPS qua cổng 443: chỉ cài khi Caddy đã phục vụ `server.*` ở 443 (xem `pc-server/headscale/README.md` § Chuyển từ sơ đồ cũ), nếu không lần deploy kế tiếp fail và rollback cũng fail dù Nest vẫn chạy.
+`deploy.sh` chỉ chạy khi đã có container `pc-server-nest` (để còn bản quay lại). Container cũ thuộc compose project khác (vd `pc-cloud-nest-main`) vẫn được thay — script dừng/xoá theo tên container. Cập nhật script về sau: chạy lại 2 lệnh đầu (xóa thư mục tạm, scp) rồi chạy `/tmp/pc-server-deploy/install.sh` (không cần `--env` nữa); tự deploy chỉ thay image, **không** cập nhật các script này. Bản `smoke.cjs` từ 2026-12-22 kiểm `/app/` và `/api/web/me` thay cho `/admin/updates.js` (server còn giữ URL cũ trả 200 một thời gian để smoke cũ không làm rollback; cài lại script rồi mới bỏ). Bộ script từ 2026-12-22 kiểm HTTPS qua cổng 443: chỉ cài khi Caddy đã phục vụ `server.*` ở 443 (xem `pc-server/headscale/README.md` § Chuyển từ sơ đồ cũ), nếu không lần deploy kế tiếp fail và rollback cũng fail dù Nest vẫn chạy.
 
 ## Vận hành
 

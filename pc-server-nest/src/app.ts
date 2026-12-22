@@ -38,6 +38,7 @@ import { probeSunshine } from './hosts/sunshine-tcp';
 import { UpdateHostStatus } from './hosts/update-host-status.use-case';
 import { requireApiToken } from './request-security';
 import { AdminController } from './operations/admin.controller';
+import { ToolsApiController } from './web/tools-api.controller';
 import { AdminSqlite } from './operations/admin-sqlite';
 import { RecentLogs } from './operations/recent-logs';
 import { AgentQueries } from './operations/agent-queries';
@@ -80,7 +81,7 @@ class AgentsController {
 @Module({
   controllers: [
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
-    PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, SpaController,
+    PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, ToolsApiController, SpaController,
     DownloadsController, PaymentsController, BillingApiController,
   ],
   providers: [

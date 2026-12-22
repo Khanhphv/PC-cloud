@@ -232,3 +232,13 @@ td code { white-space: nowrap; }
 .landing-faq summary { font-size: 17px; font-weight: 600; cursor: pointer; }
 .landing-faq details p { margin: 10px 0 0; color: var(--text-2); }
 .landing footer { border-top: 1px solid var(--divider); color: var(--text-2); }
+
+/* Công cụ server: danh sách dòng log, mới nhất ở trên. */
+.log-lines { margin: 0; padding: 0; list-style: none; font-family: var(--mantine-font-family-monospace); font-size: 12px; line-height: 1.5; }
+.log-lines li { display: flex; gap: 10px; padding: 5px 8px; border-top: 1px solid var(--divider); white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-lines li:first-child { border-top: 0; }
+.log-lines .pill { font-family: var(--mantine-font-family); }
+.log-time { flex: none; color: var(--text-2); }
+.log-text { flex: 1; min-width: 0; }
+.log-lines .tone-error { background: #fcebe9; }
+.log-lines .tone-warn { background: #fbf0d6; }

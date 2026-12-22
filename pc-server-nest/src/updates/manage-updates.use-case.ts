@@ -92,4 +92,20 @@ export class ManageUpdates {
   }
 
   list() { return this.store.list(); }
+
+  // Hai thao tác quản trị dùng chung cho API token (script) và API web (SPA): đổi chính sách rồi đẩy
+  // lệnh cho agent đang online; xếp lịch cập nhật 1 agent rồi đẩy ngay nếu nó online.
+  // online(id): agent có đang kết nối không; send(id): gửi lệnh tới agent đó.
+  async applyPolicy(component: Component, minimum: string, online: (id: string) => boolean, send: (id: string) => Send): Promise<boolean> {
+    const agents = this.changePolicy(component, minimum);
+    if (!agents) return false;
+    await Promise.all(agents.filter(online).map((id) => this.dispatch(id, send(id))));
+    return true;
+  }
+
+  async queueAndDispatch(agent: string, immediate: boolean, online: (id: string) => boolean, send: (id: string) => Send): Promise<number> {
+    const status = this.queue(agent, immediate);
+    if (status === 202 && online(agent)) await this.dispatch(agent, send(agent));
+    return status;
+  }
 }
