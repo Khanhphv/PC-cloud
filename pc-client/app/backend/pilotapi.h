@@ -24,9 +24,11 @@ public:
     Q_INVOKABLE void loadWallet(QString token);
     Q_INVOKABLE void loadTopup(QString token);
     Q_INVOKABLE void loadTopupQr(QString token, double amount);
-    // Phiên người thuê đã bấm Kết thúc mà chưa báo được server: nhớ qua lần mở app sau để gửi lại.
-    Q_INVOKABLE QString pendingEnd() const;
-    Q_INVOKABLE void setPendingEnd(QString attempt);
+    // Các phiên đã bấm Kết thúc hoặc Hủy mà server chưa trả lời: nhớ qua lần mở app sau để gửi lại.
+    // Nhiều mã vì máy dùng chung có thể còn yêu cầu của tài khoản khác.
+    Q_INVOKABLE QStringList pendingEnds() const;
+    Q_INVOKABLE void addPendingEnd(QString attempt);
+    Q_INVOKABLE void removePendingEnd(QString attempt);
     // Nhớ đăng nhập (server giữ 30 ngày, trượt): token lưu DPAPI trong QSettings.
     Q_INVOKABLE QString savedLogin() const;
     Q_INVOKABLE void rememberLogin(QString token);
@@ -57,4 +59,6 @@ private:
     QNetworkReply* loginReply = nullptr;
     QByteArray loginState, verifier;
     QNetworkAccessManager* network;
+    // Token của yêu cầu gần nhất. Ví và mã nạp trả về muộn của tài khoản trước thì bỏ.
+    QString account;
 };

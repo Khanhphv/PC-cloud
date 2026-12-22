@@ -7,6 +7,7 @@ QtObject {
     property var model: null
     property int setups: 0
     // Phần PilotApi giả nhớ qua lần mở app sau.
+    // Các mã nối bằng dấu phẩy.
     property string pendingEnd: ""
     property string savedLogin: ""
     property bool cloudTailscaleSetupAvailable: true

@@ -5,11 +5,11 @@ Merge `main` có đổi `pc-server-nest/` → workflow `pc-server-image.yml` tes
 ## Một lần deploy (`deploy.sh <image>`)
 
 1. Kéo image (lỗi thì dừng, production chưa bị đụng).
-2. Gắn tag cục bộ `pc-server-nest-local:previous` vào image đang chạy (để quay lại kể cả khi `:main` đã dời).
+2. Gắn tag cục bộ `pc-server-nest-local:previous` vào image đang chạy (để quay lại kể cả khi `:main` đã dời). Chạy lại đúng image đang chạy (vd `apply-env.sh`) thì giữ nguyên tag này.
 3. Dừng container `pc-server-nest` → backup SQLite (`backup.py`, qua `sudo`, vào `~/pc-cloud-deploy/backups/before-deploy-*.db`) → chạy image mới.
 4. `smoke.cjs` trong container (chờ tối đa 60s cho Nest khởi động/migrate) + 4 URL HTTPS qua Caddy `:8443`.
-5. Lỗi trước khi xoá container cũ (dừng/backup lỗi): `docker start` lại container cũ, DB chưa bị đụng. Lỗi sau đó: khôi phục DB từ backup vừa tạo (bản mới có thể đã migrate DB), chạy lại image cũ. Cả hai trường hợp đều smoke lại bản cũ (hỏng nữa thì log `PRODUCTION DOWN`) và ghi image ID vào `state/failed-image`. `autodeploy.sh` thử lại image lỗi đúng 1 lần (lỗi có thể tạm thời), lỗi lần 2 thì chờ bản mới hơn trên `:main`.
-6. Thành công: ghi `state/current-image`, xoá image `pc-server-nest` khác bản đang chạy + bản trước, giữ 10 backup mới nhất.
+5. Lỗi trước khi xoá container cũ (dừng/backup lỗi): `docker start` lại container cũ, DB chưa bị đụng. Lỗi sau đó: khôi phục DB từ backup vừa tạo (bản mới có thể đã migrate DB), chạy lại image cũ. Cả hai trường hợp đều kiểm tra lại bản cũ; vẫn hỏng mà `.env` khác lần chạy tốt gần nhất thì dùng lại `state/env.good` (bản đang sửa chuyển sang `.env.failed`). Hỏng nữa thì log `PRODUCTION DOWN`. Rồi ghi image ID vào `state/failed-image`. `autodeploy.sh` thử lại image lỗi đúng 1 lần (lỗi có thể tạm thời), lỗi lần 2 thì chờ bản mới hơn trên `:main`.
+6. Thành công: ghi `state/current-image` và `state/env.good` (bản sao `.env`), xoá image `pc-server-nest` khác bản đang chạy + bản trước, giữ 10 backup mới nhất.
 
 Agent mất WebSocket ~10–20s trong lúc deploy rồi tự kết nối lại.
 

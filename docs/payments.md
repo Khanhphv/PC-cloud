@@ -44,6 +44,8 @@ Bật khi đủ cả 5 điều:
    ~/pc-cloud-deploy/current/apply-env.sh
    ```
 
+   Hỏng sau khi chạy lại (kể cả web qua HTTPS không vào được) thì script tự dùng lại `.env` của lần chạy tốt gần nhất. Bản bạn vừa sửa nằm ở `.env.failed` cạnh đó.
+
 5. **Thử bằng tiền thật, số nhỏ:** nạp 10.000 đ từ web `/app/me`. Tiền phải vào ví trong khoảng 1 phút. Vào chậm hơn, đúng lúc đối soát, nghĩa là webhook không tới: xem mục Sự cố.
 
 **Tắt:** đặt `PC_CLOUD_PAYMENTS=0` rồi chạy lại bước 3 và 4. Số dư và sổ tiền giữ nguyên, bật lại là dùng tiếp. Nên tắt khi không còn phiên trả tiền nào đang chạy.
@@ -94,7 +96,7 @@ Timer `pc-server-backup.timer` chạy lúc 2:30 sáng giờ Việt Nam: sao lưu
    ~/pc-cloud-deploy/current/install.sh --enable-backup
    ```
 
-**Kiểm tra mỗi tuần:** chạy `backup.sh verify` và xem tên file có ngày hôm nay. Chưa có cảnh báo tự động khi backup lỗi; log ở `journalctl -u pc-server-backup -n 50`. Script không xóa bản cũ ở nơi chứa ngoài; muốn tự xóa thì đặt lifecycle rule ở nơi đó.
+**Kiểm tra mỗi tuần:** chạy `backup.sh verify`. Lệnh báo lỗi nếu bản mới nhất ở ngoài hỏng hoặc đã quá 36 giờ. Chưa có cảnh báo tự động khi backup lỗi; log ở `journalctl -u pc-server-backup -n 50`. Script không xóa bản cũ ở nơi chứa ngoài; muốn tự xóa thì đặt lifecycle rule ở nơi đó.
 
 ### Khôi phục
 
@@ -133,10 +135,16 @@ Làm khi DB hỏng hoặc phải dựng máy mới. Mọi thứ ghi sau thời �
 5. **Bù phần tiền bị mất:** tiền khách nạp trong 3 ngày gần nhất tự cộng lại khi server khởi động, nhờ đối soát SePay. Riêng khách lấy mã nạp lần đầu sau thời điểm backup thì mã đó không còn: tiền nằm ở mục giao dịch chưa khớp, phải gán tay. Bản backup cũ hơn 3 ngày thì phần trước đó phải cộng tay theo sao kê. Lần trả chủ máy sau thời điểm backup phải ghi lại tay, nếu không sẽ trả hai lần.
 6. Bật lại tự deploy: `sudo systemctl start pc-server-autodeploy.timer`. Xong thì xóa `~/khoi-phuc.db`.
 
-Máy mới chưa có thư mục `~/PC-cloud/pc-server/data` thì tạo trước bước 4 và giao cho đúng người dùng của container:
+**Dựng máy mới:** cài bộ script với `.env` đã có ([`pc-server-nest/deploy/ec2/README.md`](../pc-server-nest/deploy/ec2/README.md) § Cài), làm bước 3, tạo thư mục dữ liệu như dưới đây, rồi bước 4 nhưng bỏ `&& docker start pc-server-nest` vì chưa có container. Máy mới chưa có thư mục `~/PC-cloud/pc-server/data` thì tạo trước bước 4 và giao cho đúng người dùng của container:
 
 ```bash
 mkdir -p ~/PC-cloud/pc-server/data && sudo chown 10001:10001 ~/PC-cloud/pc-server/data
+```
+
+Khôi phục DB xong thì tạo container lần đầu. Các lần sau `deploy.sh` tự lo:
+
+```bash
+docker pull ghcr.io/khanhphv/pc-server-nest:main && PC_SERVER_IMAGE=ghcr.io/khanhphv/pc-server-nest:main docker compose -f ~/pc-cloud-deploy/current/compose.yaml up -d
 ```
 
 ## Sự cố

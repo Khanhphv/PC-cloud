@@ -431,6 +431,19 @@ test('the receipt is about the asked rental even when a free session exists else
   assert.equal((await ask()).rental.status, 'settled');
 });
 
+test('a Cancel that never arrived can be sent again as End, before or after the host is ready', async (t) => {
+  for (const ready of [false, true]) {
+    const s = await server(t);
+    const { attempt } = (await s.reserve()).body;
+    if (ready) s.ack();
+    const ended = await s.renter('/session/end?attempt=' + attempt);
+    assert.equal(ended.status, 200);
+    assert.deepEqual([ended.body.rental.status, ended.body.rental.charged], ['released', 0]);
+    assert.deepEqual(await s.wallet(), { balance: 100_000, held: 0, available: 100_000 });
+    assert.equal(s.lease()?.phase, 'cleanup');
+  }
+});
+
 test('ending a rental of another account is told apart from an already ended one', async (t) => {
   const s = await server(t, { pcs: ['host-1', 'host-2'] });
   const attempt = await s.play(60);

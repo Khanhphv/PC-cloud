@@ -476,7 +476,7 @@ Item {
             var end = page.deadline
             click("resumeSession")
             answer("resume", playing({rental: rental({holding: true}), host: {agent_id: "a", connect_mode: "public"}}), 200)
-            page.streamClosed(end)
+            page.streamClosed(end, true)
             answer("", {}, 0)
             verify(!page.holding)
             click("holdSession")
@@ -512,6 +512,112 @@ Item {
             verify(!/[<>]/.test(page.offers[0].name + page.offers[0].gpu))
             openSession({name: name})
             verify(!/[<>]/.test(page.pcTitle))
+        }
+
+        function beginRent() {
+            paidList(20000)
+            page.rentOffer("a", 60)
+            answer("reserve", {status: "arming", agent: "a", name: "Máy A", minutes: 60, attempt: "id1", deadline: 0, rental: rental({started_at: 0})}, 200)
+            compare(page.view, "connect")
+        }
+        // Hủy mà server không nhận được: bấm Thử lại thì app tự mở stream.
+        function test_lostCancelIsSentAgain() {
+            beginRent()
+            click("cancelConnect")
+            answer("cancel", {}, 0)
+            compare(page.catalog, "error")
+            compare(ComputerManager.pendingEnd, "id1")
+            click("retryOffers")
+            compare([api.last().action, api.last().attempt], ["end", "id1"], "không hỏi trạng thái để rồi nối lại phiên đã hủy")
+            answer("end", {status: "cleanup", agent: "a", name: "Máy A", attempt: "id1", deadline: 0,
+                           rental: rental({status: "released", started_at: 0, end_reason: "end"})}, 200)
+            compare(ComputerManager.pendingEnd, "")
+            verify(findChild(page, "sessionText").text.indexOf("Không trừ tiền") > 0)
+            // Hủy tới nơi thì không gửi gì thêm.
+            page.leaveEnded()
+            beginRent()
+            click("cancelConnect")
+            answer("cancel", {status: "cleanup", agent: "a", name: "Máy A", attempt: "id1", deadline: 0}, 200)
+            compare(ComputerManager.pendingEnd, "")
+        }
+        // A bấm Kết thúc lúc mất mạng, B đăng nhập rồi Kết thúc phiên của B: yêu cầu của A mất.
+        function test_secondAccountEndDropsFirst() {
+            openSession({rental: rental({holding: true})})
+            page.endRequested()
+            answer("end", {}, 0)
+            page.logoutRequested()
+            api.discordFinished("tokenB", "")
+            answer("end", {error: "session of another account"}, 403)
+            compare(ComputerManager.pendingEnd, "id1")
+            answer("", playing({attempt: "idB", agent: "b", name: "Máy B"}), 200)
+            page.endRequested()
+            answer("end", {status: "expired", agent: "b", attempt: "idB", deadline: 1, rental: rental({status: "settled"})}, 200)
+            compare(ComputerManager.pendingEnd, "id1", "yêu cầu Kết thúc của A bị mất")
+        }
+        // Biên nhận không đọc được ghi giá "Miễn phí".
+        function test_unknownReceiptPrice() {
+            openSession()
+            page.tick(page.deadline)
+            api.receiptLoaded("id1", {}, 403)
+            var list = page.sessionDetails(0, 0, page.receiptAttempt, page.receipt)
+            verify(JSON.stringify(list).indexOf("Miễn phí") < 0, JSON.stringify(list))
+        }
+        // Hộp nạp mở trước khi phiên vừa xong chốt tiền.
+        function test_topupAmountWhenChargeSettlesMeanwhile() {
+            paidList(20000)
+            page.openTopup(0)
+            api.walletLoaded(money(15800))   // chốt 4.200 đ
+            api.walletLoaded(money(65800))   // nạp 50.000 đ
+            compare(findChild(page, "topupDialog").received, 50000)
+            findChild(page, "topupDialog").close()
+        }
+        // Hộp Kết thúc đang mở thì phiên bị server đóng.
+        function test_endDialogAfterSessionClosed() {
+            openSession()
+            ComputerManager.pendingEnd = "idKhac"
+            page.confirmEnd()
+            page.lookupRequested()
+            answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(15800)}, 200)
+            tryVerify(function() { return !findChild(page, "endDialog").visible })
+            page.endRequested()
+            compare(ComputerManager.pendingEnd, "idKhac")
+        }
+        // Trả lời lạ (429/404) khi đọc trạng thái phiên đang chạy.
+        function test_oddLookupKeepsSession_data() { return [{tag: "429", s: 429}, {tag: "404", s: 404}, {tag: "302", s: 302}, {tag:"200 rác", s: 200}] }
+        function test_oddLookupKeepsSession(data) {
+            openSession()
+            page.lookupRequested()
+            answer("", {}, data.s)
+            compare(page.view, "session")
+        }
+        // Giữ máy, chơi tiếp nhưng không vào được, server không tới được: màn nói tiền dừng trong khi vẫn đang giữ.
+        function test_holdLostLocally() {
+            openSession({rental: rental({holding: true})})
+            var end = page.deadline
+            click("resumeSession")
+            answer("resume", playing({rental: rental({holding: true}), host: {agent_id: "a", connect_mode: "public"}}), 200)
+            page.streamClosed(end)      // stream không lên được
+            answer("", {}, 0)
+            page.endRequested()
+            answer("end", {}, 0)
+            verify(page.notice.indexOf("vẫn tính") > 0, page.notice)
+        }
+        // Hộp Kết thúc đang mở ở màn "chờ hình" thì PC xác nhận xong.
+        function test_streamOpensOverEndDialog() {
+            beginRent()
+            page.session = "connecting"
+            page.streamClosed(0)
+            answer("", playing({status: "committing", deadline: 0}), 200)
+            click("endConnect")
+            tryVerify(function() { return findChild(page, "endDialog").opened })
+            var sent = api.requests.length
+            wait(1200)
+            compare(api.requests.length, sent, "đang hỏi thì thôi tự nối lại")
+            // Trả lời của vòng hỏi đã gửi trước khi mở hộp.
+            page.awaiting = "resume"
+            api.completed("resume", playing({host: {agent_id: "a", connect_mode: "public"}}), 200)
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(root.pushed.length, 0, "stream mở đè lên hộp hỏi Kết thúc")
         }
 
         function test_topupCountsMoneyOnce() {

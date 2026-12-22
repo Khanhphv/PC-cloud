@@ -67,6 +67,7 @@ PilotView {
         awaiting = ""
         lookupValid = false
         pendingEnd = ""
+        foreignEnds = []
         launchError = ""
         credential = ""
         offers = []
@@ -83,12 +84,23 @@ PilotView {
         catalog = "signedOut"
         notice = message
     }
-    // Phiên đã bấm Kết thúc mà server chưa nhận: gửi lại tới khi được, kể cả ở lần mở app sau. Trong lúc
+    // Phiên đã bấm Kết thúc hoặc Hủy mà server chưa nhận: gửi lại tới khi được, kể cả ở lần mở app sau. Trong lúc
     // đó không hỏi trạng thái, để màn phiên không hiện lại như chưa bấm gì.
     property string pendingEnd: ""
+    // Mã của tài khoản khác từng đăng nhập trên máy này: để dành, không gửi bằng tài khoản đang dùng.
+    property var foreignEnds: []
+    function nextEnd() {
+        var list = api.pendingEnds()
+        for (var i = 0; i < list.length; i++)
+            if (foreignEnds.indexOf(list[i]) < 0)
+                return list[i]
+        return ""
+    }
     onEndRequested: {
+        if (attempt === "")
+            return
+        api.addPendingEnd(attempt)
         pendingEnd = attempt
-        api.setPendingEnd(attempt)
         catalog = "loading"
         stopConnecting()
         flushEnd()
@@ -149,7 +161,7 @@ PilotView {
         var saved = api.savedLogin()
         if (saved) {
             credential = saved
-            pendingEnd = api.pendingEnd()
+            pendingEnd = nextEnd()
             login()
         }
     }
@@ -178,6 +190,9 @@ PilotView {
     function send(action) {
         awaiting = action
         lookupValid = false
+        // Hủy mà server không nhận được thì sau đó gửi lại như Kết thúc, không để app tự nối lại phiên đã hủy.
+        if (action === "cancel")
+            api.addPendingEnd(attempt)
         if (action === "reserve" && rentMinutes > 0)
             api.request(action, credential, attempt, pcName, rentMinutes, rentPrice)
         else
@@ -214,7 +229,7 @@ PilotView {
                 page.notice = error
             } else {
                 api.rememberLogin(token)
-                page.pendingEnd = api.pendingEnd()
+                page.pendingEnd = page.nextEnd()
                 // Đăng nhập xong trên trình duyệt: kéo app lên trước.
                 var w = page.Window.window
                 if (w) {
@@ -273,8 +288,14 @@ PilotView {
             } else if (!page.lookupValid) {
                 return
             }
-            // Không tới được server nhưng phiên vẫn còn giờ: giữ màn phiên để chơi tiếp hoặc kết thúc được.
-            if ((status === 0 || status >= 500) && page.attempt && page.deadline > Date.now() &&
+            if (action === "cancel") {
+                if (status === 200 || status === 409 || status === 410)
+                    api.removePendingEnd(page.attempt)
+                page.pendingEnd = page.nextEnd()
+            }
+            // Không có câu trả lời rõ ràng mà phiên vẫn còn giờ: giữ màn phiên để chơi tiếp hoặc kết thúc được.
+            var unclear = status === 200 ? !state.status : [401, 402, 403, 409, 410].indexOf(status) < 0
+            if (unclear && page.attempt && page.deadline > Date.now() &&
                     (action === "" || action === "resume")) {
                 page.session = "disconnected"
                 page.catalog = "ready"
@@ -316,6 +337,7 @@ PilotView {
                 page.session = "none"
                 page.deadline = 0
                 page.attempt = ""
+                page.rental = null
                 page.notice = status === 403 ? qsTr("Tài khoản chưa được cấp lượt thuê. Liên hệ quản trị PC Cloud.") :
                               qsTr("Không kết nối được tới PC Cloud. Kiểm tra mạng rồi bấm Thử lại.")
                 page.errorDetail = (action || "session") + " HTTP " + status
@@ -324,7 +346,8 @@ PilotView {
             }
             // Lần tải trước có thể đã ghi đè bằng "Không kết nối được": trả lại kết quả của thao tác (hoặc xoá).
             page.notice = page.launchError
-            if (action && state.host && (page.session === "pending" || page.session === "disconnected"))
+            if (action && state.host && (page.session === "pending" || page.session === "disconnected") &&
+                    !page.confirmingEnd)
                 page.prepareHost(state.host)
         }
     }
@@ -353,13 +376,14 @@ PilotView {
         }
         if (status === 403 && state.error === "session of another account") {
             // Của tài khoản đăng nhập trước trên máy này: vẫn lưu, người đó đăng nhập lại thì gửi.
-            pendingEnd = ""
+            foreignEnds = foreignEnds.concat([pendingEnd])
+            pendingEnd = nextEnd()
             reload()
             return
         }
         var id = pendingEnd, paid = rental !== null || !!state.rental
-        pendingEnd = ""
-        api.setPendingEnd("")
+        api.removePendingEnd(id)
+        pendingEnd = nextEnd()
         launchError = notice = ""
         // 4xx: phiên đã dừng từ trước (hết giờ, tự kết thúc).
         pcTitle = plain(state.name) || pcTitle
@@ -464,7 +488,7 @@ PilotView {
     Timer {
         interval: 1000
         repeat: true
-        running: page.catalog === "ready" && (page.session === "arming" || page.session === "committing")
+        running: page.catalog === "ready" && !page.confirmingEnd && (page.session === "arming" || page.session === "committing")
         onTriggered: {
             page.catalog = "loading"
             page.send("resume")

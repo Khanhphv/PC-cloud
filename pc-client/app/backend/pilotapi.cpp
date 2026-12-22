@@ -66,6 +66,7 @@ static QJsonObject parseSession(const QByteArray& body)
 
 void PilotApi::request(QString action, QString token, QString attempt, QString agent, int minutes, double price)
 {
+    account = token;
     // Có minutes là thuê trả tiền; price là giá đang hiện cho khách, server từ chối nếu đã đổi.
     const bool paid = action == "reserve" && minutes > 0;
     auto reply = sendRequest(*network, action, token, {
@@ -171,11 +172,12 @@ void PilotApi::loadReceipt(QString token, QString attempt)
 void PilotApi::loadWallet(QString token)
 {
     auto reply = authorized(*network, QNetworkAccessManager::GetOperation, "pilot/wallet", token);
+    account = token;
     if (!reply)
         return;
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, token] {
         const auto wallet = QJsonDocument::fromJson(reply->readAll()).object();
-        if (httpStatus(reply) == 200 && wallet.contains("available"))
+        if (httpStatus(reply) == 200 && wallet.contains("available") && token == account)
             emit walletLoaded(wallet.toVariantMap());
         reply->deleteLater();
     });
@@ -184,12 +186,14 @@ void PilotApi::loadWallet(QString token)
 void PilotApi::loadTopup(QString token)
 {
     auto reply = authorized(*network, QNetworkAccessManager::GetOperation, "payments/topup", token);
+    account = token;
     if (!reply) {
         emit topupLoaded({}, 401);
         return;
     }
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        emit topupLoaded(QJsonDocument::fromJson(reply->readAll()).object().toVariantMap(), httpStatus(reply));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, token] {
+        if (token == account)
+            emit topupLoaded(QJsonDocument::fromJson(reply->readAll()).object().toVariantMap(), httpStatus(reply));
         reply->deleteLater();
     });
 }
@@ -201,32 +205,49 @@ void PilotApi::loadTopupQr(QString token, double amount)
     query.addQueryItem("amount", QString::number(amount, 'f', 0));
     auto reply = authorized(*network, QNetworkAccessManager::GetOperation, "payments/topup/qr", token, query,
                             12000); // server lấy ảnh từ dịch vụ ngoài, tối đa 8 giây
+    account = token;
     if (!reply) {
         emit topupQrLoaded(amount, {});
         return;
     }
-    connect(reply, &QNetworkReply::finished, this, [this, reply, amount] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, amount, token] {
         const auto image = reply->readAll();
         const bool ok = httpStatus(reply) == 200 && image.startsWith("\x89PNG");
-        emit topupQrLoaded(amount, ok ? "data:image/png;base64," + QString::fromLatin1(image.toBase64()) : QString());
+        if (token == account)
+            emit topupQrLoaded(amount, ok ? "data:image/png;base64," + QString::fromLatin1(image.toBase64()) : QString());
         reply->deleteLater();
     });
 }
 
-static const char* pendingEndKey = "pccloud/pilotPendingEnd";
+static const char* pendingEndKey = "pccloud/pilotPendingEnds";
 
-QString PilotApi::pendingEnd() const
+QStringList PilotApi::pendingEnds() const
 {
-    return QSettings().value(pendingEndKey).toString();
+    return QSettings().value(pendingEndKey).toStringList();
 }
 
-void PilotApi::setPendingEnd(QString attempt)
+void PilotApi::addPendingEnd(QString attempt)
 {
+    auto list = pendingEnds();
+    if (attempt.isEmpty() || list.contains(attempt))
+        return;
+    list.append(attempt);
+    // Phiên quá cũ thì server đã tự kết thúc từ lâu.
+    while (list.size() > 20)
+        list.removeFirst();
+    QSettings().setValue(pendingEndKey, list);
+}
+
+void PilotApi::removePendingEnd(QString attempt)
+{
+    auto list = pendingEnds();
+    if (!list.removeAll(attempt))
+        return;
     QSettings settings;
-    if (attempt.isEmpty())
+    if (list.isEmpty())
         settings.remove(pendingEndKey);
     else
-        settings.setValue(pendingEndKey, attempt);
+        settings.setValue(pendingEndKey, list);
 }
 
 static const char* loginKey = "pccloud/pilotLogin";
@@ -249,6 +270,7 @@ void PilotApi::rememberLogin(QString token)
 
 void PilotApi::forgetLogin()
 {
+    account.clear();
     QSettings settings;
     settings.remove(loginKey);
 }
@@ -264,8 +286,8 @@ void PilotApi::logout(QString token, QString unsentEnd)
     connect(reply, &QNetworkReply::finished, this, [this, reply, token, unsentEnd] {
         const int status = httpStatus(reply);
         // Chưa tới được server thì giữ lại, tài khoản này đăng nhập lại sẽ gửi tiếp.
-        if ((status == 200 || status == 409 || status == 410) && pendingEnd() == unsentEnd)
-            setPendingEnd({});
+        if (status == 200 || status == 409 || status == 410)
+            removePendingEnd(unsentEnd);
         revokeLogin(token);
         reply->deleteLater();
     });

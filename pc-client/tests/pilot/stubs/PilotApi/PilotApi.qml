@@ -25,8 +25,9 @@ QtObject {
     function loadWallet(token) { extras.push(["wallet"]) }
     function loadTopup(token) { extras.push(["topup"]) }
     function loadTopupQr(token, amount) { extras.push(["qr", amount]) }
-    function pendingEnd() { return ComputerManager.pendingEnd }
-    function setPendingEnd(attempt) { ComputerManager.pendingEnd = attempt }
+    function pendingEnds() { return ComputerManager.pendingEnd ? ComputerManager.pendingEnd.split(",") : [] }
+    function addPendingEnd(attempt) { removePendingEnd(attempt); ComputerManager.pendingEnd = pendingEnds().concat([attempt]).join(",") }
+    function removePendingEnd(attempt) { ComputerManager.pendingEnd = pendingEnds().filter(function(id) { return id !== attempt }).join(",") }
     function savedLogin() { return ComputerManager.savedLogin }
     function rememberLogin(token) {}
     function forgetLogin() {}

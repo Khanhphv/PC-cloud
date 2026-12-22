@@ -28,8 +28,9 @@ trap 'rm -rf "$work"' EXIT
 
 # Bản chép tạm to bằng DB. Ổ đầy thì server không ghi được cả tiền, nên thà bỏ lượt này.
 require_space() {
-  local need free
-  need=$(($(sudo -n stat -c %s "$DB_PATH") * 2 + ${PC_BACKUP_MIN_FREE:-536870912}))
+  local size need free
+  size=$(sudo -n stat -c %s "$DB_PATH" 2>/dev/null || echo 0) # máy mới chưa có DB vẫn kiểm được bản ngoài
+  need=$((size * 2 + ${PC_BACKUP_MIN_FREE:-536870912}))
   free=$(($(df --output=avail -k "$BACKUP_DIR" | tail -n 1) * 1024))
   if [ "$free" -lt "$need" ]; then
     log "BACKUP LỖI: ổ đĩa còn $free byte, cần $need."
@@ -52,6 +53,13 @@ verify() {
   rclone copyto "$BACKUP_REMOTE/$latest" "$work/remote.db.gz"
   gunzip "$work/remote.db.gz"
   python3 "$DEPLOY_DIR/backup.py" check "$work/remote.db"
+  # daily-20261222T193000Z.db.gz -> 2026-12-22 19:30:00Z
+  local taken
+  taken=$(sed -E 's/^daily-(.{4})(.{2})(.{2})T(.{2})(.{2})(.{2})Z.*/\1-\2-\3 \4:\5:\6Z/' <<<"$latest")
+  if [ $(($(date +%s) - $(date -d "$taken" +%s))) -gt $((36 * 3600)) ]; then
+    log "BACKUP LỖI: bản mới nhất ở ngoài đọc được nhưng đã quá 36 giờ: $latest"
+    exit 1
+  fi
   log "Bản ngoài EC2 đọc được: $latest"
 }
 

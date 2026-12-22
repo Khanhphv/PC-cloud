@@ -36,9 +36,12 @@ Dialog {
         target: root.app
         enabled: root.visible
         function onWalletChanged() {
-            // So với số dư lúc mở hộp: hai lần đọc ví về sai thứ tự thì không cộng hai lần.
-            if (root.app.wallet)
-                root.received = Math.max(root.received, root.app.wallet.balance - root.opening)
+            if (!root.app.wallet)
+                return
+            // So với số dư thấp nhất từ lúc mở hộp: hai lần đọc ví về sai thứ tự thì không cộng hai lần, và
+            // phiên vừa xong chốt tiền giữa chừng thì không làm hụt số đã nhận.
+            root.opening = Math.min(root.opening, root.app.wallet.balance)
+            root.received = Math.max(root.received, root.app.wallet.balance - root.opening)
         }
     }
     Timer {

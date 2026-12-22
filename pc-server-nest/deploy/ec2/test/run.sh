@@ -76,7 +76,7 @@ EOF
   cat >"$1/curl" <<'EOF'
 #!/bin/bash
 echo "curl ${*: -1}" >>"$STUB_DIR/calls"
-[ -f "$STUB_DIR/tls_fail" ] && { printf 502; exit 0; }
+{ [ -f "$STUB_DIR/tls_fail" ] || grep -qs hong-https "$PC_DEPLOY_DIR/.env"; } && { printf 502; exit 0; }
 case ${*: -1} in
   */api/agents|*/api/web/me) printf 401 ;;
   *) printf 200 ;;
@@ -227,6 +227,24 @@ expect ".env sai thì không đụng server" '[ $RC != 0 ] && ! calls | grep -q 
 rm "$STUB_DIR/bad_env"
 OUT=$(bash "$PC_DEPLOY_DIR/apply-env.sh" 2>&1); RC=$?
 expect ".env đúng thì chạy lại đúng bản cũ" '[ $RC = 0 ] && [ "$(cat "$STUB_DIR/ups")" = "$OLD" ] || { echo "$OUT"; false; }'
+setup
+echo sha256:older >"$STUB_DIR/tag_pc-server-nest-local_previous"
+printf '%s\n' "$OLD" sha256:older >"$STUB_DIR/images"
+bash "$PC_DEPLOY_DIR/apply-env.sh" >/dev/null 2>&1
+expect "chạy lại bản cũ thì vẫn còn bản trước để quay về" '[ "$(cat "$STUB_DIR/tag_pc-server-nest-local_previous")" = sha256:older ] && ! grep -q sha256:older "$STUB_DIR/removed"'
+bash "$PC_DEPLOY_DIR/deploy.sh" pc-server-nest-local:previous >/dev/null 2>&1
+expect "và quay về được thật" '[ "$(cat "$STUB_DIR/running")" = sha256:older ]'
+setup
+echo "$OLD" >"$STUB_DIR/tag_pc-server-nest-local_previous"
+OUT=$(bash "$PC_DEPLOY_DIR/deploy.sh" pc-server-nest-local:previous 2>&1); RC=$?
+expect "bản trước trùng bản đang chạy thì báo lỗi, không dừng server" '[ $RC != 0 ] && ! calls | grep -q "docker stop"'
+setup
+echo tot >"$PC_DEPLOY_DIR/.env"
+bash "$PC_DEPLOY_DIR/apply-env.sh" >/dev/null 2>&1
+echo hong-https >"$PC_DEPLOY_DIR/.env"
+OUT=$(bash "$PC_DEPLOY_DIR/apply-env.sh" 2>&1); RC=$?
+expect ".env mới làm hỏng HTTPS: tự dùng lại .env tốt" '[ $RC != 0 ] && [ "$(cat "$PC_DEPLOY_DIR/.env")" = tot ] && [[ $OUT == *"Đã quay lại bản cũ"* ]] || { echo "$OUT"; false; }'
+expect "giữ bản vừa sửa để xem lại, chỉ chủ đọc được" '[ "$(cat "$PC_DEPLOY_DIR/.env.failed")" = hong-https ] && [ "$(stat -c %a "$PC_DEPLOY_DIR/.env.failed" "$PC_DEPLOY_STATE_DIR/env.good" | sort -u)" = 600 ]'
 bash "$PC_DEPLOY_DIR/apply-env.sh" sai >/dev/null 2>&1; RC=$?
 expect "tham số lạ thoát 2" '[ $RC = 2 ]'
 
@@ -248,6 +266,7 @@ expect "cài xong" '[ $RC = 0 ] || { echo "$OUT"; false; }'
 expect "chép mọi file của bộ deploy" '[ -z "$(cd "$src" && find . -maxdepth 1 -type f ! -name ".*" | while read -r f; do [ -f "$T/dir/$f" ] || echo "$f"; done)" ]'
 expect "script nào cũng chạy được" '[ -x "$T/dir/apply-env.sh" ] && [ -x "$T/dir/backup.sh" ] && [ -x "$T/dir/deploy.sh" ]'
 expect ".env chỉ chủ đọc được" '[ "$(stat -c %a "$T/dir/.env")" = 600 ]'
+expect "nhớ .env đang chạy tốt" 'cmp -s "$T/dir/.env" "$T/dir/state/env.good"'
 expect "unit không còn chỗ trống" '[ "$(ls "$T/units"/pc-server-* | wc -l)" = 4 ] && ! grep -q "@[A-Z_]*@" "$T/units"/pc-server-*'
 expect "chưa bật timer nào" '! grep -q enable "$T/units/systemctl"'
 install_run "$T/dir/install.sh" --enable-backup
@@ -390,6 +409,16 @@ EOS
 
   daily verify
   expect "verify đọc được bản ngoài, có bảng tiền" '[ $RC = 0 ] && [[ $OUT == *"ledger: 1"* ]] || { echo "$OUT"; false; }'
+  mkdir "$T/fresh"
+  mv "$T/data/pcdata.db" "$T/fresh/"
+  daily verify
+  expect "máy mới chưa có DB vẫn verify được" '[ $RC = 0 ] || { echo "$OUT"; false; }'
+  mv "$T/fresh/pcdata.db" "$T/data/"
+  mkdir "$T/keep"; newest=$(ls "$T/remote" | tail -n 1); mv "$T/remote"/daily-* "$T/keep/"
+  cp "$T/keep/$newest" "$T/remote/daily-20250101T193000Z.db.gz"
+  daily verify
+  expect "bản mới nhất quá 36 giờ thì báo lỗi" '[ $RC != 0 ] && [[ $OUT == *"quá 36 giờ"* ]] || { echo "$OUT"; false; }'
+  rm "$T/remote"/daily-*; mv "$T/keep"/* "$T/remote/"
   head -c 300 /dev/urandom | gzip >"$T/remote/daily-99990101T000000Z.db.gz"
   daily verify
   expect "verify phát hiện bản hỏng" '[ $RC != 0 ]'

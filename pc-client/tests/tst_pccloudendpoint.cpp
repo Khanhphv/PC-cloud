@@ -159,12 +159,14 @@ private slots:
             PilotApi api(nullptr, &network);
             network.responses.insert("/api/v1/pilot/session/end", {status, "{}"});
             network.responses.insert("/api/v1/pilot/logout", {204, {}});
-            api.setPendingEnd("id1");
+            api.addPendingEnd("id1");
+            api.addPendingEnd("khac");
             api.logout(QString(64, 'b'), "id1");
             QTRY_COMPARE(network.urls.size(), 2);
             QCOMPARE(network.urls.first().path(), "/api/v1/pilot/session/end");
             QCOMPARE(network.urls.last().path(), "/api/v1/pilot/logout");
-            QCOMPARE(api.pendingEnd(), status == 200 || status == 409 ? QString() : QString("id1"));
+            QCOMPARE(api.pendingEnds().contains("id1"), status != 200 && status != 409);
+            QVERIFY(api.pendingEnds().contains("khac"));
         }
     }
 
@@ -248,6 +250,12 @@ private slots:
         QVERIFY(QThreadPool::globalInstance()->waitForDone(1000));
         QVERIFY(timer.elapsed() < 1000);
         QVERIFY(!beat.started());
+        QVERIFY(beat.delivered());
+        // Lần stream sau đếm lại từ đầu.
+        beat.start([] { return PilotHeartbeat::Send([] { return 0; }); }, 5, 5);
+        QTRY_VERIFY(beat.offline());
+        beat.stop();
+        QVERIFY(!beat.delivered());
     }
 
     void pendingEndSurvivesRestart()
@@ -256,10 +264,46 @@ private slots:
         QCoreApplication::setOrganizationName("PcCloudEndTests");
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
-        PilotApi().setPendingEnd("id1");
-        QCOMPARE(PilotApi().pendingEnd(), QString("id1"));
-        PilotApi().setPendingEnd("");
-        QCOMPARE(PilotApi().pendingEnd(), QString());
+        QCOMPARE(PilotApi().pendingEnds(), QStringList());
+        for (const auto id : {"id1", "id2", "id1", ""})
+            PilotApi().addPendingEnd(id);
+        QCOMPARE(PilotApi().pendingEnds(), QStringList({"id1", "id2"}));
+        PilotApi().removePendingEnd("id1");
+        QCOMPARE(PilotApi().pendingEnds(), QStringList({"id2"}));
+        PilotApi().removePendingEnd("id2");
+        QCOMPARE(PilotApi().pendingEnds(), QStringList());
+        for (int i = 0; i < 25; ++i)
+            PilotApi().addPendingEnd(QString::number(i));
+        QCOMPARE(PilotApi().pendingEnds().size(), 20);
+        QCOMPARE(PilotApi().pendingEnds().last(), QString("24"));
+    }
+
+    // Đăng xuất rồi đăng nhập tài khoản khác: ví, mã nạp trả về muộn của người trước không được hiện ra.
+    void lateMoneyRepliesOfPreviousAccountAreDropped()
+    {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("PcCloudEndTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        MockNetwork network;
+        PilotApi api(nullptr, &network);
+        const QString first(64, 'a'), second(64, 'b');
+        QSignalSpy wallet(&api, &PilotApi::walletLoaded), topup(&api, &PilotApi::topupLoaded), qr(&api, &PilotApi::topupQrLoaded);
+        network.responses.insert("/api/v1/pilot/wallet", {200, R"({"available":1})"});
+        network.responses.insert("/api/v1/payments/topup", {200, R"({"code":"PCCAAAAAAAA"})"});
+        network.responses.insert("/api/v1/payments/topup/qr", {200, QByteArray("\x89PNG")});
+        for (const bool login : {false, true}) {
+            api.loadWallet(first);
+            api.loadTopup(first);
+            api.loadTopupQr(first, 10000);
+            api.forgetLogin();
+            if (login)
+                api.request("", second, "");
+            QTest::qWait(30);
+            QCOMPARE(wallet.size() + topup.size() + qr.size(), 0);
+        }
+        api.loadTopup(second);
+        QTRY_COMPARE(topup.size(), 1);
     }
 
     void pilotSelectsOnlyUnambiguousDesktop()

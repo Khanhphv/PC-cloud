@@ -129,6 +129,8 @@ public:
     void configurePilot(qint64 deadline) { m_PilotClock.configure(deadline); }
     Q_INVOKABLE bool pilotFrameSubmitted() const { return m_FrameSubmitted.load(); }
     Q_INVOKABLE qint64 pilotDeadline() const { return m_PilotClock.deadline(); }
+    // PC Cloud đã biết là khách chơi lại (nhịp đầu tới nơi thì server thôi coi là đang giữ máy).
+    Q_INVOKABLE bool pilotPlayReported() const { return m_PilotHeartbeat.delivered(); }
     Q_INVOKABLE void setPilotAttempt(QString token, QString attempt) {
         m_PilotToken = token;
         m_PilotAttempt = attempt;

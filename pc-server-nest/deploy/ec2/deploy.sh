@@ -29,7 +29,17 @@ if [ "$new_image" = "$ROLLBACK_REF" ]; then
   new_image=$target_tag
 fi
 new_id=$(docker image inspect -f '{{.Id}}' "$new_image")
-docker tag "$old_id" "$ROLLBACK_REF"
+rollback_ref=$ROLLBACK_REF
+if [ "$new_id" != "$old_id" ]; then
+  docker tag "$old_id" "$ROLLBACK_REF"
+elif [ "$new_image" = "$target_tag" ]; then
+  log "Bản trước trùng bản đang chạy, không có gì để quay về. Deploy theo tag $IMAGE_REPO:sha-..."
+  docker rmi "$target_tag" >/dev/null 2>&1 || true
+  exit 1
+else
+  # Chạy lại đúng bản đang chạy (apply-env.sh): giữ nguyên tag "bản trước", nếu không là mất đường lùi.
+  rollback_ref=$old_id
+fi
 compose "$new_image" config -q
 
 mkdir -p "$BACKUP_DIR"
@@ -40,6 +50,26 @@ armed=0
 smoke() {
   docker exec -i "$CONTAINER" node - <"$DEPLOY_DIR/smoke.cjs"
 }
+
+check_tls() {
+  local actual
+  actual=$(curl --noproxy '*' --max-time 6 -s --resolve "$TLS_HOST:8443:127.0.0.1" \
+    -o /dev/null -w '%{http_code}' "https://$TLS_HOST:8443$1" || true)
+  log "$1 HTTP $actual (cần $2)"
+  [ "$actual" = "$2" ]
+}
+
+healthy() {
+  smoke || return 1
+  [ -n "$TLS_HOST" ] || return 0
+  check_tls /api/agents 401 &&
+    check_tls /api/public/updates/client 200 &&
+    check_tls /app/login 200 &&
+    check_tls /api/web/me 401
+}
+
+# .env của lần chạy tốt gần nhất. Bản cũ dùng chung .env, nên .env sai thì quay lại bản cũ cũng không đủ.
+good_env="$STATE_DIR/env.good"
 
 # shellcheck disable=SC2329 # gọi qua trap EXIT
 rollback() {
@@ -58,26 +88,28 @@ rollback() {
     docker rm -f "$CONTAINER" >/dev/null 2>&1
     # Bản mới có thể đã migrate DB mà bản cũ không đọc được.
     sudo -n python3 "$DEPLOY_DIR/backup.py" restore "$backup" "$DB_PATH" || log "Khôi phục DB lỗi!"
-    compose "$ROLLBACK_REF" up -d --no-build
+    compose "$rollback_ref" up -d --no-build
   fi
-  if smoke; then
+  local recovered=0
+  healthy && recovered=1
+  if [ "$recovered" = 0 ] && [ "$old_removed" = 1 ] && [ -f "$good_env" ] && ! cmp -s "$good_env" "$DEPLOY_DIR/.env"; then
+    log "Bản cũ cũng lỗi với .env hiện tại: dùng lại .env của lần chạy tốt gần nhất, bản vừa sửa lưu ở .env.failed."
+    install -m 0600 "$DEPLOY_DIR/.env" "$DEPLOY_DIR/.env.failed"
+    install -m 0600 "$good_env" "$DEPLOY_DIR/.env"
+    compose "$rollback_ref" down --timeout 10 >/dev/null 2>&1
+    compose "$rollback_ref" up -d --no-build
+    healthy && recovered=1
+  fi
+  if [ "$recovered" = 1 ]; then
     log "Đã quay lại bản cũ $old_id."
   else
-    log "PRODUCTION DOWN: bản cũ $old_id cũng không qua smoke — cần sửa tay."
+    log "PRODUCTION DOWN: bản cũ $old_id cũng không qua kiểm tra — cần sửa tay."
   fi
   exit "$code"
 }
 trap rollback EXIT
 # systemd stop/timeout gửi SIGTERM: thoát qua trap EXIT để vẫn quay lại bản cũ.
 trap 'exit 143' TERM INT
-
-check_tls() {
-  local actual
-  actual=$(curl --noproxy '*' --max-time 6 -s --resolve "$TLS_HOST:8443:127.0.0.1" \
-    -o /dev/null -w '%{http_code}' "https://$TLS_HOST:8443$1" || true)
-  log "$1 HTTP $actual (cần $2)"
-  [ "$actual" = "$2" ]
-}
 
 armed=1
 log "Dừng $CONTAINER ($old_id)."
@@ -86,13 +118,7 @@ sudo -n python3 "$DEPLOY_DIR/backup.py" backup "$DB_PATH" "$backup"
 docker rm "$CONTAINER" >/dev/null
 old_removed=1
 compose "$new_image" up -d --no-build
-smoke
-if [ -n "$TLS_HOST" ]; then
-  check_tls /api/agents 401
-  check_tls /api/public/updates/client 200
-  check_tls /app/login 200
-  check_tls /api/web/me 401
-fi
+healthy
 armed=0
 trap - EXIT TERM INT
 
@@ -100,14 +126,16 @@ trap - EXIT TERM INT
 [ "$new_image" != "$target_tag" ] || new_image=$new_id
 printf '%s\n' "$new_image" >"$STATE_DIR/current-image"
 rm -f "$STATE_DIR/failed-image"
+[ ! -f "$DEPLOY_DIR/.env" ] || install -m 0600 "$DEPLOY_DIR/.env" "$good_env"
 log "Deploy xong: $new_image (backup DB: $backup)."
 
 # Dọn để không đầy đĩa (EC2 chỉ có ~7.6G): giữ image đang chạy + bản trước, giữ
 # BACKUP_KEEP backup DB mới nhất. Lỗi dọn không làm hỏng lần deploy đã xong.
 set +e +o pipefail
 docker rmi "$target_tag" >/dev/null 2>&1
+previous_id=$(docker image inspect -f '{{.Id}}' "$ROLLBACK_REF" 2>/dev/null)
 docker image ls --no-trunc --format '{{.ID}}' "$IMAGE_REPO" | sort -u | while read -r id; do
-  [ "$id" = "$new_id" ] || [ "$id" = "$old_id" ] || docker rmi "$id" >/dev/null 2>&1
+  [ "$id" = "$new_id" ] || [ "$id" = "$old_id" ] || [ "$id" = "$previous_id" ] || docker rmi "$id" >/dev/null 2>&1
 done
 docker image prune -f >/dev/null 2>&1
 find "$BACKUP_DIR" -maxdepth 1 -name 'before-*.db' -printf '%T@ %p\n' | sort -rn |

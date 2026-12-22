@@ -38,6 +38,8 @@ if [ ! -f "$dir/.env" ]; then
   fi
   install -m 0600 "$env_file" "$dir/.env"
 fi
+# .env lúc cài là bản đang chạy tốt: deploy.sh dùng lại nó khi .env sửa sau này bị sai.
+[ -f "$dir/state/env.good" ] || install -m 0600 "$dir/.env" "$dir/state/env.good"
 PC_SERVER_IMAGE=check docker compose -f "$dir/compose.yaml" config -q
 
 for unit in pc-server-autodeploy.service pc-server-autodeploy.timer pc-server-backup.service pc-server-backup.timer; do

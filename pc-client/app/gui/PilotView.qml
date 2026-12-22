@@ -187,7 +187,8 @@ Page {
         if (minutes > 0)
             list.push({label: qsTr("Thời lượng"), value: qsTr("%1 phút").arg(minutes)})
         if (rental) {
-            list.push({label: qsTr("Giá"), value: priceText(rental.price)})
+            if (rental.price > 0)
+                list.push({label: qsTr("Giá"), value: priceText(rental.price)})
             if (rental.status === "held")
                 list.push({label: qsTr("Đang giữ"), value: moneyText(rental.hold)})
         }
@@ -247,7 +248,8 @@ Page {
             wallet = state.wallet || null
         }
         // Phiên trả tiền đang theo dõi vừa dừng (hết giờ, tự kết thúc, quản trị ngắt): hiện tiền đã trừ.
-        if (rental !== null && deadline > 0 && attempt === liveAttempt && attempt !== "" &&
+        // Trả lời không đọc được thì chưa biết gì về phiên.
+        if (state.status && rental !== null && deadline > 0 && attempt === liveAttempt && attempt !== "" &&
                 (state.attempt !== attempt || ["active", "committing"].indexOf(state.status) < 0))
             showReceipt(attempt, state.attempt === attempt && state.rental ? state.rental : null)
         if (state.trial !== undefined)
@@ -316,6 +318,9 @@ Page {
         topupDialog.close()
         endDialog.close()
     }
+    // Đang hỏi có kết thúc không thì đừng mở stream đè lên.
+    readonly property bool confirmingEnd: endDialog.visible
+    onAttemptChanged: endDialog.close()
     function confirmEnd() {
         endDialog.open()
     }
@@ -395,11 +400,12 @@ Page {
     }
     // Vừa rời stream. Nhớ hạn chốt lúc lên hình trước khi hỏi server, để server không trả lời thì vẫn
     // còn màn phiên mà bấm Kết thúc hoặc chơi tiếp.
-    function streamClosed(end) {
+    // playReported: PC Cloud đã nhận nhịp chơi của lần stream này.
+    function streamClosed(end, playReported) {
         if (end > 0) {
             liveAttempt = attempt
-            // Vừa chơi lại thì server cũng thôi coi là đang giữ máy.
-            if (rental !== null)
+            // Biết khách chơi lại thì server thôi coi là đang giữ máy. Chưa báo được thì nó vẫn đang giữ.
+            if (rental !== null && playReported)
                 rental = Object.assign({}, rental, {holding: false})
             streamEnded(end, Date.now())
         }
