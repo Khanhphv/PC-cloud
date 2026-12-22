@@ -136,7 +136,9 @@ test('config check names the wrong variable and never prints secrets', () => {
   };
   const good = run(payments);
   assert.equal(good.status, 0, good.stderr);
-  assert.match(good.stdout, /BẬT, phí nền tảng 12.5%, nhận tiền vào MBBank 0123456789/);
+  assert.match(good.stdout, /BẬT, nhận tiền vào MBBank 0123456789/);
+  // Phí thật nằm trong bảng fee_rates; % trong .env chỉ là giá trị seed, nói rõ để người vận hành không sửa .env hòng đổi phí.
+  assert.match(good.stdout, /theo bảng fee_rates.*12.5% trong cấu hình chỉ dùng khi bảng còn trống/);
   assert.match(run({ API_TOKEN: 'bi-mat-api' }).stdout, /Thanh toán: tắt/);
   const { SEPAY_API_TOKEN: _, ...missing } = payments;
   const bad = run(missing);

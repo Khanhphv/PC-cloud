@@ -1,6 +1,7 @@
 // Cấu hình thanh toán (docs/payments-plan.md). undefined = công tắc tắt: không nạp, không thuê trả tiền.
 export interface PaymentSettings {
-  // Phí nền tảng, đơn vị phần vạn (2000 = 20%), để tính bằng số nguyên.
+  // Phí nền tảng, đơn vị phần vạn (2000 = 20%), để tính bằng số nguyên. Chỉ là giá trị seed cho bảng
+  // fee_rates lần đầu bật thanh toán (src/billing/fee-rates.ts); sau đó tỷ lệ thật nằm trong bảng.
   feeBps: number;
   // Tài khoản ngân hàng nhận tiền nạp. bank: mã ngân hàng của VietQR (vd MBBank).
   bank: string;
@@ -35,8 +36,8 @@ export function paymentsFromEnv(env: Env): PaymentSettings | undefined {
   };
 }
 
-// "20" → 2000, "12.5" → 1250. Tối đa 2 chữ số thập phân; sai dạng trả NaN để validatePayments báo lỗi.
-function percentToBps(text: string): number {
+// "20" → 2000, "12.5" → 1250. Tối đa 2 chữ số thập phân; sai dạng trả NaN để nơi gọi báo lỗi.
+export function percentToBps(text: string): number {
   const match = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(text.trim());
   return match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : Number.NaN;
 }

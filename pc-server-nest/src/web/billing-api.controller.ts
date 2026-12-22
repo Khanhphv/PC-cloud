@@ -1,7 +1,9 @@
 import { Body, Controller, Get, Param, Post, Query, RawBodyRequest, Req, Res } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { FeeRates } from '../billing/fee-rates';
 import { FinanceAdmin, ManualEntry } from '../billing/finance-admin';
 import { FinanceQueries } from '../billing/finance-queries';
+import { percentToBps } from '../billing/payment-settings';
 import { Rentals } from '../billing/rentals';
 import { replyAsync } from '../pilot/pilot-client.controller';
 import { PilotError } from '../pilot/transaction';
@@ -19,6 +21,7 @@ export class BillingApiController {
     private readonly queries: FinanceQueries,
     private readonly finance: FinanceAdmin,
     private readonly rentals: Rentals,
+    private readonly fees: FeeRates,
   ) {}
 
   // ---- Người thuê (/app/me): luôn là dữ liệu của chính người đăng nhập ----
@@ -51,7 +54,11 @@ export class BillingApiController {
   revenue(@Req() request: Request, @Res() response: ServerResponse, @Query('before') before: unknown) {
     return replyAsync(response, async () => {
       const { discord } = this.auth.require(request, 'owner');
-      return { enabled: this.rentals.enabled, ...this.queries.ownerSummary(discord), ...this.queries.ownerEntries(discord, cursor(before)) };
+      // Chủ máy biết tỷ lệ đang áp dụng, không thấy lịch sử hay lý do đổi.
+      return {
+        enabled: this.rentals.enabled, fee_bps: this.fees.current('platform')?.bps ?? null,
+        ...this.queries.ownerSummary(discord), ...this.queries.ownerEntries(discord, cursor(before)),
+      };
     });
   }
 
@@ -90,6 +97,22 @@ export class BillingApiController {
   @Get('admin/finance/accounts/:book/:discord')
   entries(@Req() request: Request, @Res() response: ServerResponse, @Param('book') book: string, @Param('discord') discord: string, @Query('before') before: unknown) {
     return this.read(request, response, () => this.queries.entries(bookOf(book), discord, cursor(before)));
+  }
+
+  // Phí nền tảng: tỷ lệ hiện hành + lịch sử đổi. Trang sau: ?before=<id>.
+  @Get('admin/finance/fees')
+  feeHistory(@Req() request: Request, @Res() response: ServerResponse, @Query('before') before: unknown) {
+    return this.read(request, response, () => ({ platform: this.fees.current('platform') ?? null, ...this.queries.feeHistory(cursor(before)) }));
+  }
+
+  // {request, percent, reason}: percent là chuỗi như trong .env ("1", "12.5"). Chỉ áp dụng cho phiên giữ
+  // máy từ giờ; không đụng phiên đang chạy hay đã chốt.
+  @Post('admin/finance/fees/platform')
+  setFee(@Req() request: Request, @Res() response: ServerResponse, @Body() body: JsonBody) {
+    return this.write(request, response, (user) => {
+      const percent = typeof body?.percent === 'number' ? String(body.percent) : str(body?.percent);
+      this.fees.set('platform', { request: str(body?.request), bps: percentToBps(percent), reason: str(body?.reason), by: user.discord });
+    });
   }
 
   @Post('admin/finance/bank/:id/credit')

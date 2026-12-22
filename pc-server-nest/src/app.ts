@@ -11,6 +11,7 @@ import { AgentTokens } from './hosts/agent-tokens';
 import { Ledger } from './billing/ledger';
 import { BankTransactions } from './billing/bank-transactions';
 import { PaymentsController } from './billing/payments.controller';
+import { FeeRates } from './billing/fee-rates';
 import { FinanceAdmin } from './billing/finance-admin';
 import { FinanceQueries } from './billing/finance-queries';
 import { RentalWatch } from './billing/rental-watch';
@@ -85,7 +86,7 @@ class AgentsController {
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
     AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
-    Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, Rentals, RentalWatch, FinanceAdmin, FinanceQueries, MetricsRetention,
+    Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, FeeRates, Rentals, RentalWatch, FinanceAdmin, FinanceQueries, MetricsRetention,
     {
       provide: ListClientHosts,
       inject: [HostsSqlite, AgentSocket],

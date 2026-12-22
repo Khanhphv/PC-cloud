@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { Database } from '../database';
+import { FeeRates } from './fee-rates';
 import { Rentals } from './rentals';
 
 type Row = Record<string, unknown>;
@@ -18,7 +19,7 @@ const rentalOf = 'LEFT JOIN rentals r ON r.attempt=substr(l.ref,1,32)';
 export class FinanceQueries {
   private readonly db: DatabaseSync;
 
-  constructor(database: Database, private readonly rentals: Rentals) {
+  constructor(database: Database, private readonly rentals: Rentals, private readonly fees: FeeRates) {
     this.db = database.connection;
   }
 
@@ -79,7 +80,14 @@ export class FinanceQueries {
         (SELECT count(*) FROM bank_transactions WHERE status IN ('unmatched','review')) AS bank_pending,
         (SELECT count(*) FROM rentals WHERE flagged=1) AS flagged`).get()!,
       enabled: this.rentals.enabled,
+      // Tỷ lệ áp dụng cho phiên giữ máy từ giờ; phiên cũ giữ tỷ lệ đã chụp của nó.
+      fee_bps: this.fees.current('platform')?.bps ?? null,
     };
+  }
+
+  // Lịch sử đổi phí, mới nhất trước. Không có cột tiền nên không lẫn với sổ cái.
+  feeHistory(before: number): Page {
+    return this.page("SELECT id,kind,bps,created_by,note,created_ms FROM fee_rates WHERE kind='platform' AND id<? ORDER BY id DESC", before);
   }
 
   // Số việc chờ quản trị: giao dịch chưa rõ và phiên cần xem.

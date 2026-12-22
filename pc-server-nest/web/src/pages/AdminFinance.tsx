@@ -3,23 +3,23 @@ import { useMediaQuery } from '@mantine/hooks';
 import { useState } from 'react';
 import { api } from '../api';
 import { formatShort, formatTime, formatVnd, shortId } from '../lib/format';
-import { bankStatus, endReason, entryLabel, formatSigned, rentalMinutes, rentalMoney, rentalStatus } from '../lib/money';
+import { bankStatus, endReason, entryLabel, formatPercent, formatSigned, rentalMinutes, rentalMoney, rentalStatus } from '../lib/money';
 import { PagedFooter, PagedTable, usePaged } from '../paged';
 import { Callout, Column, CopyId, DataTable, Empty, ErrorText, Notice, Page, Pill, SidePanel, Stat, usePoll } from '../ui';
-import { AdminRental, BankRow, CreditForm, IgnoreForm, MoneyAction, MoneyForm, refundForm } from './FinanceForms';
+import { AdminRental, BankRow, CreditForm, FeeForm, IgnoreForm, MoneyAction, MoneyForm, refundForm } from './FinanceForms';
 
 interface WalletRow { discord_id: string; balance: number; held: number; active: number }
 interface OwnerRow { discord_id: string; owed: number; earned: number; paid: number; paid_at: number }
 export interface FinanceSummary {
-  wallets: number; held: number; owed: number; platform: number; bank_pending: number; flagged: number; enabled: boolean;
+  wallets: number; held: number; owed: number; platform: number; bank_pending: number; flagged: number; enabled: boolean; fee_bps: number | null;
   wallets_list: WalletRow[]; owners_list: OwnerRow[];
 }
 type Book = 'renter' | 'owner';
-type Open = { kind: 'money'; form: MoneyAction } | { kind: 'credit' | 'ignore'; row: BankRow };
+type Open = { kind: 'money'; form: MoneyAction } | { kind: 'credit' | 'ignore'; row: BankRow } | { kind: 'fee' };
 
 const tabs = [
   { value: 'bank', label: 'Giao dịch ngân hàng' }, { value: 'rentals', label: 'Phiên trả tiền' },
-  { value: 'wallets', label: 'Ví người thuê' }, { value: 'owners', label: 'Trả chủ máy' },
+  { value: 'wallets', label: 'Ví người thuê' }, { value: 'owners', label: 'Trả chủ máy' }, { value: 'fees', label: 'Phí nền tảng' },
 ];
 
 export function FinancePage() {
@@ -39,6 +39,7 @@ export function FinancePage() {
       {open?.kind === 'money' && <MoneyForm form={open.form} onClose={close} onDone={done} />}
       {open?.kind === 'credit' && <CreditForm row={open.row} onClose={close} onDone={done} />}
       {open?.kind === 'ignore' && <IgnoreForm row={open.row} onClose={close} onDone={done} />}
+      {open?.kind === 'fee' && <FeeForm current={data?.fee_bps ?? null} onClose={close} onDone={done} />}
       <ErrorText>{error}</ErrorText>
       <Notice message={message} onDismiss={() => setMessage(undefined)} />
       {data && !data.enabled && <Callout tone="gray" title="Thanh toán đang tắt">Không nhận tiền nạp và không cho thuê trả tiền. Dữ liệu cũ vẫn xem và xử lý được.</Callout>}
@@ -47,7 +48,7 @@ export function FinancePage() {
         <Stat label="Phiên cần xem" value={data?.flagged} tone="yellow" />
         <Stat label="Tiền trong ví khách" value={money(data?.wallets)} hint={data && 'đang giữ ' + formatVnd(data.held)} />
         <Stat label="Còn nợ chủ máy" value={money(data?.owed)} />
-        <Stat label="Phí nền tảng" value={money(data?.platform)} hint="đã trừ phần hoàn" />
+        <Stat label="Phí nền tảng" value={money(data?.platform)} hint={data && (data.fee_bps === null ? 'đã trừ phần hoàn' : `đã trừ phần hoàn · đang áp dụng ${formatPercent(data.fee_bps)}`)} />
       </div>
       <div className="scroll-x"><SegmentedControl aria-label="Chọn mục tài chính" data={tabs} value={tab} onChange={setTab} /></div>
       {tab === 'bank' && <BankTab version={version} onOpen={setOpen} />}
@@ -59,6 +60,7 @@ export function FinancePage() {
           { id: 'active', header: 'Quyền thuê', cell: (w) => w.active ? 'Đang có' : <Pill tone="gray">Đã thu hồi</Pill> },
         ]} actions={(w) => <Button size="xs" variant="default" onClick={() => form(adjustForm('renter', w.discord_id))}>Điều chỉnh</Button>} />
       )}
+      {tab === 'fees' && <FeesTab version={version} current={data?.fee_bps ?? null} onChange={() => setOpen({ kind: 'fee' })} />}
       {tab === 'owners' && (
         <AccountsTab key="owner" book="owner" version={version} items={data?.owners_list} empty="Chưa có doanh thu nào." columns={[
           { id: 'owed', header: 'Còn nợ', sortingField: 'owed', cell: (o) => <b>{formatVnd(o.owed)}</b> },
@@ -138,6 +140,28 @@ function RentalsTab({ version, form, onReviewed, onError }: { version: number; f
             {!!r.flagged && <Button size="xs" onClick={() => review(r)}>Đã xem</Button>}
           </Group>
         ) },
+      ]} />
+    </Stack>
+  );
+}
+
+interface FeeRow { id: number; kind: string; bps: number; created_by: string; note: string; created_ms: number }
+
+// Lịch sử đổi phí: bảng chỉ thêm, mỗi lần đổi một dòng. Dòng 'env' là lúc bật thanh toán lần đầu.
+function FeesTab({ version, current, onChange }: { version: number; current: number | null; onChange: () => void }) {
+  const paged = usePaged<FeeRow>('/admin/finance/fees', version);
+  return (
+    <Stack gap="sm">
+      <Callout tone="blue" title={current === null ? 'Chưa có tỷ lệ phí' : `Đang áp dụng ${formatPercent(current)} trên tiền thuê`}>
+        Mỗi phiên chụp tỷ lệ lúc giữ máy và tính tiền theo đó tới khi chốt, kể cả hoàn tiền. Đổi ở đây chỉ ảnh hưởng phiên giữ máy từ giờ.
+        Biến <code>PC_CLOUD_PLATFORM_FEE_PERCENT</code> trong <code>.env</code> chỉ dùng lần đầu bật thanh toán.
+      </Callout>
+      <Group><Button size="xs" onClick={onChange}>Đổi phí</Button></Group>
+      <PagedTable paged={paged} empty="Chưa có tỷ lệ phí nào. Bật thanh toán thì server tự chép từ cấu hình." columns={[
+        { id: 'at', header: 'Từ lúc', cell: (f) => <span title={formatTime(f.created_ms)}>{formatShort(f.created_ms)}</span> },
+        { id: 'bps', header: 'Phí', cell: (f) => <b>{formatPercent(f.bps)}</b> },
+        { id: 'who', header: 'Người đổi', cell: (f) => f.created_by === 'env' ? 'Cấu hình lúc bật' : <CopyId value={f.created_by} short={shortId(f.created_by)} /> },
+        { id: 'note', header: 'Lý do', cell: (f) => <span className="wrap-any">{f.note || '—'}</span> },
       ]} />
     </Stack>
   );

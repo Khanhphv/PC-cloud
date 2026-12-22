@@ -173,6 +173,20 @@ CREATE INDEX IF NOT EXISTS idx_rentals_renter ON rentals(renter,id);
 CREATE INDEX IF NOT EXISTS idx_rentals_owner ON rentals(owner,id);
 CREATE INDEX IF NOT EXISTS idx_rentals_held ON rentals(id) WHERE status='held';
 CREATE INDEX IF NOT EXISTS idx_rentals_flagged ON rentals(id) WHERE flagged=1;
+-- Tỷ lệ phí theo loại (src/billing/fee-rates.ts), đơn vị phần vạn (100 = 1%). Chỉ thêm: dòng mới nhất của
+-- mỗi kind là tỷ lệ hiện hành; phiên thuê chụp bps + id dòng lúc giữ máy nên đổi phí không đổi phiên cũ.
+-- request: mã web sinh một lần cho mỗi lần đổi, chống ghi hai lần. created_by 'env' là dòng seed từ cấu hình.
+CREATE TABLE IF NOT EXISTS fee_rates(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK(kind IN ('platform')),
+  bps INTEGER NOT NULL CHECK(typeof(bps)='integer' AND bps BETWEEN 0 AND 10000),
+  created_by TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  request TEXT UNIQUE,
+  created_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fee_rates_kind ON fee_rates(kind,id);
+CREATE TRIGGER IF NOT EXISTS fee_rates_no_update BEFORE UPDATE ON fee_rates BEGIN SELECT RAISE(ABORT,'fee_rates is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS fee_rates_no_delete BEFORE DELETE ON fee_rates BEGIN SELECT RAISE(ABORT,'fee_rates is append-only'); END;
 `;
 
 export const pairingSchemaV1 = `

@@ -6,7 +6,8 @@ try {
   const settings = settingsFromEnv(process.env);
   const { payments } = settings;
   console.log(payments
-    ? `Cấu hình hợp lệ. Thanh toán: BẬT, phí nền tảng ${payments.feeBps / 100}%, nhận tiền vào ${payments.bank} ${payments.account} (${payments.accountName}).`
+    ? `Cấu hình hợp lệ. Thanh toán: BẬT, nhận tiền vào ${payments.bank} ${payments.account} (${payments.accountName}). ` +
+      `Phí nền tảng theo bảng fee_rates (đổi ở web quản trị); ${payments.feeBps / 100}% trong cấu hình chỉ dùng khi bảng còn trống.`
     : 'Cấu hình hợp lệ. Thanh toán: tắt.');
 } catch (error) {
   console.error('Cấu hình lỗi: ' + (error instanceof Error ? error.message : 'không rõ'));

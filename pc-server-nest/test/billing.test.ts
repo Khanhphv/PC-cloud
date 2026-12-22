@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, TestContext } from 'node:test';
+import { FeeRates } from '../src/billing/fee-rates';
 import { Ledger, LedgerEntry } from '../src/billing/ledger';
 import { paymentsFromEnv } from '../src/billing/payment-settings';
 import { Wallet, walletCodePattern } from '../src/billing/wallet';
@@ -159,4 +160,58 @@ test('payments stay off by default and refuse to start half configured', () => {
   for (const name of ['PC_CLOUD_BANK', 'PC_CLOUD_BANK_ACCOUNT', 'PC_CLOUD_BANK_ACCOUNT_NAME', 'SEPAY_WEBHOOK_SECRET', 'SEPAY_API_TOKEN']) {
     assert.throws(() => start({ [name]: ' ' }), (error: Error) => error.message.includes(name) && !error.message.includes('bi-mat'), name);
   }
+});
+
+test('the fee table is seeded from the environment once, then the environment is ignored', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-fee-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'x.db');
+  const open = (change: Record<string, string> = {}) => {
+    const settings = new Settings('test-api', path, '', {}, false, { payments: paymentsFromEnv({ ...env, ...change }) });
+    const database = new Database(settings);
+    t.after(() => { if (database.connection.isOpen) database.onApplicationShutdown(); });
+    const fees = new FeeRates(database, settings);
+    fees.onModuleInit();
+    return { fees, db: database.connection };
+  };
+  // Thanh toán tắt: không chép gì, và không có phí thì không được giữ máy.
+  const off = open({ PC_CLOUD_PAYMENTS: '0' });
+  assert.equal(off.fees.current('platform'), undefined);
+  assert.throws(() => off.fees.require('platform'), { status: 500 });
+  off.db.close();
+
+  const first = open();
+  const seeded = first.fees.current('platform')!;
+  assert.deepEqual([seeded.bps, seeded.by], [2_000, 'env']);
+  first.fees.onModuleInit();
+  assert.equal(first.db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 1, 'khởi động lại không chép thêm');
+  first.db.close();
+
+  // Đổi .env sang 5% sau khi đã có bảng: bỏ qua, tỷ lệ thật vẫn là dòng trong bảng.
+  const second = open({ PC_CLOUD_PLATFORM_FEE_PERCENT: '5' });
+  assert.equal(second.fees.current('platform')!.bps, 2_000);
+  assert.equal(second.fees.require('platform').id, seeded.id);
+  assert.equal(second.db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 1);
+});
+
+test('changing a fee appends a row with who and why, once per request, and the table cannot be edited', (t) => {
+  const { database, db } = billing(t);
+  const settings = new Settings('test-api', ':memory:', '', {}, false, { payments: paymentsFromEnv(env) });
+  const fees = new FeeRates(database, settings);
+  fees.onModuleInit();
+  const change = { request: 'req-0123456789abcdef', bps: 150, reason: 'giảm cho tháng khai trương', by: '100' };
+  assert.equal(fees.set('platform', change), true);
+  assert.equal(fees.set('platform', change), false, 'gửi lại cùng mã thì không ghi thêm');
+  assert.equal(fees.set('platform', { ...change, bps: 300 }), false, 'cùng mã mà khác số cũng không ghi: bấm hai lần không thành hai lần đổi');
+  const now = fees.current('platform')!;
+  assert.deepEqual([now.bps, now.by, now.note], [150, '100', 'giảm cho tháng khai trương']);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 2);
+
+  for (const bad of [{ bps: -1 }, { bps: 10_001 }, { bps: 1.5 }, { bps: Number.NaN }, { reason: 'ab' }, { reason: 'x'.repeat(201) }, { request: 'ngan' }, { request: 'có dấu cách 0123456789' }]) {
+    assert.throws(() => fees.set('platform', { ...change, request: 'req-' + Math.random().toString(16).slice(2).padEnd(16, '0'), ...bad }), { status: 400 }, JSON.stringify(bad));
+  }
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 2, 'đầu vào sai không để lại dòng');
+  assert.throws(() => db.prepare('UPDATE fee_rates SET bps=0').run(), /append-only/);
+  assert.throws(() => db.prepare('DELETE FROM fee_rates').run(), /append-only/);
+  assert.throws(() => db.prepare("INSERT INTO fee_rates(kind,bps,created_ms) VALUES('topup',100,1)").run(), /CHECK/);
 });

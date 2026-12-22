@@ -6,6 +6,7 @@ import { Telemetry } from '../src/telemetry';
 import { freeStart } from '../web/src/lib/money';
 import { Database } from '../src/database';
 import { encoderSessions } from '../src/billing/encoder-signal';
+import { FeeRates } from '../src/billing/fee-rates';
 import { rentalCost, Rentals } from '../src/billing/rentals';
 import { PilotAccounts } from '../src/pilot/pilot-accounts';
 import { PilotLeases } from '../src/pilot/pilot-leases';
@@ -560,4 +561,33 @@ test('a free session that ended early keeps its real start time', () => {
   assert.equal(row(at + 10 * minute), at);
   assert.ok(Math.abs(row(at + 5_000) - at) <= 2 * minute);
   assert.equal(row(0), at + 90_000);
+});
+
+test('changing the platform fee only touches rentals held from then on, never one already held', async (t) => {
+  const s = await server(t);
+  const fees = s.app().get(FeeRates);
+  const seeded = fees.current('platform')!;
+  assert.deepEqual([seeded.bps, seeded.by], [2_000, 'env'], 'bảng trống thì chép tỷ lệ từ cấu hình');
+  const first = await s.play(60);
+  assert.equal(s.row(first).fee_id, seeded.id, 'phiên chụp đúng dòng phí lúc giữ máy');
+  // Quản trị đổi phí lên 50% khi khách đang chơi.
+  assert.equal(fees.set('platform', { request: 'doi-phi-0000000001', bps: 5_000, reason: 'test đổi phí', by: 'admin' }), true);
+  const raised = fees.current('platform')!;
+  assert.deepEqual([raised.bps, raised.by, raised.note], [5_000, 'admin', 'test đổi phí']);
+  s.rewind(first, 20.5);
+  await s.renter('/session/end?attempt=' + first);
+  // 4.200 đ cho 21 phút vẫn chia theo 20% đã chụp: 840 cho nền tảng, 3.360 cho chủ máy.
+  assert.deepEqual([s.row(first).charged, s.row(first).fee, s.row(first).earning, s.row(first).fee_bps], [4_200, 840, 3_360, 2_000]);
+  assert.equal(s.earned(), 3_360);
+  s.ack();
+  s.db().prepare('DELETE FROM pilot_leases').run(); // chủ máy đã xác nhận dọn xong
+  s.feed('host-1', 0.5, 0, 0);
+
+  // Phiên giữ sau khi đổi mới chịu 50%.
+  const second = await s.play(60);
+  assert.deepEqual([s.row(second).fee_bps, s.row(second).fee_id], [5_000, raised.id]);
+  s.rewind(second, 20.5);
+  await s.renter('/session/end?attempt=' + second);
+  assert.deepEqual([s.row(second).fee, s.row(second).earning], [2_100, 2_100]);
+  assert.equal(s.earned(), 3_360 + 2_100);
 });

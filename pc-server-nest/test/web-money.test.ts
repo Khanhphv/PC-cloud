@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  bankStatus, endReason, formatSigned, freeStart, freeStatus, lastEntry, manualError, mergeFirst, mergeOlder, pastedAmount, reasonError, received,
-  rentalMinutes, rentalMoney, rentalStatus, topupError,
+  bankStatus, endReason, formatPercent, formatSigned, freeStart, freeStatus, lastEntry, manualError, mergeFirst, mergeOlder, normalizePercent, pastedAmount,
+  percentError, reasonError, received, rentalMinutes, rentalMoney, rentalStatus, topupError,
 } from '../web/src/lib/money';
 
 const rows = (...ids: number[]) => ids.map((id) => ({ id }));
@@ -91,4 +91,11 @@ test('admin money forms check the same limits as the server', () => {
   assert.equal(formatSigned(5_000), '+5.000\u00a0đ');
   assert.equal(formatSigned(-5_000), '-5.000\u00a0đ');
   assert.deepEqual(['credited', 'unmatched', 'review', 'ignored'].map((status) => bankStatus(status).tone), ['green', 'yellow', 'yellow', 'gray']);
+});
+
+test('the fee form shows basis points as percent and checks the same percent format as the server', () => {
+  assert.deepEqual([0, 100, 250, 705, 1_250, 10_000].map(formatPercent), ['0%', '1%', '2,5%', '7,05%', '12,5%', '100%']);
+  for (const ok of ['0', '1', ' 2,5 ', '12.5', '7.05', '100']) assert.equal(percentError(ok), undefined, ok);
+  for (const bad of ['', 'abc', '-1', '100.01', '12.345', '1e1', '1,5,5', '101']) assert.ok(percentError(bad), bad);
+  assert.equal(normalizePercent(' 2,5 '), '2.5');
 });

@@ -38,12 +38,12 @@ const manual = (amount: number, reason = 'lý do test') => ({ request: randomUUI
 test('money routes check the role on every request and never take the account from the renter or owner', async (t) => {
   const s = await finance(t);
   const attempt = await s.charged();
-  const reads = ['', '/pending', '/bank', '/rentals', '/rentals/' + attempt, '/accounts/renter/' + renterId];
+  const reads = ['', '/pending', '/bank', '/rentals', '/rentals/' + attempt, '/accounts/renter/' + renterId, '/fees'];
   const writes = ['/bank/1/credit', '/bank/1/ignore', `/accounts/renter/${renterId}/adjust`, `/accounts/owner/${ownerId}/payout`,
-    `/rentals/${attempt}/refund`, `/rentals/${attempt}/reviewed`];
+    `/rentals/${attempt}/refund`, `/rentals/${attempt}/reviewed`, '/fees/platform'];
   for (const user of [s.me, s.owner]) {
     for (const path of reads) assert.equal((await user('/admin/finance' + path)).status, 403, path);
-    for (const path of writes) assert.equal((await user('/admin/finance' + path, { ...manual(1000), discord: renterId })).status, 403, path);
+    for (const path of writes) assert.equal((await user('/admin/finance' + path, { ...manual(1000), discord: renterId, percent: '2' })).status, 403, path);
   }
   for (const path of ['/renter/wallet', '/renter/entries', '/renter/rentals']) {
     assert.equal((await s.owner(path)).status, 403, path);
@@ -208,4 +208,42 @@ test('flagged rentals are listed until an admin reviews them, and old data stays
   assert.equal((await off.me('/renter/wallet')).body.enabled, false);
   assert.equal((await off.me('/renter/rentals')).status, 200);
   assert.equal((await off.owner('/host/revenue')).body.enabled, false);
+});
+
+test('admins change the platform fee with a reason, see its history, and owners only see the current rate', async (t) => {
+  const s = await finance(t);
+  const before = (await s.admin('/admin/finance/fees')).body;
+  assert.deepEqual([before.platform.bps, before.platform.by, before.items.length, before.next], [2_000, 'env', 1, null]);
+  assert.equal((await s.admin('/admin/finance')).body.fee_bps, 2_000);
+  assert.equal((await s.owner('/host/revenue')).body.fee_bps, 2_000);
+
+  const url = '/admin/finance/fees/platform';
+  for (const percent of ['abc', '-1', '100.01', '12.345', '', 1e21]) {
+    assert.equal((await s.admin(url, { request: randomUUID(), percent, reason: 'thử' })).status, 400, String(percent));
+  }
+  assert.equal((await s.admin(url, { request: randomUUID(), percent: '2.5', reason: 'ab' })).status, 400, 'thiếu lý do');
+  assert.equal((await s.admin(url, { request: 'ngan', percent: '2.5', reason: 'lý do đủ dài' })).status, 400, 'mã yêu cầu sai');
+  const change = { request: randomUUID(), percent: '2.5', reason: 'khuyến mãi tháng 1' };
+  // Bấm hai lần cùng lúc: một dòng.
+  assert.deepEqual((await Promise.all([s.admin(url, change), s.admin(url, change)])).map((r) => r.status), [200, 200]);
+  assert.equal((await s.admin(url, { request: randomUUID(), percent: 3, reason: 'số thay vì chuỗi' })).status, 200);
+
+  const after = (await s.admin('/admin/finance/fees')).body;
+  assert.deepEqual([after.platform.bps, after.platform.by, after.platform.note], [300, adminId, 'số thay vì chuỗi']);
+  assert.deepEqual(after.items.map((row: { bps: number; created_by: string }) => [row.bps, row.created_by]), [[300, adminId], [250, adminId], [2_000, 'env']]);
+  assert.equal((await s.admin('/admin/finance')).body.fee_bps, 300);
+  const revenue = (await s.owner('/host/revenue')).body;
+  assert.equal(revenue.fee_bps, 300);
+  assert.ok(!JSON.stringify(revenue).includes('khuyến mãi'), 'chủ máy không thấy lý do đổi phí');
+  assert.equal((await s.me('/admin/finance/fees')).status, 403);
+
+  // Phiên thuê sau đó chịu 3%, lịch sử phân trang không hở.
+  const attempt = await s.charged();
+  assert.deepEqual((await s.admin('/admin/finance/rentals/' + attempt)).body.fee, 126);
+  for (let i = 0; i < 60; i++) assert.equal((await s.admin(url, { request: randomUUID(), percent: String(i), reason: 'lần ' + i })).status, 200);
+  const first = (await s.admin('/admin/finance/fees')).body;
+  const second = (await s.admin('/admin/finance/fees?before=' + first.next)).body;
+  assert.deepEqual([first.items.length, second.items.length, second.next], [50, 13, null]);
+  assert.equal(first.items[0].bps, 5_900);
+  assert.equal(second.items.at(-1).created_by, 'env');
 });
