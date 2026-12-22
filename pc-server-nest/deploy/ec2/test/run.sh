@@ -431,7 +431,7 @@ EOS
   daily verify
   expect "máy mới chưa có DB vẫn verify được" '[ $RC = 0 ] || { echo "$OUT"; false; }'
   mv "$T/fresh/pcdata.db" "$T/data/"
-  mkdir "$T/keep"; newest=$(ls "$T/remote" | tail -n 1); mv "$T/remote"/daily-* "$T/keep/"
+  mkdir "$T/keep"; dailies=("$T/remote"/daily-*); newest=$(basename "${dailies[-1]}"); mv "$T/remote"/daily-* "$T/keep/"
   cp "$T/keep/$newest" "$T/remote/daily-20250101T193000Z.db.gz"
   daily verify
   expect "bản mới nhất quá 36 giờ thì báo lỗi" '[ $RC != 0 ] && [[ $OUT == *"quá 36 giờ"* ]] || { echo "$OUT"; false; }'

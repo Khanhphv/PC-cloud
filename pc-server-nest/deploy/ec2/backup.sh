@@ -86,7 +86,9 @@ backup() {
     log "BACKUP LỖI: không chép được lên $BACKUP_REMOTE, bản trên EC2 vẫn còn."
     exit 1
   fi
-  if ! rclone lsf "$BACKUP_REMOTE" --files-only --include "$name" | grep -qxF "$name"; then
+  # grep -q đọc qua process substitution, không pipe: với pipefail, grep thoát sớm có thể làm rclone
+  # nhận SIGPIPE và pipeline trả khác 0 dù đã thấy file (SC2337).
+  if ! grep -qxF "$name" < <(rclone lsf "$BACKUP_REMOTE" --files-only --include "$name"); then
     log "BACKUP LỖI: đã chép nhưng không thấy $name trên $BACKUP_REMOTE."
     exit 1
   fi
