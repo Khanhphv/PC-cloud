@@ -340,8 +340,11 @@ EOF
   "$real_python" "$src/backup.py" backup "$db" "$T/b.db" >/dev/null 2>&1; RC=$?
   expect "không ghi đè backup đã có" '[ $RC != 0 ]'
   rows() { "$real_python" -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('SELECT count(*) FROM agents').fetchone()[0])" "$1" 2>&1; }
+  # Chỉ root mới chown sang uid khác được; CI chạy user thường thì chủ sở hữu phải giữ là chính mình.
+  if [ "$(id -u)" = 0 ]; then owner=10001; else owner=$(id -u); fi
+  own() { if [ "$owner" = 10001 ]; then chown "$owner:$owner" "$@"; fi; }
   for broken in zero garbage truncated empty missing stale-wal; do
-    cp "$T/b.db" "$db"; chown 10001:10001 "$db"; chmod 640 "$db"; rm -f "$db"-wal "$db"-shm
+    cp "$T/b.db" "$db"; own "$db"; chmod 640 "$db"; rm -f "$db"-wal "$db"-shm
     case $broken in
       zero) dd if=/dev/zero of="$db" bs=4096 count=1 conv=notrunc 2>/dev/null ;;
       garbage) head -c 5000 /dev/urandom >"$db" ;;
@@ -350,10 +353,10 @@ EOF
       missing) rm "$db" ;;
       stale-wal) head -c 5000 /dev/urandom >"$db-wal"; head -c 32768 /dev/urandom >"$db-shm" ;;
     esac
-    chown 10001:10001 "$T"
+    own "$T"
     OUT=$("$real_python" "$src/backup.py" restore "$T/b.db" "$db" 2>&1); RC=$?
     expect "khôi phục khi DB đích: $broken" '[ $RC = 0 ] && [ "$(rows "$db")" = 1 ] || { echo "$OUT"; false; }'
-    expect "  giữ chủ sở hữu, không sót file tạm" '[ "$(stat -c %u "$db")" = 10001 ] && [ -z "$(ls "$T" | grep restoring)" ]'
+    expect "  giữ chủ sở hữu, không sót file tạm" '[ "$(stat -c %u "$db")" = "$owner" ] && [ -z "$(ls "$T" | grep restoring)" ]'
   done
   head -c 5000 /dev/urandom >"$T/bad.db"
   "$real_python" "$src/backup.py" restore "$T/bad.db" "$db" >/dev/null 2>&1; RC=$?
