@@ -9,39 +9,64 @@ khó xin TLS tự động). Hiện đã chuyển cả `pc-server` lên cùng VPS
 để dựng VPS bằng Terraform — AWS `ap-southeast-1`), 1 instance chạy chung cả `pc-server` và stack
 Headscale/derper/Caddy ở đây (3 stack không đụng cổng nhau).
 
-Domain thật đang dùng: `headscale.pc-gaming.cloud` (Headscale) và `derp.pc-gaming.cloud`
-(derper) — đã điền sẵn trong `.env.example`/`config/`.
+Domain thật đang dùng: `headscale.pc-gaming.cloud` (Headscale), `derp.pc-gaming.cloud` (derper),
+`server.pc-gaming.cloud` (pc-server-nest: web `/app/`, API, WebSocket agent) và domain gốc
+`pc-gaming.cloud` (trang giới thiệu) — đã điền sẵn trong `.env.example`/`config/`.
 
-## Vì sao 2 domain, cổng 8443 cho Headscale?
+## Sơ đồ cổng: Caddy là điểm vào HTTPS duy nhất
 
-- `derper` (DERP relay) cần tự xin chứng chỉ Let's Encrypt trên **đúng cổng 443** của domain riêng
-  (`DERP_DOMAIN`) — đây là cách vận hành chuẩn/được hỗ trợ tốt nhất của `derper`, không nên đổi cổng.
-- `headscale` (qua Caddy) vì vậy dùng domain khác (`HEADSCALE_DOMAIN`) ở **cổng 8443**, để không đụng
-  cổng 443 của `derper` trên cùng 1 IP VPS. Tailscale client chấp nhận `server_url` ở cổng bất kỳ, nên
-  không ảnh hưởng gì tới việc join.
-- Caddy tự xin cert cho `HEADSCALE_DOMAIN` qua cổng 80 (không đụng cổng 443/`derper`).
+- **Caddy nghe 443** cho cả 4 hostname và định tuyến theo tên (`Caddyfile`): `headscale.*` → container
+  `headscale:8080`; `server.*` và domain gốc → `pc-server-nest` ở `host.docker.internal:8080`;
+  `derp.*` → `derper` ở `host.docker.internal:3340`. Caddy tự xin cert Let's Encrypt cho mọi hostname
+  qua cổng 80 (HTTP-01), nên **mọi domain phải trỏ A record về VPS trước khi lên**.
+- **`derper` chạy plain HTTP sau Caddy** (`-a=:3340`, không `-certmode`): derper chỉ bật TLS khi nghe
+  đúng `:443` hoặc `certmode=manual`, còn lại phục vụ HTTP thường; Caddy chuyển tiếp cả HTTP Upgrade
+  `DERP`. **STUN `3478/udp` vẫn đi thẳng vào derper** (vì vậy derper vẫn `network_mode: host`). Cổng
+  3340 không mở trên security group.
+- **Caddy nghe thêm 8443** cho `server.*` và `headscale.*` (kèm hostname domain cũ) để agent/client đã
+  phát hành với URL `:8443` và node Tailscale đã join bằng `server_url` cũ không đứt. Bỏ cổng này (và
+  mục tương ứng trong `terraform/network.tf`) khi mọi bản đã lên URL không cổng.
+- Trang giới thiệu ở domain gốc; `/app/...` tại đó được Caddy chuyển hướng sang `server.*` để cookie
+  đăng nhập chỉ nằm ở một host (riêng `/app/assets/*` phục vụ tại chỗ vì trang giới thiệu dùng chung
+  bundle vite base `/app/`).
 
-**Đã kiểm chứng trên VPS thật (2026-12-05):** sơ đồ cổng trên đã deploy thật lên EC2 Singapore, `curl`
-từ máy ngoài VPS xác nhận cả `headscale.pc-gaming.cloud:8443` và `derp.pc-gaming.cloud` trả
-response hợp lệ, cert Let's Encrypt hợp lệ — không xung đột cổng, không vấn đề gia hạn cert ban đầu.
-Chi tiết các lỗi thật gặp phải và cách sửa: xem `../../memory-bank/decisions-log.md` mục 2026-12-05.
+Sơ đồ cũ (tới 2026-12-22: derper tự giữ 443 + tự xin cert, Headscale và pc-server ở `:8443`) đã chạy thật
+từ 2026-12-05, xem `../../memory-bank/decisions-log-archive.md`. Sơ đồ mới **chưa kiểm chứng trên VPS**
+khi mới sửa — xem `docs/unverified-on-windows.md`.
+
+### Chuyển từ sơ đồ cũ (derper giữ 443) sang sơ đồ mới trên VPS đang chạy
+
+Làm lúc không có phiên thuê: recreate Caddy ngắt cả kết nối DERP đang relay. Thứ tự bắt buộc:
+
+1. Trỏ A record domain gốc (`PC_LANDING_DOMAIN`) về VPS trước; backup `Caddyfile`, `docker-compose.yml`,
+   `.env`, `config/`, `derper-certs/` (để quay lại).
+2. Chép file mới, thêm `PC_LANDING_DOMAIN=` vào `.env`, `docker compose config -q`.
+3. `docker compose up -d derper` (derper nhả 443, nghe 3340) → `docker compose up -d caddy` (bind 443;
+   `depends_on` đã có derper nhưng vẫn nên làm tay 2 bước để thấy lỗi ngay) → `docker compose restart headscale`
+   (`config.yaml` là bind mount, `up -d` không thấy `server_url` đổi).
+4. Kiểm từ ngoài theo mục dưới; cert cho `derp.*` phải xin mới nên relay gián đoạn tới khi Caddy có cert.
+5. Chỉ **sau khi** `https://server.*/app/login` trả 200 ở cổng 443 mới cài lại bộ `pc-server-nest/deploy/ec2`
+   (`deploy.sh` mới kiểm HTTPS qua 443; cài sớm thì lần deploy kế tiếp fail và báo `PRODUCTION DOWN` oan).
+6. Đổi `TS_LOGIN_SERVER` trong `.env` của Nest sang URL không cổng và `apply-env.sh` **trước khi phát hành
+   client mới**: client so sánh URL Headscale bake sẵn với `login_server` server trả về **cả cổng**, lệch là
+   báo "khóa kết nối Headscale không hợp lệ". Không phát hành client nào bake `:8443`.
 
 ## Cài lần đầu
 
 0. Dựng VPS bằng Terraform (`../../terraform/`, xem `README.md` ở đó) — tạo xong sẽ có 1 Elastic IP.
-   Cổng cần mở (TCP 80, TCP 8443, TCP 443, UDP 3478) đã khai báo sẵn trong security group Terraform,
+   Cổng cần mở (TCP 80, TCP 443, TCP 8443, UDP 3478) đã khai báo sẵn trong security group Terraform,
    không cần mở tay.
-1. Trỏ DNS tay (Terraform không làm việc này): `HEADSCALE_DOMAIN` (`headscale.pc-gaming.cloud`)
-   và `DERP_DOMAIN` (`derp.pc-gaming.cloud`) — A record về Elastic IP ở bước 0.
+1. Trỏ DNS tay (Terraform không làm việc này): `HEADSCALE_DOMAIN`, `DERP_DOMAIN`, `PC_SERVER_DOMAIN`
+   và `PC_LANDING_DOMAIN` (domain gốc) — A record về Elastic IP ở bước 0.
 2. SSH vào VPS (`terraform output ssh_command`), copy thư mục `pc-server/headscale/` lên đó.
 3. ```bash
-   cp .env.example .env     # domain thật đã điền sẵn (headscale.pc-gaming.cloud / derp.pc-gaming.cloud)
+   cp .env.example .env     # domain thật đã điền sẵn; điền PC_CLOUD_PROXY_SECRET
    ```
    `config/config.yaml` và `config/derp.yaml` cũng đã điền sẵn 2 domain thật — chỉ cần đổi nếu dùng
    domain khác (Headscale/derp map đọc trực tiếp từ file, chưa template qua biến môi trường).
 4. ```bash
    docker compose up -d --build
-   docker compose logs -f headscale derper caddy    # kiểm tra không lỗi, derper xin cert LE thành công
+   docker compose logs -f headscale derper caddy    # kiểm tra không lỗi, caddy xin cert LE xong cho mọi hostname
    ```
 5. Tạo user + pre-auth key (key tĩnh, tái sử dụng được — đủ cho quy mô 1 operator hiện tại):
    ```bash
@@ -52,7 +77,7 @@ Chi tiết các lỗi thật gặp phải và cách sửa: xem `../../memory-ban
 6. Trên cùng VPS (nay `pc-server` cũng chạy ở đây, không còn ở nhà), điền vào `pc-server/.env`:
    ```
    TS_AUTHKEY=<key vừa tạo ở bước 5>
-   TS_LOGIN_SERVER=https://headscale.pc-gaming.cloud:8443
+   TS_LOGIN_SERVER=https://headscale.pc-gaming.cloud
    ```
    rồi `docker compose up -d --build` cho `pc-server` (xem `../README.md`).
 
@@ -62,19 +87,24 @@ Luôn test từ máy khác, không SSH vào VPS rồi `curl localhost` — dễ 
 mất lỗi thật mà client ở ngoài sẽ gặp (nhất là DNS chưa trỏ đúng hoặc security group chưa mở cổng).
 
 ```bash
-# Trong VPS: container đang Up, không restart loop; derper phải xin cert LE xong (không retry liên tục)
+# Trong VPS: container đang Up, không restart loop; caddy phải xin cert LE xong (không retry liên tục)
 docker compose ps
 docker compose logs -f headscale derper caddy
 
 # Từ máy khác, ngoài VPS:
-curl -v https://headscale.pc-gaming.cloud:8443/health   # Headscale qua Caddy
-curl -v https://derp.pc-gaming.cloud/                    # derper tự trả trang debug nếu sống
+curl -v https://headscale.pc-gaming.cloud/health        # Headscale qua Caddy
+curl -v https://derp.pc-gaming.cloud/                    # derper (qua Caddy) trả trang debug nếu sống
+curl -sI https://server.pc-gaming.cloud/app/login        # 200: web qua Caddy
+curl -sI https://pc-gaming.cloud/app/host                # 302 sang server.pc-gaming.cloud
+curl -sI https://server.pc-gaming.cloud:8443/app/login   # 200: cổng cũ còn chạy
+# Có Tailscale trên máy: relay dùng được chưa (region 900 phải có latency, không "unreachable")
+tailscale netcheck
 ```
-- Cả 2 phải trả response hợp lệ, không timeout, không lỗi TLS — lỗi cert ở bước này nghĩa là derper/Caddy
-  chưa xin được Let's Encrypt (xem lại log ở trên).
+- Tất cả phải trả response hợp lệ, không timeout, không lỗi TLS — lỗi cert ở bước này nghĩa là Caddy
+  chưa xin được Let's Encrypt cho hostname đó (xem `docker compose logs caddy`; thường do DNS chưa trỏ).
 - Timeout/connection refused từ ngoài nhưng VPS tự `curl localhost` lại OK → kiểm tra DNS đã trỏ đúng
-  Elastic IP chưa (và phải để "DNS only", **không Proxied** qua Cloudflare — `derper` cần IP gốc để xin
-  cert + làm STUN), và security group (`terraform/`) đã mở đúng cổng 80/8443/443/3478 UDP chưa.
+  Elastic IP chưa (và phải để "DNS only", **không Proxied** qua Cloudflare — agent cần IP thật, STUN
+  cần IP gốc), và security group (`terraform/`) đã mở đúng cổng 80/443/8443/3478 UDP chưa.
 
 ## Kiểm tra đã join đúng Headscale (không phải Tailscale cloud)
 

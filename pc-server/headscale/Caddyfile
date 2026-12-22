@@ -1,13 +1,57 @@
-# Mỗi site khai thêm hostname domain cũ (pc-cloud.vsharp.net) để agent/client đã phát hành
-# và các node Tailscale đã join bằng URL cũ vẫn chạy trong lúc chuyển sang pc-gaming.cloud
-# (2026-12-22). Xóa các hostname *.pc-cloud.vsharp.net khi mọi host/khách đã lên bản mới.
-{$HEADSCALE_DOMAIN}:8443, headscale.pc-cloud.vsharp.net:8443 {
+# Caddy là điểm vào HTTPS duy nhất của VPS (từ 2026-12-22): cổng 443 cho mọi hostname, cổng 8443
+# giữ song song cho agent có agent-config.json trỏ `:8443`, client/node Tailscale đã join bằng URL
+# `:8443` (bản đã phát hành bake domain cũ pc-cloud.vsharp.net thì đã đứt sẵn vì DNS cũ bị xóa — 8443
+# không cứu được chúng nếu không trỏ lại DNS cũ). Mỗi site block chỉ gồm địa chỉ cùng 1 cổng để Caddy
+# gom listener rõ ràng. Xóa khối 8443 (và rule trong terraform/network.tf) khi log Caddy không còn
+# request tới cổng này. Trang giới thiệu ở domain gốc, web quản trị/API/WebSocket ở PC_SERVER_DOMAIN.
+
+(headscale) {
 	reverse_proxy headscale:8080
 }
 
-{$PC_SERVER_DOMAIN:server.pc-gaming.cloud}:8443, server.pc-cloud.vsharp.net:8443 {
+(nest) {
 	reverse_proxy host.docker.internal:8080 {
 		header_up X-PC-Cloud-Proxy "{env.PC_CLOUD_PROXY_SECRET}"
 		header_up X-PC-Cloud-Peer {remote_host}
 	}
+}
+
+# ---- Cổng 443 ----
+
+{$HEADSCALE_DOMAIN} {
+	import headscale
+}
+
+# derper chạy plain HTTP ở host:3340 (xem docker-compose.yml); Caddy giữ TLS và chuyển tiếp cả
+# HTTP Upgrade "DERP". STUN (3478/udp) vẫn đi thẳng vào derper, không qua đây.
+{$DERP_DOMAIN} {
+	reverse_proxy host.docker.internal:3340
+}
+
+{$PC_SERVER_DOMAIN:server.pc-gaming.cloud} {
+	import nest
+}
+
+# Trang giới thiệu: chỉ phục vụ tại chỗ đúng những gì trang này cần (trang /, bundle /app/assets/* vì
+# vite base /app/, số phiên bản /api/public/updates/*, cờ /api/web/info, link tải /download/*). Mọi
+# đường dẫn khác (web app /app/..., /pilot/*, /api/*, /ws, /admin/*) chuyển hướng sang PC_SERVER_DOMAIN
+# để cookie đăng nhập, state Discord và WebSocket agent chỉ nằm ở một host.
+{$PC_LANDING_DOMAIN:pc-gaming.cloud} {
+	@landing path / /app/assets/* /api/public/updates/* /api/web/info /download/*
+	handle @landing {
+		import nest
+	}
+	handle {
+		redir https://{$PC_SERVER_DOMAIN:server.pc-gaming.cloud}{uri}
+	}
+}
+
+# ---- Cổng 8443 (tương thích bản cũ) ----
+
+{$HEADSCALE_DOMAIN}:8443, headscale.pc-cloud.vsharp.net:8443 {
+	import headscale
+}
+
+{$PC_SERVER_DOMAIN:server.pc-gaming.cloud}:8443, server.pc-cloud.vsharp.net:8443 {
+	import nest
 }

@@ -24,9 +24,9 @@ resource "aws_security_group" "app" {
     cidr_blocks = [var.allowed_ssh_cidr]
   }
 
-  # Khong mo cong 8080 (HTTP thuong cua pc-server-nest): agent, app va web deu di qua Caddy 8443.
+  # Khong mo cong 8080 (HTTP thuong cua pc-server-nest) va 3340 (derper HTTP): agent, app, web va DERP deu di qua Caddy.
   ingress {
-    description = "Caddy ACME HTTP-01 challenge (headscale.* + derp.*)"
+    description = "Caddy ACME HTTP-01 challenge (moi hostname)"
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
@@ -34,7 +34,7 @@ resource "aws_security_group" "app" {
   }
 
   ingress {
-    description = "Headscale via Caddy"
+    description = "Caddy: legacy port for released agents/clients and Tailscale nodes joined with :8443"
     from_port   = 8443
     to_port     = 8443
     protocol    = "tcp"
@@ -42,7 +42,7 @@ resource "aws_security_group" "app" {
   }
 
   ingress {
-    description = "derper: DERP relay (TLS, self-managed LE cert)"
+    description = "Caddy HTTPS: landing, server.*, headscale.*, derp.* (DERP relay behind Caddy)"
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"

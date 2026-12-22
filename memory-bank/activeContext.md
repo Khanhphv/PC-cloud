@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (quy tắc 5, `CLAUDE.md` § Memory bank). Lịch sử: `decisions-log.md`; bản chi tiết cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-22 (phase thanh toán, P1–P7 code xong trên nhánh `feat/payments`; đổi domain sang `pc-gaming.cloud` trên nhánh `feat/fee-rates`).
+Cập nhật lần cuối: 2026-12-22 (phase thanh toán, P1–P7 code xong trên nhánh `feat/payments`; đổi domain sang `pc-gaming.cloud` và bỏ `:8443` trên nhánh `feat/fee-rates`).
 
 ## Trọng tâm hiện tại
 
@@ -44,7 +44,7 @@ Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-ne
 
 ## Tiếp theo
 
-1. **Bỏ `:8443`, web dùng `https://server.pc-gaming.cloud` (người dùng yêu cầu ghi plan 2026-12-22, chưa làm, việc lớn 3 task):** (a) stack Headscale: derper ra sau Caddy (`-a=:3340` plain HTTP, STUN 3478/udp vẫn trực tiếp), Caddy giữ 443 cho 3 hostname và vẫn nghe 8443 cho agent/client cũ, `derp.yaml` `derpport: 443`, `config.yaml` `server_url` không cổng; (b) bỏ `:8443` ở default `pc-agent/main.go`, `app.pro`, `common.sh`, `.env.example`, docs, sửa `design-decisions.md` (bỏ quyết định "3 domain tách cổng"); (c) áp dụng EC2, xác minh cert 443, `/health`, trang derper, relay (`tailscale netcheck`). Sau đó người dùng đổi redirect Discord, biến GitHub `PC_CLOUD_SERVER_URL`, webhook SePay sang URL không cổng. Không dùng Cloudflare Proxy (mất IP thật của agent) hay EIP thứ hai.
+1. **Bỏ `:8443` — (a) và (b) đã code xong trên `feat/fee-rates` (2026-12-22, Claude), còn (c) áp dụng EC2:** Caddy nghe 443 cho 4 hostname (trang giới thiệu ở domain gốc `pc-gaming.cloud`, web `/app/`+API+WS ở `server.`, `headscale.`, `derp.`), 8443 giữ cho bản cũ; derper plain HTTP `:3340` sau Caddy, STUN 3478/udp trực tiếp; default agent/client, `deploy.sh` (`PC_DEPLOY_TLS_PORT`, mặc định 443), docs, terraform đã bỏ cổng. Chi tiết `decisions-log.md`. **Trước khi áp dụng EC2:** người dùng trỏ A record `pc-gaming.cloud` → 52.76.171.207 (chưa có, kiểm 2026-12-22). Thứ tự áp dụng: chép 5 file stack mới lên `~/PC-cloud/pc-server/headscale/` (+ `PC_LANDING_DOMAIN` vào `.env`), `docker compose up -d derper` trước (nhả 443) rồi `up -d caddy`, rồi `restart headscale` (bind mount, `up -d` không thấy `server_url` đổi), kiểm 443 cả 4 host + 8443 + `tailscale netcheck`; **chỉ sau khi 443 chạy** mới cài lại bộ `deploy/ec2` (install.sh; `deploy.sh` mới kiểm qua 443, cài sớm là báo PRODUCTION DOWN oan); đổi `TS_LOGIN_SERVER` trong Nest `.env` + `apply-env.sh`. Sau đó người dùng đổi redirect Discord + `DISCORD_WEB_REDIRECT_URI`, biến GitHub `PC_CLOUD_SERVER_URL` **và `PC_CLOUD_HEADSCALE_URL` mới (workflow release giờ bắt buộc, phải khớp `TS_LOGIN_SERVER` cả cổng)**, webhook SePay sang URL không cổng, rồi mới phát hành agent/client bản mới (client bake `:8443` sẽ báo "khóa kết nối Headscale không hợp lệ" vì so cả cổng). Bước chuyển đổi đầy đủ: `pc-server/headscale/README.md`. Không dùng Cloudflare Proxy hay EIP thứ hai.
 2. Cài `pc-agent-v0.5.1` lên host thật, phát hành client mới; sau đó chạy thử một phiên thuê thật trên Windows.
 3. Đăng nhập `/app/login` bằng `admin`, đổi mật khẩu; test agent/tray/client thật với Nest `main` trên production (đăng nhập Discord, liên kết PC, relay PIN).
 4. Cài agent bản mới lên host bằng `PCCloudAgentSetup.cmd` (agent ≤ v0.4.0 phải cài lại: không còn token chung), kích hoạt bằng Discord trên tray.

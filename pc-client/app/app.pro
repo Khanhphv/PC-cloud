@@ -596,10 +596,10 @@ PC_CLOUD_VERSION = $$(PC_CLOUD_VERSION)
 isEmpty(PC_CLOUD_VERSION): PC_CLOUD_VERSION = $$cat(pccloud-version.txt)
 PC_CLOUD_UPDATE_KEY = $$(PC_CLOUD_UPDATE_KEY)
 PC_CLOUD_SERVER_URL = $$(PC_CLOUD_SERVER_URL)
-isEmpty(PC_CLOUD_SERVER_URL): PC_CLOUD_SERVER_URL = https://server.pc-gaming.cloud:8443
+isEmpty(PC_CLOUD_SERVER_URL): PC_CLOUD_SERVER_URL = https://server.pc-gaming.cloud
 PC_CLOUD_HEADSCALE_URL = $$(PC_CLOUD_HEADSCALE_URL)
-isEmpty(PC_CLOUD_HEADSCALE_URL):equals(PC_CLOUD_SERVER_URL, https://server.pc-gaming.cloud:8443) {
-    PC_CLOUD_HEADSCALE_URL = https://headscale.pc-gaming.cloud:8443
+isEmpty(PC_CLOUD_HEADSCALE_URL):equals(PC_CLOUD_SERVER_URL, https://server.pc-gaming.cloud) {
+    PC_CLOUD_HEADSCALE_URL = https://headscale.pc-gaming.cloud
 }
 win32:!isEmpty(PC_CLOUD_HEADSCALE_URL): DEFINES += PC_CLOUD_HEADSCALE_URL=\\\"$$PC_CLOUD_HEADSCALE_URL\\\"
 DEFINES += PC_CLOUD_VERSION=\\\"$$PC_CLOUD_VERSION\\\" \

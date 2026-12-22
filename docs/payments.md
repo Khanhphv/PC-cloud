@@ -16,7 +16,7 @@ Bật khi đủ cả 5 điều:
 
 1. **SePay** (<https://my.sepay.vn>): nối tài khoản ngân hàng nhận tiền, rồi tạo:
    - Mã thanh toán: tiền tố `PCC`, theo sau 8 ký tự chữ và số.
-   - Webhook: địa chỉ `https://server.pc-gaming.cloud:8443/api/v1/payments/sepay`, kiểu `application/json`, xác thực HMAC-SHA256, khóa ngẫu nhiên từ 16 ký tự.
+   - Webhook: địa chỉ `https://server.pc-gaming.cloud/api/v1/payments/sepay`, kiểu `application/json`, xác thực HMAC-SHA256, khóa ngẫu nhiên từ 16 ký tự.
    - API token có quyền đọc giao dịch.
 2. **Điền `~/pc-cloud-deploy/current/.env`.** Trước khi sửa, cập nhật bộ script deploy trên EC2 nếu ở đó chưa có `apply-env.sh` ([cách chép](../pc-server-nest/deploy/ec2/README.md)): làm sau khi đã sửa thì script không còn bản `.env` tốt để tự quay lại. Tự điền trên máy chủ, không gửi khóa qua chat và không commit.
 
@@ -26,7 +26,7 @@ Bật khi đủ cả 5 điều:
    | `PC_CLOUD_PLATFORM_FEE_PERCENT` | Phí nền tảng, **bỏ trống = `1`** (1%). **Chỉ được chép vào bảng `fee_rates` khi bật mà bảng còn trống**; đã có dòng (kể cả do quản trị đặt trên web trước khi bật) thì biến này bị bỏ qua. Đổi phí ở web (mục Việc thường làm) |
    | `PC_CLOUD_BANK`, `PC_CLOUD_BANK_ACCOUNT`, `PC_CLOUD_BANK_ACCOUNT_NAME` | Tài khoản nhận tiền, hiện cho khách chuyển khoản |
    | `SEPAY_WEBHOOK_SECRET`, `SEPAY_API_TOKEN` | Khóa tạo ở bước 1 |
-   | `SEPAY_POLL_SECONDS` | Chu kỳ đối soát, mặc định `600`. SePay không gọi được cổng 8443 thì đặt `30` |
+   | `SEPAY_POLL_SECONDS` | Chu kỳ đối soát, mặc định `600`. SePay không gọi được webhook thì đặt `30` |
 
    Giá trị có ký tự `$`, `#` hoặc dấu cách phải đặt trong **nháy đơn**, ví dụ `SEPAY_WEBHOOK_SECRET='aB$9...'`. Không có nháy thì khóa bị cắt mất một đoạn.
 
@@ -155,7 +155,7 @@ docker pull ghcr.io/khanhphv/pc-server-nest:main && PC_SERVER_IMAGE=ghcr.io/khan
 | Hiện tượng | Kiểm tra |
 |---|---|
 | Khách chuyển rồi mà ví chưa có tiền | Xem mục giao dịch chưa khớp ở web. Không có ở đó thì chờ hết một chu kỳ đối soát. Vẫn không có thì xem log server, tìm "SePay" |
-| Tiền luôn vào chậm đúng chu kỳ đối soát | Webhook không tới. Xem lịch sử webhook trên SePay: lỗi kết nối nghĩa là không gọi được cổng 8443, đặt `SEPAY_POLL_SECONDS=30`; lỗi 401 là khóa ký hai bên khác nhau |
+| Tiền luôn vào chậm đúng chu kỳ đối soát | Webhook không tới. Xem lịch sử webhook trên SePay: lỗi kết nối nghĩa là SePay không tới được server, đặt `SEPAY_POLL_SECONDS=30`; lỗi 401 là khóa ký hai bên khác nhau |
 | Server không khởi động sau khi bật | `docker logs pc-server-nest`, dòng cuối ghi biến còn thiếu hoặc sai |
 | Server tắt quá 3 ngày | Đối soát không quét tới phần cũ hơn, cộng tay theo sao kê ngân hàng |
 | PC đang bật mà app không cho thuê trả tiền | PC phải có GPU NVIDIA, đã đặt giá, và đồng hồ Windows đúng (lệch quá 1 phút là bị loại: bật đồng bộ giờ tự động). Vừa xong phiên trước thì chờ khoảng 30 giây |

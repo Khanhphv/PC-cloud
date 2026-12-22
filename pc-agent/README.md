@@ -37,7 +37,7 @@ Agent ghi `state.json` ngay khi khởi động, mỗi khi trạng thái đổi v
 ## Flag
 | Flag | Mặc định | |
 |---|---|---|
-| `-server` | `wss://server.pc-gaming.cloud:8443/ws` | URL WebSocket của server (`wss://` nếu server đứng sau TLS/reverse proxy) |
+| `-server` | `wss://server.pc-gaming.cloud/ws` | URL WebSocket của server (`wss://` nếu server đứng sau TLS/reverse proxy) |
 | `-sunshine` | `auto` | `auto` = tự cài + cấu hình, `check` = chỉ báo cáo, `off` = tắt |
 | `-sunshine-msi` | Sunshine **bản vá pilot** ghim ở Release của repo này (xem `sunshine/README.md`) | URL file MSI Sunshine (cũng dùng để tự nâng cấp khi Sunshine cũ hơn `2026.1202.204451` hoặc chưa có cổng kiểm hạn pilot) |
 | `-sunshine-sha256` | SHA đã ghim (khi dùng URL mặc định) | Kiểm tra SHA256 của file MSI |

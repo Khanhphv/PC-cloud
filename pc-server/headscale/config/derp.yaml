@@ -1,5 +1,7 @@
 # DERP map tự định nghĩa — thay cho DERP map công khai của Tailscale.
 # Domain thật: derp.pc-gaming.cloud (khớp DERP_DOMAIN trong .env, khác domain Headscale).
+# derpport 443 là cổng Caddy (TLS); Caddy chuyển tiếp sang derper plain HTTP ở host:3340 (docker-compose.yml).
+# STUN 3478/udp đi thẳng vào derper.
 regions:
   900:
     regionid: 900

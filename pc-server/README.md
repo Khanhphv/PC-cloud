@@ -105,7 +105,7 @@ Tailscale lần đầu, Windows vẫn có thể yêu cầu xác nhận cài đ�
    ```
 
 2. Đặt khóa công khai vào GitHub Actions variable `PC_CLOUD_UPDATE_KEY` và cùng giá trị trong `pc-server/.env`. Đặt nội dung PEM của **khóa riêng**, mã hóa base64 một dòng, vào secret `PC_CLOUD_SIGNING_KEY` của GitHub environment `pc-cloud-release`. Giữ khóa riêng ngoài repo và máy chủ.
-3. Triển khai cấu hình Caddy đã thêm reverse proxy cho `pc-server` trên cổng HTTPS 8443. Với domain hiện tại, đặt GitHub Actions variable `PC_CLOUD_SERVER_URL` thành `https://server.pc-gaming.cloud:8443`. Agent cài lần đầu sẽ dùng `wss://server.pc-gaming.cloud:8443/ws`. Nếu đổi domain, cấu hình `PC_SERVER_DOMAIN` của stack Caddy và các URL cho khớp.
+3. Triển khai cấu hình Caddy đã thêm reverse proxy cho `pc-server` trên HTTPS 443 (8443 giữ cho bản cũ). Với domain hiện tại, đặt GitHub Actions variable `PC_CLOUD_SERVER_URL` thành `https://server.pc-gaming.cloud`. Agent cài lần đầu sẽ dùng `wss://server.pc-gaming.cloud/ws`. Nếu đổi domain, cấu hình `PC_SERVER_DOMAIN` của stack Caddy và các URL cho khớp.
 4. Đặt `RELEASE_CATALOG=/data/releases.json` trong `pc-server/.env`. File phía host là `pc-server/data/releases.json`. Có thể bắt đầu với `{}`. Giữ `API_TOKEN` để đăng nhập màn hình quản trị cập nhật.
 
 ### Mỗi lần phát hành

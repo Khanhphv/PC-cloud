@@ -1,15 +1,16 @@
 # Headscale (control-plane tự host thay Tailscale cloud) + DERP relay tự host gần VN/SG + Caddy
-# (TLS cho cả Headscale lẫn pc-server). Chạy CÙNG 1 EC2 với ../docker-compose.yml (pc-server) —
+# (TLS cho Headscale, derper lẫn pc-server). Chạy CÙNG 1 EC2 với ../docker-compose.yml (pc-server) —
 # xem docs/design-decisions.md "Hạ tầng Singapore dựng bằng Terraform": 1 instance chung, 3 stack không đụng
-# cổng nhau. Caddy ở đây reverse-proxy sang pc-server qua host.docker.internal:8080 (xem Caddyfile)
+# cổng nhau. Caddy là điểm vào HTTPS duy nhất (443, cộng 8443 cho bản cũ), định tuyến theo hostname
+# (xem Caddyfile): pc-server qua host.docker.internal:8080, derper qua host.docker.internal:3340
 # — pc-server KHÔNG tự có TLS, phải qua Caddy này để client/agent coi là kết nối "secure".
 #
 # Trước khi chạy:
-#   cp .env.example .env     # điền HEADSCALE_DOMAIN, DERP_DOMAIN, PC_SERVER_DOMAIN,
+#   cp .env.example .env     # điền HEADSCALE_DOMAIN, DERP_DOMAIN, PC_SERVER_DOMAIN, PC_LANDING_DOMAIN,
 #                            # PC_CLOUD_PROXY_SECRET (xem README.md)
 #   docker compose up -d --build
 #
-# Cổng cần mở trên VPS: 80, 8443 (Headscale + pc-server qua Caddy), 443 TCP + 3478 UDP (DERP relay).
+# Cổng cần mở trên VPS: 80 (ACME), 443 + 8443 (Caddy), 3478 UDP (STUN của derper).
 services:
   headscale:
     image: headscale/headscale:0.29.7
@@ -28,13 +29,17 @@ services:
     restart: unless-stopped
     depends_on:
       - headscale
+      - derper # derper phải chạy bản -a=:3340 trước, nếu không caddy không bind được 443
     ports:
       - "80:80"
-      - "8443:8443"
+      - "443:443"
+      - "8443:8443" # tương thích agent/client/node Tailscale đã phát hành với URL :8443
     environment:
       HEADSCALE_DOMAIN: ${HEADSCALE_DOMAIN:?cần HEADSCALE_DOMAIN trong .env}
+      DERP_DOMAIN: ${DERP_DOMAIN:?cần DERP_DOMAIN trong .env}
       PC_CLOUD_PROXY_SECRET: ${PC_CLOUD_PROXY_SECRET:-}
       PC_SERVER_DOMAIN: ${PC_SERVER_DOMAIN:-server.pc-gaming.cloud}
+      PC_LANDING_DOMAIN: ${PC_LANDING_DOMAIN:-pc-gaming.cloud}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -47,23 +52,18 @@ services:
       dockerfile: derper.Dockerfile
     container_name: derper
     restart: unless-stopped
-    network_mode: host # cần nghe trực tiếp TCP 443 (DERP + tự xin cert) và UDP 3478 (STUN)
+    network_mode: host # STUN (UDP 3478) phải nghe trực tiếp trên IP công khai; HTTP DERP nghe 3340 cho Caddy gọi vào
     environment:
       DERP_DOMAIN: ${DERP_DOMAIN:?cần DERP_DOMAIN trong .env}
     command:
       - -hostname=${DERP_DOMAIN:?cần DERP_DOMAIN trong .env}
-      - -a=:443
-      - -http-port=-1 # tắt cổng HTTP riêng của derper (mặc định :80) — cổng 80 đã dành cho
-      # caddy tự xin cert cho HEADSCALE_DOMAIN, 2 container cùng host network không thể cùng
-      # giữ cổng 80. derper vẫn xin được cert Let's Encrypt cho DERP_DOMAIN qua TLS-ALPN-01
-      # (autocert tự thương lượng qua cổng 443 đang mở, không cần cổng 80) — thiết kế phòng
-      # ngừa theo tài liệu autocert, CHƯA có log thật xác nhận xin cert thành công theo cách này.
+      # Plain HTTP sau Caddy (từ 2026-12-22): cổng khác 443 nên derper không bật TLS, không tự xin
+      # cert; Caddy giữ cert cho DERP_DOMAIN và chuyển tiếp HTTP Upgrade "DERP" (xem Caddyfile).
+      # Cổng 3340 không mở trên security group — chỉ Caddy (cùng máy) gọi được.
+      - -a=:3340
+      - -http-port=-1 # tắt cổng HTTP phụ (mặc định :80): cổng 80 là của Caddy (ACME HTTP-01)
       - -stun=true
       - -stun-port=3478
-      - -certmode=letsencrypt
-      - -certdir=/var/lib/derper/certs
-    volumes:
-      - ./derper-certs:/var/lib/derper/certs
 
 volumes:
   caddy_data:
