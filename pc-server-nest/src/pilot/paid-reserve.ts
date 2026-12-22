@@ -2,6 +2,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Quote, Rentals } from '../billing/rentals';
 import { PilotError } from './transaction';
 
+// Mỗi lần giữ máy rồi bỏ là chủ máy phải vào xác nhận dọn. Cho phép 2 máy, để gặp máy lỗi vẫn đổi được máy
+// khác, nhưng một ví nhỏ không khóa được cả đội máy bằng cách giữ rồi hủy lần lượt.
+const maxAwaitingCleanup = 2;
+
 // Chuẩn bị giữ máy trả tiền: kiểm tra giá và số dư rồi tạo lượt (pilot_grants) riêng cho lần thuê này,
 // để phần giữ máy, ghép nối và cấp khóa Headscale phía sau chạy y như lượt thử. Gọi trong transaction
 // của step(): bước sau lỗi thì lượt cũng mất theo. undefined: app gửi lại yêu cầu đã giữ máy thành công.
@@ -19,6 +23,9 @@ export function openPaidGrant(db: DatabaseSync, rentals: Rentals, input: {
   }
   if (db.prepare(`SELECT 1 FROM pilot_grants g LEFT JOIN pilot_sessions s USING(renter,agent)
     WHERE g.renter=? AND g.agent=? AND coalesce(s.deadline,0)=0`).get(renter, agent)) throw new PilotError(409, 'free trial still available on this PC');
+  const { waiting } = db.prepare(`SELECT count(*) AS waiting FROM rentals r JOIN pilot_leases l USING(attempt)
+    WHERE r.renter=? AND r.started_ms=0 AND l.phase IN ('cleanup','dirty')`).get(discord)!;
+  if (Number(waiting) >= maxAwaitingCleanup) throw new PilotError(409, 'too many PCs awaiting cleanup');
   const quote = rentals.quote(discord, agent, minutes, price, now);
   db.prepare('DELETE FROM pilot_sessions WHERE renter=? AND agent=?').run(renter, agent);
   db.prepare('INSERT INTO pilot_grants VALUES(?,?,?) ON CONFLICT(renter,agent) DO UPDATE SET minutes=excluded.minutes').run(renter, agent, minutes);

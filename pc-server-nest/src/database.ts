@@ -25,6 +25,9 @@ export class Database implements OnApplicationShutdown {
         // pilot_pcs.created: lúc agent đăng ký (giây), để dọn PC chưa ai kích hoạt.
         const pcColumns = new Set(this.connection.prepare('PRAGMA table_info(pilot_pcs)').all().map((column) => column.name));
         if (!pcColumns.has('created')) this.connection.exec('ALTER TABLE pilot_pcs ADD COLUMN created INTEGER NOT NULL DEFAULT 0');
+        // metrics.encoding: xem src/billing/encoder-signal.ts. Dòng cũ để trống, nghĩa là không biết.
+        const metricColumns = new Set(this.connection.prepare('PRAGMA table_info(metrics)').all().map((column) => column.name));
+        if (!metricColumns.has('encoding')) this.connection.exec('ALTER TABLE metrics ADD COLUMN encoding INTEGER');
         // Giá thuê là số nguyên VND; trước đây form nhận cả số lẻ.
         this.connection.exec('UPDATE pilot_pcs SET price=round(price) WHERE price<>round(price)');
         this.connection.exec('COMMIT');

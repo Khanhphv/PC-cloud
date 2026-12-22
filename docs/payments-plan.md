@@ -110,7 +110,7 @@ Danh sách trả `{items, next}`, 50 dòng một trang; trang sau gọi `?before
 | Bấm Kết thúc phiên | Kết thúc ngay (đã có) | Lúc server nhận yêu cầu |
 | Bấm Kết thúc nhưng app không gọi được server | App ngắt stream ngay, lưu yêu cầu xuống máy và gửi lại tới khi được, kể cả ở lần mở app sau | `used_until`, tức lúc stream ngắt, không phải lúc yêu cầu tới nơi |
 | Thoát stream | App hỏi: **Kết thúc phiên** / **Giữ máy** / Chơi tiếp | Kết thúc: ngay. Giữ máy: tới khi bấm Kết thúc hoặc hết giờ |
-| Tắt app, sập máy, rớt mạng, không trả lời câu hỏi | Mất nhịp 10 phút **và** `enc_sessions` ở mức nền suốt 10 phút đó → tự kết thúc. Mở lại app trước đó thì chơi tiếp | `used_until`; **10 phút chờ không tính tiền** |
+| Tắt app, sập máy, rớt mạng, không trả lời câu hỏi | Mất nhịp 10 phút **và** `enc_sessions` bằng 0 suốt 10 phút đó → tự kết thúc. Mở lại app trước đó thì chơi tiếp | `used_until`; **10 phút chờ không tính tiền** |
 | **App mất đường tới server nhưng vẫn đang chơi** | `enc_sessions` cao hơn mức nền → **không ngắt, không hiện lỗi chặn màn hình**. App chỉ báo nhỏ "mất kết nối tới PC Cloud, bạn vẫn chơi bình thường" và tự nối lại | Phần đã chơi thật; thoát trong lúc mất kết nối vẫn dừng tính đúng lúc stream ngắt |
 | Host mất mạng hoặc hỏng, app cũng không stream được | Không ngắt được từ xa; host tự ngắt khi hết hạn hoặc khi nối lại | `used_until`, phần còn lại tự trả về ví, không cần khách khiếu nại. Đánh dấu cho quản trị xem |
 | Host mất mạng nhưng app vẫn báo `streaming` | Không ngắt | Tiếp tục |
@@ -121,7 +121,7 @@ Danh sách trả `{items, next}`, 50 dòng một trang; trang sau gọi `?before
 - Mốc thời gian luôn là giờ server, không nhận giờ do app gửi: yêu cầu Kết thúc tới trễ vẫn đúng tiền nhờ `used_until`.
 - Khách xem được trên app và web: phút đã dùng, phút không tính, lý do dừng.
 - Lịch sử thuê ghi lý do dừng: khách kết thúc, tự kết thúc do mất kết nối, hết giờ, quản trị ngắt.
-- **Máy chủ (P3):** `POST /api/v1/pilot/session/alive?attempt=&state=`; `rentals` thêm `alive_ms`, `used_until`, `holding`, `enc_base`; timer 30 giây kết thúc phiên bằng đúng đường của `end` rồi gọi `settleRentals`. Lấy `enc_sessions` lớn nhất của mọi GPU NVIDIA trong `metrics.raw`, không chỉ GPU đầu. Server vừa khởi động lại thì đếm lại đủ 10 phút, và khoảng server tắt không làm khách bị ngắt. Chỉ áp dụng cho phiên trả tiền, lượt thử và app cũ giữ nguyên.
+- **Máy chủ (P3):** `POST /api/v1/pilot/session/alive?attempt=&state=`; `rentals` thêm `alive_ms`, `used_until`, `holding`, `enc_base`; timer 30 giây kết thúc phiên bằng đúng đường của `end` rồi gọi `settleRentals`. Tổng `enc_sessions` của mọi GPU được tính lúc nhận số liệu và lưu vào cột `metrics.encoding`; dữ liệu sai dạng thì để trống (không biết), không làm hỏng việc chốt tiền. Server vừa khởi động lại thì đếm lại đủ 10 phút, và khoảng server tắt không làm khách bị ngắt. Chỉ áp dụng cho phiên trả tiền, lượt thử và app cũ giữ nguyên.
 - **API cho app (đã có từ P3):**
   - `GET /pilot/wallet` → `{balance, held, available}`; `GET /pilot/session?catalog=1` có thêm `wallet` và `offers[].paid` (thuê trả tiền được không).
   - `reserve` nhận `minutes` + `price`; gửi lại cùng yêu cầu thì trả đúng lần giữ máy cũ. Mã lỗi: 400 sai thời lượng, 402 thiếu tiền, 409 còn lại.
@@ -129,7 +129,9 @@ Danh sách trả `{items, next}`, 50 dòng một trang; trang sau gọi `?before
 - **Cách tính `used_until` (`src/billing/rentals.ts`):** nhịp app trong 45 giây trước lúc dừng thì tính tới đúng lúc dừng, không thì tới bằng chứng cuối. Tự kết thúc cần đủ mẫu GPU suốt 10 phút (≥ 75% số mẫu, mẫu cuối trong 60 giây).
 - **Giới hạn đã biết của P3:**
   - `used_until` là một mốc, không cộng từng đoạn: mất kết nối 5 phút rồi vào chơi tiếp thì 5 phút đó vẫn tính tiền.
-  - Chủ máy bật quay màn hình **sau** khi khách đã giữ máy thì server tưởng khách còn chơi: không tự kết thúc, và tính tiền tiếp. Số liệu GPU do máy của chủ máy gửi nên chủ máy gian lận được; quản trị hoàn tiền bằng tay (P4).
+  - Chủ máy bật quay màn hình **sau** khi khách đã giữ máy thì server tưởng khách còn chơi: không tự kết thúc, và tính tiền tiếp. Chủ máy **đang quay sẵn** lúc khách giữ máy thì server không phân biệt được: không tự kết thúc, phần mất nhịp không tính tiền, phiên bị đánh dấu. Số liệu GPU do máy của chủ máy gửi nên chủ máy gian lận được; quản trị hoàn tiền bằng tay (P4).
+  - Mỗi người chỉ được có 2 máy đã giữ rồi bỏ khi chưa lên hình mà chủ máy chưa dọn; máy thứ 3 trả 409 `too many PCs awaiting cleanup`. Để một ví nhỏ không khóa được cả đội máy.
+  - Lịch sử lượt miễn phí chỉ có lần gần nhất ở mỗi máy, và mất khi thuê trả tiền chính máy đó.
   - Đồng hồ host chậm quá 2 phút thì không đọc được tín hiệu GPU mới, PC đó không thuê trả tiền được.
 - **App (P6):** nhịp báo phải chạy ở luồng nền như `PilotApi::submitFrame`, vì vòng lặp SDL chiếm luồng chính và Qt dừng xử lý trong lúc stream.
 - **Phải kiểm trên Windows thật trước khi bật:** Sunshine đang stream thì `enc_sessions` ≥ 1, thoát stream hoặc rút mạng khách thì về 0 sau bao lâu. Không đúng như vậy thì chỉ dựa vào nhịp của app để tính tiền, và tắt phần tự kết thúc.
@@ -164,7 +166,7 @@ Xong hết thì review độc lập bằng subagent Opus, trọng tâm là cộn
 - Webhook sai chữ ký/quá giờ bị chặn; gửi trùng và webhook + đối soát cùng giao dịch chỉ cộng một lần; sai mã vào hàng chờ.
 - Hai yêu cầu giữ máy đồng thời không tiêu quá số dư; giá đổi giữa chừng bị chặn.
 - Đủ 4 dòng ở bảng chốt tiền, chốt lặp lại không đổi kết quả, khởi động lại server giữa phiên vẫn chốt đúng.
-- Tự kết thúc chỉ khi mất nhịp đủ 10 phút và `enc_sessions` ở mức nền; không ngắt khi `enc_sessions` cao hơn mức nền, đang Giữ máy, host mất mạng, hoặc server vừa khởi động lại.
+- Tự kết thúc chỉ khi mất nhịp đủ 10 phút và `enc_sessions` bằng 0; không ngắt khi `enc_sessions` lớn hơn 0, đang Giữ máy, host mất mạng, hoặc server vừa khởi động lại.
 - App mất server mà vẫn chơi: không ngắt; Kết thúc tới trễ chỉ tính tới lúc stream ngắt; 10 phút chờ không tính tiền; chủ máy quay màn hình từ trước không bị tính là khách đang chơi; host mất mạng thì tiền thừa tự về ví.
 - Hủy không để lại lượt miễn phí; thuê trả tiền không làm mất lượt thử; thu hồi rồi mời lại giữ nguyên số dư.
 - Người thuê A không đọc được ví/lịch sử của B; tài khoản chỉ có vai trò chủ máy bị 403 ở API người thuê.

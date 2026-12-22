@@ -90,6 +90,9 @@ export class PilotSessions {
     if (trial.agent && trial.trialRenter) {
       this.db.prepare('DELETE FROM pilot_grants WHERE renter=? AND agent=?').run(trial.trialRenter, trial.agent);
     }
+    // Đã từng thuê trả tiền ở PC này: dòng phiên cũ (có hạn) sẽ làm lượt thử bị coi là đã dùng. Lịch sử ở rentals.
+    this.db.prepare(`DELETE FROM pilot_sessions WHERE renter=? AND agent=?
+      AND EXISTS(SELECT 1 FROM rentals r WHERE r.attempt=pilot_sessions.attempt AND r.status<>'held')`).run(renter, agent);
     this.db.prepare(`INSERT INTO pilot_signup_trials(discord,renter,agent)
       SELECT discord_id,renter,? FROM pilot_discord_accounts WHERE renter=?
       ON CONFLICT(discord) DO UPDATE SET renter=excluded.renter, agent=excluded.agent`).run(agent, renter);

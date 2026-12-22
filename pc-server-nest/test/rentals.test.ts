@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { AgentSocket } from '../src/agent-socket';
 import { Database } from '../src/database';
+import { encoderSessions } from '../src/billing/encoder-signal';
 import { rentalCost, Rentals } from '../src/billing/rentals';
 import { PilotAccounts } from '../src/pilot/pilot-accounts';
 import { PilotLeases } from '../src/pilot/pilot-leases';
@@ -41,6 +44,12 @@ test('reserving holds the full price and refuses anything the renter cannot or s
   assert.equal((await reserve(60, won.agent)).body.attempt, won.attempt);
   assert.equal((await reserve(30, won.agent)).status, 409);
   assert.equal((await wallet()).held, 12_000);
+
+  // Phiên đã dừng nhưng host chưa xác nhận thì tiền vẫn giữ: không dùng chính số tiền đó thuê máy khác.
+  s.ack(won.agent);
+  assert.equal((await renter('/session/frame?attempt=' + won.attempt)).status, 200);
+  assert.equal((await renter('/session/end?attempt=' + won.attempt)).body.rental.status, 'held');
+  assert.equal((await reserve(60, won.agent === 'host-1' ? 'host-2' : 'host-1')).status, 402);
 });
 
 test('canceling or never getting a picture returns the money and leaves no free session behind', async (t) => {
@@ -153,14 +162,30 @@ test('a renter who may still be playing is never cut off', async (t) => {
   assert.equal(s.row(attempt).status, 'held');
 });
 
-test('an owner already recording the screen does not count as the renter playing', async (t) => {
+test('while the owner is recording the server cannot tell, so it neither cuts nor charges the renter', async (t) => {
   const s = await server(t);
   s.feed('host-1', 1, 0, 1);
   const attempt = await s.play(60);
   s.rewind(attempt, 19.9, 12);
+  // Chủ máy tắt quay còn khách vẫn chơi, hoặc khách đã thoát còn chủ máy vẫn quay: số liệu giống hệt nhau.
+  s.db().prepare('DELETE FROM metrics').run();
   s.feed('host-1', 12, 0, 1);
   s.tick();
-  assert.deepEqual([s.row(attempt).end_reason, s.row(attempt).used_minutes], ['lost', 8]);
+  assert.equal(s.row(attempt).status, 'held');
+  s.db().prepare('UPDATE rentals SET until_ms=? WHERE attempt=?').run(Date.now() - 1, attempt);
+  s.tick();
+  assert.deepEqual([s.row(attempt).end_reason, s.row(attempt).used_minutes, s.row(attempt).flagged], ['expired', 8, 1]);
+  s.db().prepare('DELETE FROM pilot_leases').run();
+
+  // Không còn gì mã hóa thì chắc chắn đã thoát, dù lúc giữ máy chủ máy đang quay.
+  s.db().prepare('DELETE FROM metrics').run();
+  s.feed('host-1', 1, 0, 1);
+  const gone = await s.play(60);
+  s.rewind(gone, 19.9, 12);
+  s.db().prepare('DELETE FROM metrics').run();
+  s.feed('host-1', 12, 0, 0);
+  s.tick();
+  assert.equal(s.row(gone).end_reason, 'lost');
 });
 
 test('a late End charges only until the stream stopped, and a dead host only what was played', async (t) => {
@@ -268,4 +293,86 @@ test('with payments off paid rentals are refused and the app sees nothing new', 
 
 test('price is rounded up to the next dong and never exceeds the hold', () => {
   assert.deepEqual([rentalCost(12_000, 60), rentalCost(10_000, 1), rentalCost(9_999, 30), rentalCost(1, 1)], [12_000, 167, 5_000, 1]);
+});
+
+test('broken GPU numbers from one PC never hide other PCs or lock the renter\'s money', async (t) => {
+  const s = await server(t, { pcs: ['host-1', 'host-2'] });
+  const nested = '['.repeat(3000) + ']'.repeat(3000);
+  const broken = ['{"gpus":[{"enc_sessions":0},"x"]}', `{"gpus":[{"enc_sessions":0},{"enc_sessions":1,"x":${nested}}]}`,
+    '{"gpus":[{"enc_sessions":9e18}]}', '{"gpus":[{"enc_sessions":-1}]}', '{"gpus":[{"enc_sessions":0},{"enc_sessions":"1"}]}'];
+  const send = async (data: string) => {
+    const count = () => Number(s.db().prepare("SELECT count(*) AS n FROM metrics WHERE agent_id='host-2'").get()!.n);
+    const before = count();
+    s.agents.get('host-2')!.send(`{"type":"metrics","ts":${Math.floor(Date.now() / 1000)},"data":${data}}`);
+    for (let i = 0; count() === before; i++) {
+      assert.ok(i < 100, 'số liệu phải được lưu: ' + data.slice(0, 60));
+      await delay(10);
+    }
+  };
+  s.db().prepare("DELETE FROM metrics WHERE agent_id='host-2'").run();
+  for (const data of broken) await send(data);
+  const catalog = await s.renter('/session?catalog=1', 'GET');
+  assert.equal(catalog.status, 200);
+  assert.equal(catalog.body.offers.find((offer: { agent: string }) => offer.agent === 'host-1').paid, true);
+
+  // Đang thuê mà host bắt đầu gửi số hỏng, app đã mất server: vẫn kết thúc và trả phần dư được.
+  s.feed('host-2', 1, 0, 0);
+  const held = await s.reserve(60, 'host-2');
+  assert.equal(held.status, 200, String(held.body));
+  s.ack('host-2');
+  await s.renter('/session/frame?attempt=' + held.body.attempt);
+  s.ack('host-2');
+  s.rewind(held.body.attempt, 19.9, 5);
+  for (const data of broken) await send(data);
+  s.tick();
+  assert.equal((await s.renter('/session/end?attempt=' + held.body.attempt)).status, 200);
+  assert.equal((await s.wallet()).held, 0);
+});
+
+test('the GPU signal counts every encoder of the machine', () => {
+  assert.equal(encoderSessions([{ enc_sessions: 1 }, { enc_sessions: 2 }]), 3);
+  assert.equal(encoderSessions([{ enc_sessions: 0 }]), 0);
+  assert.equal(encoderSessions([{ enc_sessions: 0 }, { name: 'iGPU' }]), 0);
+  for (const unknown of [undefined, null, [], [{}], 'x', [null], [{ enc_sessions: 0 }, 'x'], [{ enc_sessions: 1.5 }], [{ enc_sessions: 1001 }]]) {
+    assert.equal(encoderSessions(unknown), null, JSON.stringify(unknown));
+  }
+});
+
+test('holding a PC whose host has died is not charged', async (t) => {
+  const s = await server(t);
+  const attempt = await s.play(60);
+  s.rewind(attempt, 49.9, 30);
+  s.db().prepare('DELETE FROM metrics').run();
+  s.agents.get('host-1')!.terminate();
+  for (let i = 0; s.app().get(AgentSocket).isOnline('host-1') && i < 200; i++) await delay(10);
+  assert.equal((await s.renter('/session/alive?state=holding&attempt=' + attempt)).status, 200);
+  s.tick();
+  const { used_minutes, end_reason } = (await s.renter('/session/end?attempt=' + attempt)).body.rental;
+  assert.deepEqual([used_minutes, end_reason, s.row(attempt).flagged], [20, 'end', 1]);
+});
+
+test('a free trial still works on a PC that was rented for money first', async (t) => {
+  const s = await server(t, { openSignup: true });
+  const paid = await s.play(60);
+  assert.equal((await s.renter('/session/end?attempt=' + paid)).status, 200);
+  s.db().prepare('DELETE FROM pilot_leases').run();
+  const free = await s.renter('/session/reserve?agent=host-1');
+  assert.equal(free.status, 200, String(free.body));
+  assert.deepEqual([free.body.minutes, free.body.rental], [10, undefined]);
+  assert.equal(s.row(paid).status, 'settled', 'biên nhận lần trả tiền vẫn còn');
+});
+
+test('one wallet cannot take the whole fleet out of service by reserving and canceling', async (t) => {
+  const s = await server(t, { pcs: ['host-1', 'host-2', 'host-3'] });
+  const giveUp = async (agent: string) => {
+    const held = await s.reserve(30, agent);
+    if (held.status === 200) await s.renter('/session/cancel?attempt=' + held.body.attempt);
+    return held;
+  };
+  assert.equal((await giveUp('host-1')).status, 200);
+  assert.equal((await giveUp('host-2')).status, 200, 'máy đầu lỗi thì vẫn thử được máy khác');
+  const third = await giveUp('host-3');
+  assert.deepEqual([third.status, third.body.trim()], [409, 'too many PCs awaiting cleanup']);
+  s.db().prepare("DELETE FROM pilot_leases WHERE agent='host-1'").run();
+  assert.equal((await giveUp('host-3')).status, 200, 'chủ máy dọn xong thì thuê tiếp được');
 });

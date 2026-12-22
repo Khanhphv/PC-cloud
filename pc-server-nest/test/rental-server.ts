@@ -68,10 +68,8 @@ export async function server(t: TestContext, options: { payments?: boolean; open
   // Số liệu GPU như agent gửi: 15 giây một mẫu, trong khoảng [from, to] phút trước.
   const feed = (agent: string, from: number, to: number, encoding: number | null) => {
     const now = Math.floor(Date.now() / 1000);
-    const insert = db().prepare('INSERT INTO metrics(agent_id,ts,recv_at,raw) VALUES(?,?,?,?)');
-    // GPU thứ hai mới là GPU đang mã hóa: phải xét mọi GPU, không chỉ GPU đầu.
-    const raw = JSON.stringify(encoding === null ? {} : { gpus: [{ index: 0, enc_sessions: 0 }, { index: 1, enc_sessions: encoding }] });
-    for (let ts = now - from * 60 + 1; ts <= now - to * 60; ts += 15) insert.run(agent, ts, now, raw);
+    const insert = db().prepare("INSERT INTO metrics(agent_id,ts,recv_at,raw,encoding) VALUES(?,?,?,'{}',?)");
+    for (let ts = now - from * 60 + 1; ts <= now - to * 60; ts += 15) insert.run(agent, ts, now, encoding);
   };
   const agents = new Map<string, WebSocket>();
   db().prepare('INSERT INTO pilot_owners VALUES(?)').run(ownerId);

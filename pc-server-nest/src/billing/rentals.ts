@@ -93,7 +93,9 @@ export class Rentals {
     const rental = this.find(attempt);
     if (rental?.renter !== discord || (rental.status === 'held' && !rental.started_ms)) throw new PilotError(409, 'stale attempt');
     if (rental.status !== 'held' || rental.ended_ms || now >= rental.until_ms) throw new PilotError(410, 'session ended');
-    this.db.prepare('UPDATE rentals SET alive_ms=?1,used_until=?1,holding=?2 WHERE attempt=?3').run(now, Number(state === 'holding'), attempt);
+    // Giữ máy: app ở ngoài stream nên không biết host còn sống không, observe() mới tính tiền phần này.
+    this.db.prepare('UPDATE rentals SET alive_ms=?1,used_until=CASE WHEN ?2 THEN used_until ELSE ?1 END,holding=?2 WHERE attempt=?3')
+      .run(now, Number(state === 'holding'), attempt);
     return { status: 'active', deadline: rental.until_ms };
   }
 
@@ -132,13 +134,13 @@ export class Rentals {
     if (used > rental.used_until) this.db.prepare('UPDATE rentals SET used_until=? WHERE attempt=?').run(used, attempt);
   }
 
-  // Khách đã thoát: 10 phút không có nhịp app và GPU ở mức nền suốt 10 phút đó. since: lúc server khởi
+  // Khách đã thoát: 10 phút không có nhịp app và GPU không mã hóa gì suốt 10 phút đó. since: lúc server khởi
   // động, để khoảng server tắt không bị tính là khách im lặng.
   lost(attempt: string, since: number, now = Date.now()): boolean {
     const rental = this.find(attempt);
     if (rental?.status !== 'held' || !rental.confirmed || rental.ended_ms || rental.holding) return false;
     return now - Math.max(rental.alive_ms, rental.used_until, since) >= lostAfterMs &&
-      encoderIdle(this.db, rental.agent, rental.enc_base, now - lostAfterMs, now);
+      encoderIdle(this.db, rental.agent, now - lostAfterMs, now);
   }
 
   open(): Array<{ attempt: string; agent: string }> {
@@ -162,7 +164,7 @@ export class Rentals {
   }
 
   private usedUntil(rental: Rental, ended: number): number {
-    if (ended - rental.alive_ms <= freshMs || (rental.holding && ended - rental.used_until <= freshMs)) return ended;
+    if (ended - (rental.holding ? rental.used_until : rental.alive_ms) <= freshMs) return ended;
     return Math.min(ended, Math.max(rental.used_until, lastEncoding(this.db, rental.agent, rental.enc_base, rental.used_until, ended)));
   }
 

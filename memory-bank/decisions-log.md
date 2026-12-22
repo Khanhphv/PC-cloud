@@ -4,6 +4,7 @@
 
 ## 2026-12-22
 
+- **Review độc lập server P1–P4 (Opus) và đã sửa hết 7 mục:** số liệu GPU sai dạng từ một PC làm hỏng danh sách máy và kẹt tiền giữ (giờ tính lúc nhận, cột `metrics.encoding`); Giữ máy khi host chết không còn bị tính tiền; chủ máy đang quay màn hình thì không ngắt khách; lượt thử dùng được sau khi thuê trả tiền; tối đa 2 máy giữ-rồi-bỏ chưa dọn.
 - **P5 xong (Claude, `feat/payments`):** web có khu người thuê `/app/me` (ví, nạp QR, lịch sử), trang Tài chính của quản trị, trang Doanh thu của chủ máy, hoàn tiền trong khung phiên. Câu chữ và menu về tiền theo công tắc thanh toán (`/api/web/info` thêm `payments`).
 - **Người dùng đổi cách làm:** làm hết P5–P7 liền mạch, sau mỗi task một subagent review rồi sửa. Commit trên nhánh, chưa push, chưa merge.
 - **P4 xong (Claude, `feat/payments`):** API web cho 3 vai trò: người thuê xem ví và lịch sử, chủ máy xem doanh thu, quản trị gán giao dịch, điều chỉnh, hoàn tiền, ghi nhận trả chủ máy. Hoàn tiền trừ phần chủ máy theo đúng tỷ lệ, công nợ được phép âm. Chưa có giao diện.

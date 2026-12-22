@@ -28,9 +28,14 @@ export function fromWebhook(data: Fields, account: string): BankTransfer | undef
 
 export function fromApi(data: Fields, account: string): BankTransfer | undefined {
   return transfer({
-    source: 'api', externalId: data.id, incoming: data.transfer_type === 'in', account: data.account_number, amount: data.amount_in,
+    source: 'api', externalId: data.id, incoming: data.transfer_type === 'in', account: data.account_number, amount: apiAmount(data.amount_in),
     reference: data.reference_number, content: data.transaction_content, code: data.code, bank: data.bank_brand_name, paidAt: data.transaction_date,
   }, account);
+}
+
+// API có thể trả số tiền dạng chuỗi "50000.00". Phần lẻ khác 0 thì để nguyên cho transfer() báo sai dạng.
+function apiAmount(value: unknown): unknown {
+  return typeof value === 'string' && /^\d{1,13}(\.0+)?$/.test(value) ? Number(value) : value;
 }
 
 function transfer(raw: Fields & { source: BankTransfer['source'] }, account: string): BankTransfer | undefined {

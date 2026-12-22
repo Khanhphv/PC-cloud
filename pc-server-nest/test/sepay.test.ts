@@ -138,6 +138,8 @@ test('outgoing money and other accounts are ignored, malformed transfers are err
   const tx = { n: 1, amount: 50_000, content: 'x' };
   assert.equal(fromWebhook(hook({ ...tx, out: true }), account), undefined);
   assert.equal(fromApi(item({ ...tx, account: '999' }), account), undefined);
+  assert.equal(fromApi({ ...item(tx), amount_in: tx.amount + '.00' }, account)!.amount, tx.amount, 'API trả số tiền dạng chuỗi');
+  for (const amount of ['50000.5', '-1', '5e4', '']) assert.throws(() => fromApi({ ...item(tx), amount_in: amount }, account), /amount/);
   for (const change of [{ transferAmount: 0 }, { transferAmount: 1.5 }, { transferAmount: '50000' }, { id: null }, { transactionDate: 'hôm qua' }]) {
     assert.throws(() => fromWebhook({ ...hook(tx), ...change }, account), JSON.stringify(change));
   }
