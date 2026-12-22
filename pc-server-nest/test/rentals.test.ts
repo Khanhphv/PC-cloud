@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AgentSocket } from '../src/agent-socket';
+import { Telemetry } from '../src/telemetry';
+import { freeStart } from '../web/src/lib/money';
 import { Database } from '../src/database';
 import { encoderSessions } from '../src/billing/encoder-signal';
 import { rentalCost, Rentals } from '../src/billing/rentals';
@@ -128,6 +130,7 @@ test('a renter who vanished is ended after 10 quiet minutes and does not pay for
   const s = await server(t);
   const attempt = await s.play(60);
   s.rewind(attempt, 19.9, 12);
+  s.feed('host-1', 19.8, 12, 1);
   s.feed('host-1', 12, 0, 0);
   s.tick(Date.now() - 5 * minute);
   assert.equal(s.row(attempt).status, 'held', 'server vừa khởi động lại: đếm lại đủ 10 phút');
@@ -183,6 +186,7 @@ test('while the owner is recording the server cannot tell, so it neither cuts no
   const gone = await s.play(60);
   s.rewind(gone, 19.9, 12);
   s.db().prepare('DELETE FROM metrics').run();
+  s.feed('host-1', 19.8, 12, 2);
   s.feed('host-1', 12, 0, 0);
   s.tick();
   assert.equal(s.row(gone).end_reason, 'lost');
@@ -397,6 +401,7 @@ test('reconnecting restarts the 10 quiet minutes', async (t) => {
     const attempt = await s.play(60);
     s.db().prepare('DELETE FROM metrics').run();
     s.rewind(attempt, 20, 11);
+    s.feed('host-1', 19.8, 11, 1);
     s.feed('host-1', 11, 0, 0);
     if (resume) await s.renter('/session/resume?attempt=' + attempt);
     s.tick();
@@ -485,4 +490,62 @@ test('sessions carry the server clock and names without markup', async (t) => {
   assert.equal((await s.renter('/session/alive?state=holding&attempt=' + attempt)).status, 200);
   const ended = (await s.renter('/session/end?attempt=' + attempt)).body;
   assert.ok(ended.now > 0 && ended.rental.holding);
+});
+
+test('numbers from a PC whose clock runs fast never count as playing', async (t) => {
+  for (const fast of [0, 60]) {
+    const s = await server(t);
+    const attempt = await s.play(60);
+    s.rewind(attempt, 50, 40); // chơi 10 phút, rồi PC mất mạng 40 phút
+    const now = Math.floor(Date.now() / 1000);
+    // Nối lại, agent gửi bù: mẫu ngay sau lúc rớt mạng Sunshine chưa kịp dừng.
+    for (let k = 0; k < 160; k++) {
+      s.app().get(Telemetry).receive('host-1', { type: 'metrics', ts: now - 40 * 60 + k * 15 + fast * 60, data: { gpus: [{ enc_sessions: k ? 0 : 1 }] } }, '');
+    }
+    s.tick();
+    await s.renter('/session/end?attempt=' + attempt);
+    assert.ok(Number(s.row(attempt).used_minutes) <= 11, `lệch ${fast} phút: tính ${s.row(attempt).used_minutes} phút`);
+  }
+});
+
+test('a GPU counter that never saw this rental cannot end it', async (t) => {
+  const s = await server(t);
+  const attempt = await s.play(60);
+  s.db().prepare('DELETE FROM metrics').run();
+  s.rewind(attempt, 30, 11); // 19 phút đầu app báo streaming đều
+  s.feed('host-1', 30, 0, 0); // mà GPU vẫn báo 0: máy không dùng NVENC, hoặc nvidia-smi không đọc được
+  s.tick();
+  assert.equal(s.row(attempt).status, 'held');
+  const { rental } = (await s.renter('/session/end?attempt=' + attempt)).body;
+  assert.equal(rental.used_minutes, 20, 'không biết còn chơi hay không thì chỉ tính tới nhịp cuối');
+});
+
+test('the next renter of a PC is not measured against the previous stream', async (t) => {
+  const s = await server(t);
+  const first = await s.play(30);
+  s.db().prepare('DELETE FROM metrics').run();
+  s.feed('host-1', 1.5, 1, 1); // khách trước còn đang stream
+  await s.renter('/session/end?attempt=' + first);
+  s.ack();
+  s.db().prepare('DELETE FROM pilot_leases').run();
+  assert.equal((await s.reserve()).status, 409, 'chưa có số liệu nào sau phiên trước');
+  s.db().prepare('UPDATE rentals SET ended_ms=ended_ms-60000').run();
+  s.db().prepare('UPDATE pilot_sessions SET deadline=deadline-60000 WHERE deadline>0').run();
+  s.feed('host-1', 0.5, 0, 0);
+  assert.equal(s.row((await s.reserve()).body.attempt).enc_base, 0);
+});
+
+test('after canceling a free session another PC can be rented right away', async (t) => {
+  const s = await server(t, { pcs: ['host-1', 'host-2'], openSignup: true });
+  const free = await s.renter('/session/reserve?agent=host-1');
+  assert.equal((await s.renter('/session/cancel?attempt=' + free.body.attempt)).body.status, 'cleanup');
+  assert.equal((await s.reserve(30, 'host-2')).status, 200);
+});
+
+test('a free session that ended early keeps its real start time', () => {
+  const at = 1_800_000_000_000;
+  const row = (deadline: number) => freeStart({ minutes: 10, wait_until: at + 90_000, deadline, phase: '' });
+  assert.equal(row(at + 10 * minute), at);
+  assert.ok(Math.abs(row(at + 5_000) - at) <= 2 * minute);
+  assert.equal(row(0), at + 90_000);
 });

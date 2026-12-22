@@ -283,6 +283,7 @@ export class PilotSessions {
       case 'cancel':
         if (!lease.attempt || lease.attempt !== queryAttempt || lease.attempt !== s.attempt ||
             (lease.phase !== 'armed' && lease.phase !== 'arming')) throw new PilotError(409, 'stale attempt');
+        endSessions(this.db, [s.attempt]);
         this.db.prepare("UPDATE pilot_leases SET phase='cleanup' WHERE attempt=?").run(s.attempt);
         this.events.record(s.attempt, agent, 'client', 'cancel', 'người thuê hủy trước khi có hình');
         this.rentals.finish(s.attempt, 'cancel', now);

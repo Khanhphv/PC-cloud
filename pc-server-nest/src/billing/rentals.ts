@@ -142,7 +142,10 @@ export class Rentals {
     if (rental?.status !== 'held' || !rental.started_ms || rental.ended_ms || rental.holding) return false;
     if (now - Math.max(rental.alive_ms, rental.resumed_ms, rental.used_until, since) < lostAfterMs) return false;
     // Host chưa xác nhận hạn thì app đã đóng stream từ lâu và không trừ đồng nào: chỉ còn việc trả tiền giữ.
-    return !rental.confirmed || encoderIdle(this.db, rental.agent, now - lostAfterMs, now);
+    if (!rental.confirmed) return true;
+    // Trong phiên này GPU phải từng cho thấy khách: máy mà bộ đếm luôn là 0 thì số 0 không nói lên gì.
+    return lastEncoding(this.db, rental.agent, rental.enc_base, rental.started_ms, now) > 0 &&
+      encoderIdle(this.db, rental.agent, now - lostAfterMs, now);
   }
 
   open(): Array<{ attempt: string; agent: string }> {

@@ -115,6 +115,9 @@ export async function server(t: TestContext, options: { payments?: boolean; open
   const reserve = (minutes = 60, agent = 'host-1') => renter(`/session/reserve?agent=${agent}&minutes=${minutes}&price=${price}`);
   // Giữ máy tới lúc có hình; confirm=false: host chưa kịp xác nhận hạn ngắt.
   const play = async (minutes = 60, confirm = true) => {
+    // Phiên trước trên PC này coi như đã xong từ lâu (encoderBase chờ số liệu sau phiên trước).
+    db().prepare("UPDATE rentals SET ended_ms=ended_ms-180000 WHERE status<>'held'").run();
+    db().prepare('UPDATE pilot_sessions SET deadline=deadline-180000 WHERE deadline BETWEEN 1 AND ?').run(Date.now());
     const held = await reserve(minutes);
     assert.equal(held.status, 200, String(held.body));
     ack();

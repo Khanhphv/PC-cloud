@@ -24,9 +24,14 @@ const samples = 'SELECT ts, encoding FROM metrics WHERE agent_id=?1 AND ts>?2 AN
 
 const seconds = (ms: number) => Math.floor(ms / 1000);
 
-// Mức nền hiện tại; undefined: PC không có tín hiệu này (không phải NVIDIA, số liệu cũ, đồng hồ chạy chậm).
+// Mức nền hiện tại; undefined: PC không có tín hiệu này (không phải NVIDIA, số liệu cũ, đồng hồ lệch) hoặc
+// vừa xong phiên trước. Chỉ lấy mẫu từ 15 giây (một nhịp số liệu) sau phiên trước: stream của khách trước mà
+// thành mức nền thì khách sau đang chơi cũng không thấy được.
 export function encoderBase(db: DatabaseSync, agent: string, now: number): number | undefined {
-  const row = db.prepare(`SELECT max(encoding) AS base FROM (${samples})`).get(agent, seconds(now) - 120, seconds(now));
+  const { last } = db.prepare(`SELECT max(coalesce((SELECT max(ended_ms) FROM rentals WHERE agent=?1 AND started_ms>0),0),
+    coalesce((SELECT max(deadline) FROM pilot_sessions WHERE agent=?1 AND deadline<=?2),0)) AS last`).get(agent, now) as { last: number };
+  const row = db.prepare(`SELECT max(encoding) AS base FROM (${samples})`)
+    .get(agent, Math.max(seconds(now) - 120, seconds(last) + 15), seconds(now));
   return row?.base == null ? undefined : Number(row.base);
 }
 

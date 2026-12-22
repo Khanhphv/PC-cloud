@@ -113,9 +113,10 @@ export function freeStatus(free: FreeRow, now = Date.now()): { tone: MoneyTone; 
   return { tone: 'gray', label: free.deadline ? 'Đã kết thúc' : 'Chưa lên hình' };
 }
 
-// Lúc bắt đầu, để xếp chung với phiên trả tiền. Lần chưa lên hình chỉ còn mốc hết hạn chờ.
+// Lúc bắt đầu, để xếp chung với phiên trả tiền. Lần chưa lên hình chỉ còn mốc hết hạn chờ. Kết thúc sớm
+// thì deadline là lúc kết thúc, nên chặn dưới bằng lúc giữ máy (hạn chờ luôn là 2 phút).
 export function freeStart(free: FreeRow): number {
-  return free.deadline ? free.deadline - free.minutes * 60_000 : free.wait_until;
+  return free.deadline ? Math.max(free.deadline - free.minutes * 60_000, free.wait_until - 120_000) : free.wait_until;
 }
 
 // ---- Quản trị ----

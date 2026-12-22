@@ -73,7 +73,7 @@ test('free sessions show as finished to the renter while the owner is still clea
   assert.equal(freeStatus({ ...free, phase: 'running', deadline: now + 1 }, now).label, 'Đang chơi');
   assert.equal(freeStatus({ ...free, phase: 'running', deadline: now }, now).label, 'Đã kết thúc');
   assert.equal(freeStatus({ ...free, phase: 'dirty', deadline: now - 1 }, now).label, 'Đã kết thúc');
-  assert.equal(freeStart({ ...free, deadline: now }), now - 600_000);
+  assert.equal(freeStart({ ...free, deadline: now + 540_000 }), now - 60_000);
   assert.equal(freeStart(free), now);
 });
 

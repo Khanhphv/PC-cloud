@@ -155,5 +155,6 @@ docker pull ghcr.io/khanhphv/pc-server-nest:main && PC_SERVER_IMAGE=ghcr.io/khan
 | Tiền luôn vào chậm đúng chu kỳ đối soát | Webhook không tới. Xem lịch sử webhook trên SePay: lỗi kết nối nghĩa là không gọi được cổng 8443, đặt `SEPAY_POLL_SECONDS=30`; lỗi 401 là khóa ký hai bên khác nhau |
 | Server không khởi động sau khi bật | `docker logs pc-server-nest`, dòng cuối ghi biến còn thiếu hoặc sai |
 | Server tắt quá 3 ngày | Đối soát không quét tới phần cũ hơn, cộng tay theo sao kê ngân hàng |
+| PC đang bật mà app không cho thuê trả tiền | PC phải có GPU NVIDIA, đã đặt giá, và đồng hồ Windows đúng (lệch quá 1 phút là bị loại: bật đồng bộ giờ tự động). Vừa xong phiên trước thì chờ khoảng 30 giây |
 | Khách nói bị trừ quá số phút đã chơi | Mở khung chi tiết phiên, xem các mốc giờ rồi hoàn phần chênh |
 | Log có `BACKUP LỖI: ổ đĩa còn...` | Ổ EC2 sắp đầy. Xử lý ngay: đầy hẳn thì server không ghi được cả tiền nạp |

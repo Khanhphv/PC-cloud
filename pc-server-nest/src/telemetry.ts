@@ -56,7 +56,7 @@ export class Telemetry {
         const ts = Math.min(measured, now);
 
         if (envelope.type === 'metrics') {
-          this.saveMetrics(agentId, data, ts, now);
+          this.saveMetrics(agentId, data, ts, now, measured - now <= 60);
         } else {
           this.saveNetwork(agentId, data, ts);
         }
@@ -129,7 +129,9 @@ export class Telemetry {
       JSON.stringify(data), remote, now, now);
   }
 
-  private saveMetrics(agentId: string, data: Fields, ts: number, now: number) {
+  // clockOk: giờ PC không chạy nhanh. Mẫu "tương lai" bị ghi thành bây giờ, nên không được làm bằng chứng
+  // khách còn chơi: số liệu cũ gửi bù sẽ tính oan. PC lệch giờ vì thế không cho thuê trả tiền được.
+  private saveMetrics(agentId: string, data: Fields, ts: number, now: number, clockOk: boolean) {
     const gpu = Array.isArray(data.gpus) && data.gpus.length ? object(data.gpus[0]) : {};
     this.db.prepare(`
       INSERT INTO metrics(agent_id,ts,recv_at,cpu_pct,ram_pct,gpu_util,gpu_temp,vram_used_mb,
@@ -138,7 +140,7 @@ export class Telemetry {
     `).run(agentId, ts, now, number(data.cpu_pct), number(data.ram_pct), number(gpu.util_pct),
       number(gpu.temp_c), number(gpu.vram_used_mb), number(gpu.enc_sessions), number(data.idle_sec),
       number(data.net_rx_kbps), number(data.net_tx_kbps), number(data.rtt_avg_ms),
-      number(data.rtt_max_ms), number(data.jitter_ms), number(data.ping_loss_pct), JSON.stringify(data), encoderSessions(data.gpus));
+      number(data.rtt_max_ms), number(data.jitter_ms), number(data.ping_loss_pct), JSON.stringify(data), clockOk ? encoderSessions(data.gpus) : null);
   }
 
   private saveNetwork(agentId: string, data: Fields, ts: number) {
