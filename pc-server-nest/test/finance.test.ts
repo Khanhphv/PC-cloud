@@ -226,6 +226,7 @@ test('admins change the platform fee with a reason, see its history, and owners 
   const change = { request: randomUUID(), percent: '2.5', reason: 'khuyến mãi tháng 1' };
   // Bấm hai lần cùng lúc: một dòng.
   assert.deepEqual((await Promise.all([s.admin(url, change), s.admin(url, change)])).map((r) => r.status), [200, 200]);
+  assert.equal((await s.admin(url, { ...change, percent: '4' })).status, 409, 'cùng mã mà khác tỷ lệ: không ghi, không báo thành công');
   assert.equal((await s.admin(url, { request: randomUUID(), percent: 3, reason: 'số thay vì chuỗi' })).status, 200);
 
   const after = (await s.admin('/admin/finance/fees')).body;

@@ -23,7 +23,7 @@ Bật khi đủ cả 5 điều:
    | Biến | Ý nghĩa |
    |---|---|
    | `PC_CLOUD_PAYMENTS=1` | Bật. Thiếu biến nào dưới đây (trừ phí) thì server không khởi động và báo tên biến thiếu |
-   | `PC_CLOUD_PLATFORM_FEE_PERCENT` | Phí nền tảng, **bỏ trống = `1`** (1%). **Chỉ dùng lần đầu bật**: server chép vào bảng `fee_rates` rồi từ đó bỏ qua biến này. Đổi phí ở web (mục Việc thường làm) |
+   | `PC_CLOUD_PLATFORM_FEE_PERCENT` | Phí nền tảng, **bỏ trống = `1`** (1%). **Chỉ được chép vào bảng `fee_rates` khi bật mà bảng còn trống**; đã có dòng (kể cả do quản trị đặt trên web trước khi bật) thì biến này bị bỏ qua. Đổi phí ở web (mục Việc thường làm) |
    | `PC_CLOUD_BANK`, `PC_CLOUD_BANK_ACCOUNT`, `PC_CLOUD_BANK_ACCOUNT_NAME` | Tài khoản nhận tiền, hiện cho khách chuyển khoản |
    | `SEPAY_WEBHOOK_SECRET`, `SEPAY_API_TOKEN` | Khóa tạo ở bước 1 |
    | `SEPAY_POLL_SECONDS` | Chu kỳ đối soát, mặc định `600`. SePay không gọi được cổng 8443 thì đặt `30` |
@@ -47,6 +47,8 @@ Bật khi đủ cả 5 điều:
    Hỏng sau khi chạy lại (kể cả web qua HTTPS không vào được) thì script tự dùng lại `.env` của lần chạy tốt gần nhất. Bản bạn vừa sửa nằm ở `.env.failed` cạnh đó. Nếu log ghi "Lỗi không do .env" thì bản vừa sửa được trả lại chỗ cũ: sửa lỗi kia (thường là Caddy) rồi chạy lại lệnh trên.
 
 5. **Thử bằng tiền thật, số nhỏ:** nạp 10.000 đ từ web `/app/me`. Tiền phải vào ví trong khoảng 1 phút. Vào chậm hơn, đúng lúc đối soát, nghĩa là webhook không tới: xem mục Sự cố.
+
+**Quay về bản trước khi có bảng `fee_rates`** (`deploy.sh` rollback): bản cũ lấy phí từ `PC_CLOUD_PLATFORM_FEE_PERCENT`, không đọc bảng. Trước khi quay lại, đặt biến này bằng tỷ lệ đang áp dụng trên web; phiên giữ máy trong lúc chạy bản cũ sẽ có `fee_id` trống.
 
 **Tắt:** đặt `PC_CLOUD_PAYMENTS=0` rồi chạy lại bước 3 và 4. Số dư và sổ tiền giữ nguyên, bật lại là dùng tiếp. Nên tắt khi không còn phiên trả tiền nào đang chạy.
 

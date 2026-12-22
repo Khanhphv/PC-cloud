@@ -7,6 +7,7 @@ import { freeStart } from '../web/src/lib/money';
 import { Database } from '../src/database';
 import { encoderSessions } from '../src/billing/encoder-signal';
 import { FeeRates } from '../src/billing/fee-rates';
+import { FinanceAdmin } from '../src/billing/finance-admin';
 import { rentalCost, Rentals } from '../src/billing/rentals';
 import { PilotAccounts } from '../src/pilot/pilot-accounts';
 import { PilotLeases } from '../src/pilot/pilot-leases';
@@ -590,4 +591,11 @@ test('changing the platform fee only touches rentals held from then on, never on
   await s.renter('/session/end?attempt=' + second);
   assert.deepEqual([s.row(second).fee, s.row(second).earning], [2_100, 2_100]);
   assert.equal(s.earned(), 3_360 + 2_100);
+
+  // Đổi phí lần nữa rồi hoàn tiền phiên đầu: phần chủ máy trả lại vẫn theo 20% đã chụp (hoàn 2.100 trên 4.200
+  // thì chủ máy trả 1.680 = nửa của 3.360), không theo tỷ lệ mới.
+  fees.set('platform', { request: 'doi-phi-0000000002', bps: 0, reason: 'miễn phí nền tảng', by: 'admin' });
+  s.app().get(FinanceAdmin).refund(first, { request: 'hoan-0000000000000001', amount: 2_100, reason: 'máy lỗi', by: 'admin' });
+  assert.deepEqual([s.row(first).refunded, s.row(first).owner_refunded], [2_100, 1_680]);
+  assert.equal(s.earned(), 3_360 + 2_100 - 1_680);
 });

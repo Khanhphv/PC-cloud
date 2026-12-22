@@ -147,7 +147,7 @@ export function IgnoreForm({ row, onClose, onDone }: { row: BankRow; onClose: ()
 
 export interface AdminRental {
   id: number; attempt: string; name: string; renter: string; owner: string; status: string; price: number; minutes: number; hold: number; used_minutes: number;
-  charged: number; fee: number; earning: number; refunded: number; created_ms: number; started_ms: number; ended_ms: number; end_reason: string; flagged: number;
+  charged: number; fee: number; fee_bps: number; earning: number; refunded: number; created_ms: number; started_ms: number; ended_ms: number; end_reason: string; flagged: number;
 }
 
 export function refundForm(rental: AdminRental): MoneyAction {
@@ -169,14 +169,18 @@ export function FeeForm({ current, onClose, onDone }: { current: number | null; 
   const [retrying] = useState(() => unresolved.has(feePath));
   const badPercent = percentError(percent);
   const badReason = reasonError(reason);
+  // Hiện lại con số sắp áp dụng để gõ nhầm "25" thay vì "2,5" còn kịp thấy trước khi bấm.
+  const next = badPercent ? undefined : formatPercent(Math.round(Number(normalizePercent(percent)) * 100));
   return (
-    <FormModal title="Đổi phí nền tảng" action="Đổi phí" valid={!badPercent && !badReason} success="Đã đổi phí nền tảng" onClose={onClose} onDone={onDone}
+    <FormModal title="Đổi phí nền tảng" action={next ? `Đổi phí thành ${next}` : 'Đổi phí'} valid={!badPercent && !badReason}
+      success={`Đã đổi phí nền tảng thành ${next}`} onClose={onClose} onDone={onDone}
       submit={() => sendOnce(feePath, { percent: normalizePercent(percent), reason: reason.trim() })}>
       <Text fz={13} component="div">
-        Đang áp dụng <b>{current === null ? 'chưa có' : formatPercent(current)}</b> trên tiền thuê, phần còn lại là của chủ máy.
-        Tỷ lệ mới chỉ tính cho phiên giữ máy từ giờ; phiên đang chạy giữ nguyên tỷ lệ lúc giữ máy.
+        {current === null ? 'Chưa có tỷ lệ phí nào: phiên trả tiền chưa giữ máy được tới khi đặt.'
+          : <>Đang áp dụng <b>{formatPercent(current)}</b> trên tiền thuê, phần còn lại là của chủ máy.</>}
+        {' '}Tỷ lệ mới chỉ tính cho phiên giữ máy từ giờ; phiên đang chạy giữ nguyên tỷ lệ lúc giữ máy.
       </Text>
-      {retrying && <Callout tone="yellow">Lần gửi trước chưa rõ đã ghi hay chưa. Gửi lại: nếu đã ghi rồi thì server không ghi thêm.</Callout>}
+      {retrying && <Callout tone="yellow">Lần gửi trước chưa rõ đã ghi hay chưa. Gửi lại <b>đúng tỷ lệ đó</b>: đã ghi rồi thì server không ghi thêm, gửi tỷ lệ khác thì server từ chối.</Callout>}
       <TextInput label="Phí mới (%)" description="Từ 0 đến 100, tối đa 2 số lẻ, ví dụ 1 hoặc 2,5" data-autofocus inputMode="decimal" maxLength={6}
         value={percent} onChange={(event) => setPercent(event.currentTarget.value)} error={percent ? badPercent : undefined} />
       <TextInput label="Lý do" description="Chỉ quản trị đọc được; chủ máy chỉ thấy tỷ lệ mới" maxLength={200} value={reason}

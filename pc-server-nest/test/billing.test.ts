@@ -9,6 +9,7 @@ import { Ledger, LedgerEntry } from '../src/billing/ledger';
 import { paymentsFromEnv } from '../src/billing/payment-settings';
 import { Wallet, walletCodePattern } from '../src/billing/wallet';
 import { Database } from '../src/database';
+import { billingSchema } from '../src/schema';
 import { transaction } from '../src/pilot/transaction';
 import { Settings } from '../src/settings';
 
@@ -192,6 +193,36 @@ test('the fee table is seeded from the environment once, then the environment is
   assert.equal(second.fees.current('platform')!.bps, 2_000);
   assert.equal(second.fees.require('platform').id, seeded.id);
   assert.equal(second.db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 1);
+  second.db.close();
+
+  // Quản trị đặt phí trên web khi thanh toán còn tắt, rồi mới bật: giữ tỷ lệ đã đặt, không chép đè từ cấu hình.
+  const other = join(dir, 'y.db');
+  const paused = new Database(new Settings('test-api', other));
+  new FeeRates(paused, new Settings('test-api', other)).set('platform', { request: 'dat-truoc-0000000001', bps: 50, reason: 'đặt trước khi bật', by: '100' });
+  paused.onApplicationShutdown();
+  const enabled = new Database(new Settings('test-api', other, '', {}, false, { payments: paymentsFromEnv(env) }));
+  t.after(() => { if (enabled.connection.isOpen) enabled.onApplicationShutdown(); });
+  const fees = new FeeRates(enabled, new Settings('test-api', other, '', {}, false, { payments: paymentsFromEnv(env) }));
+  fees.onModuleInit();
+  assert.deepEqual([fees.current('platform')!.bps, enabled.connection.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n], [50, 1]);
+});
+
+test('a database from before the fee table opens with the old rentals untouched and a nullable fee_id', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-fee-old-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'x.db');
+  // Schema cũ: rentals chưa có fee_id (bản gốc trong schema.ts vẫn không có cột này, database.ts mới thêm).
+  const old = new DatabaseSync(path);
+  old.exec(billingSchema.replace(/CREATE TABLE IF NOT EXISTS fee_rates[\s\S]*?\n`?$/m, ''));
+  assert.equal(old.prepare("SELECT count(*) AS n FROM pragma_table_info('rentals') WHERE name='fee_id'").get()!.n, 0);
+  old.prepare(`INSERT INTO rentals(attempt,agent,renter,owner,price,fee_bps,minutes,hold,created_ms,until_ms,enc_base,status)
+    VALUES('cu','host-1','300','200',12000,2000,60,12000,1,1,0,'held')`).run();
+  old.close();
+
+  const { db } = billing(t, path);
+  const row = db.prepare('SELECT fee_bps,fee_id,status FROM rentals WHERE attempt=?').get('cu')!;
+  assert.deepEqual([row.fee_bps, row.fee_id, row.status], [2_000, null, 'held'], 'phiên cũ giữ nguyên tỷ lệ đã chụp, fee_id trống');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 0, 'không bật thanh toán thì không seed');
 });
 
 test('changing a fee appends a row with who and why, once per request, and the table cannot be edited', (t) => {
@@ -202,7 +233,8 @@ test('changing a fee appends a row with who and why, once per request, and the t
   const change = { request: 'req-0123456789abcdef', bps: 150, reason: 'giảm cho tháng khai trương', by: '100' };
   assert.equal(fees.set('platform', change), true);
   assert.equal(fees.set('platform', change), false, 'gửi lại cùng mã thì không ghi thêm');
-  assert.equal(fees.set('platform', { ...change, bps: 300 }), false, 'cùng mã mà khác số cũng không ghi: bấm hai lần không thành hai lần đổi');
+  // Cùng mã mà khác tỷ lệ: lần trước đã ghi 1,5% rồi, báo lỗi thật để web không hiện "đã đổi" trong khi phí vẫn 1,5%.
+  assert.throws(() => fees.set('platform', { ...change, bps: 300 }), { status: 409 });
   const now = fees.current('platform')!;
   assert.deepEqual([now.bps, now.by, now.note], [150, '100', 'giảm cho tháng khai trương']);
   assert.equal(db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 2);

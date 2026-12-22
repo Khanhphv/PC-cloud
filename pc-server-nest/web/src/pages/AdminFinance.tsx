@@ -3,7 +3,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { useState } from 'react';
 import { api } from '../api';
 import { formatShort, formatTime, formatVnd, shortId } from '../lib/format';
-import { bankStatus, endReason, entryLabel, formatPercent, formatSigned, rentalMinutes, rentalMoney, rentalStatus } from '../lib/money';
+import { bankStatus, endReason, entryLabel, formatPercent, formatSigned, PageOf, rentalMinutes, rentalMoney, rentalStatus } from '../lib/money';
 import { PagedFooter, PagedTable, usePaged } from '../paged';
 import { Callout, Column, CopyId, DataTable, Empty, ErrorText, Notice, Page, Pill, SidePanel, Stat, usePoll } from '../ui';
 import { AdminRental, BankRow, CreditForm, FeeForm, IgnoreForm, MoneyAction, MoneyForm, refundForm } from './FinanceForms';
@@ -15,7 +15,7 @@ export interface FinanceSummary {
   wallets_list: WalletRow[]; owners_list: OwnerRow[];
 }
 type Book = 'renter' | 'owner';
-type Open = { kind: 'money'; form: MoneyAction } | { kind: 'credit' | 'ignore'; row: BankRow } | { kind: 'fee' };
+type Open = { kind: 'money'; form: MoneyAction } | { kind: 'credit' | 'ignore'; row: BankRow } | { kind: 'fee'; current: number | null };
 
 const tabs = [
   { value: 'bank', label: 'Giao dịch ngân hàng' }, { value: 'rentals', label: 'Phiên trả tiền' },
@@ -39,7 +39,7 @@ export function FinancePage() {
       {open?.kind === 'money' && <MoneyForm form={open.form} onClose={close} onDone={done} />}
       {open?.kind === 'credit' && <CreditForm row={open.row} onClose={close} onDone={done} />}
       {open?.kind === 'ignore' && <IgnoreForm row={open.row} onClose={close} onDone={done} />}
-      {open?.kind === 'fee' && <FeeForm current={data?.fee_bps ?? null} onClose={close} onDone={done} />}
+      {open?.kind === 'fee' && <FeeForm current={open.current} onClose={close} onDone={done} />}
       <ErrorText>{error}</ErrorText>
       <Notice message={message} onDismiss={() => setMessage(undefined)} />
       {data && !data.enabled && <Callout tone="gray" title="Thanh toán đang tắt">Không nhận tiền nạp và không cho thuê trả tiền. Dữ liệu cũ vẫn xem và xử lý được.</Callout>}
@@ -60,7 +60,7 @@ export function FinancePage() {
           { id: 'active', header: 'Quyền thuê', cell: (w) => w.active ? 'Đang có' : <Pill tone="gray">Đã thu hồi</Pill> },
         ]} actions={(w) => <Button size="xs" variant="default" onClick={() => form(adjustForm('renter', w.discord_id))}>Điều chỉnh</Button>} />
       )}
-      {tab === 'fees' && <FeesTab version={version} current={data?.fee_bps ?? null} onChange={() => setOpen({ kind: 'fee' })} />}
+      {tab === 'fees' && <FeesTab version={version} onChange={(current) => setOpen({ kind: 'fee', current })} />}
       {tab === 'owners' && (
         <AccountsTab key="owner" book="owner" version={version} items={data?.owners_list} empty="Chưa có doanh thu nào." columns={[
           { id: 'owed', header: 'Còn nợ', sortingField: 'owed', cell: (o) => <b>{formatVnd(o.owed)}</b> },
@@ -132,7 +132,7 @@ function RentalsTab({ version, form, onReviewed, onError }: { version: number; f
         { id: 'pc', header: 'PC · người thuê', cell: (r) => <><b>{r.name}</b><br /><CopyId value={r.renter} short={shortId(r.renter)} /></> },
         { id: 'state', header: 'Trạng thái', cell: (r) => { const s = rentalStatus(r); return <><Pill tone={s.tone}>{s.label}</Pill><div className="sub">{endReason(r, false)}</div></>; } },
         { id: 'minutes', header: 'Đã dùng/đã đặt', cell: (r) => <>{rentalMinutes(r)}<div className="sub">{formatVnd(r.price)}/giờ</div></> },
-        { id: 'money', header: 'Tiền', cell: (r) => { const m = rentalMoney(r); return <><b>{m.text}</b><div className="sub">{m.note || (r.charged > 0 && `phí ${formatVnd(r.fee)}`)}</div></>; } },
+        { id: 'money', header: 'Tiền', cell: (r) => { const m = rentalMoney(r); return <><b>{m.text}</b><div className="sub">{m.note || (r.charged > 0 && `phí ${formatVnd(r.fee)} (${formatPercent(r.fee_bps)})`)}</div></>; } },
         { id: 'attempt', header: 'Mã phiên', cell: (r) => <CopyId value={r.attempt} short={r.attempt.slice(0, 8)} /> },
         { id: 'act', header: '', cell: (r) => (
           <Group gap="xs" wrap="nowrap">
@@ -146,17 +146,21 @@ function RentalsTab({ version, form, onReviewed, onError }: { version: number; f
 }
 
 interface FeeRow { id: number; kind: string; bps: number; created_by: string; note: string; created_ms: number }
+interface FeeList extends PageOf<FeeRow> { platform: { bps: number } | null }
 
-// Lịch sử đổi phí: bảng chỉ thêm, mỗi lần đổi một dòng. Dòng 'env' là lúc bật thanh toán lần đầu.
-function FeesTab({ version, current, onChange }: { version: number; current: number | null; onChange: () => void }) {
-  const paged = usePaged<FeeRow>('/admin/finance/fees', version);
+// Lịch sử đổi phí: bảng chỉ thêm, mỗi lần đổi một dòng. Dòng 'env' là lúc bật thanh toán với bảng trống.
+// Tỷ lệ hiện hành lấy từ chính API phí; chưa tải xong thì chưa cho đổi, để form không hiện sai tỷ lệ cũ.
+function FeesTab({ version, onChange }: { version: number; onChange: (current: number | null) => void }) {
+  const paged = usePaged<FeeRow, FeeList>('/admin/finance/fees', version);
+  const loaded = paged.first !== undefined;
+  const current = paged.first?.platform?.bps ?? null;
   return (
     <Stack gap="sm">
-      <Callout tone="blue" title={current === null ? 'Chưa có tỷ lệ phí' : `Đang áp dụng ${formatPercent(current)} trên tiền thuê`}>
+      <Callout tone="blue" title={!loaded ? 'Đang tải tỷ lệ phí…' : current === null ? 'Chưa có tỷ lệ phí' : `Đang áp dụng ${formatPercent(current)} trên tiền thuê`}>
         Mỗi phiên chụp tỷ lệ lúc giữ máy và tính tiền theo đó tới khi chốt, kể cả hoàn tiền. Đổi ở đây chỉ ảnh hưởng phiên giữ máy từ giờ.
-        Biến <code>PC_CLOUD_PLATFORM_FEE_PERCENT</code> trong <code>.env</code> chỉ dùng lần đầu bật thanh toán.
+        Biến <code>PC_CLOUD_PLATFORM_FEE_PERCENT</code> trong <code>.env</code> chỉ được chép vào đây khi bật thanh toán mà bảng còn trống.
       </Callout>
-      <Group><Button size="xs" onClick={onChange}>Đổi phí</Button></Group>
+      <Group><Button size="xs" disabled={!loaded} onClick={() => onChange(current)}>Đổi phí</Button></Group>
       <PagedTable paged={paged} empty="Chưa có tỷ lệ phí nào. Bật thanh toán thì server tự chép từ cấu hình." columns={[
         { id: 'at', header: 'Từ lúc', cell: (f) => <span title={formatTime(f.created_ms)}>{formatShort(f.created_ms)}</span> },
         { id: 'bps', header: 'Phí', cell: (f) => <b>{formatPercent(f.bps)}</b> },
