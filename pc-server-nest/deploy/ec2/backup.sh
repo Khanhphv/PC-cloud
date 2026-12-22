@@ -15,6 +15,10 @@ fi
 
 BACKUP_REMOTE=${PC_BACKUP_REMOTE:-}
 DAILY_KEEP=${PC_BACKUP_DAILY_KEEP:-7}
+if ! [[ $DAILY_KEEP =~ ^[1-9][0-9]*$ ]]; then
+  log "BACKUP LỖI: PC_BACKUP_DAILY_KEEP phải là số nguyên từ 1, đang là '$DAILY_KEEP'."
+  exit 1
+fi
 umask 077
 mkdir -p "$BACKUP_DIR"
 # Thư mục tạm sót lại khi máy tắt giữa chừng (mỗi cái chứa nguyên một bản DB).
@@ -22,12 +26,24 @@ find "$BACKUP_DIR" -maxdepth 1 -name '.work-*' -mmin +120 -exec rm -rf {} +
 work=$(mktemp -d "$BACKUP_DIR/.work-XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
+# Bản chép tạm to bằng DB. Ổ đầy thì server không ghi được cả tiền, nên thà bỏ lượt này.
+require_space() {
+  local need free
+  need=$(($(sudo -n stat -c %s "$DB_PATH") * 2 + ${PC_BACKUP_MIN_FREE:-536870912}))
+  free=$(($(df --output=avail -k "$BACKUP_DIR" | tail -n 1) * 1024))
+  if [ "$free" -lt "$need" ]; then
+    log "BACKUP LỖI: ổ đĩa còn $free byte, cần $need."
+    exit 1
+  fi
+}
+
 verify() {
   if [ -z "$BACKUP_REMOTE" ]; then
     log "Chưa đặt PC_BACKUP_REMOTE trong $DEPLOY_DIR/backup.env, không có gì để kiểm tra."
     exit 1
   fi
   local latest
+  require_space
   latest=$(rclone lsf "$BACKUP_REMOTE" --files-only --include 'daily-*.db.gz' | sort | tail -n 1)
   if [ -z "$latest" ]; then
     log "Không có bản nào trên $BACKUP_REMOTE."
@@ -40,14 +56,8 @@ verify() {
 }
 
 backup() {
-  # Bản chép tạm to bằng DB. Ổ đầy thì server không ghi được cả tiền, nên thà bỏ lượt backup này.
-  local need free name
-  need=$(($(sudo -n stat -c %s "$DB_PATH") * 2 + ${PC_BACKUP_MIN_FREE:-536870912}))
-  free=$(($(df --output=avail -k "$BACKUP_DIR" | tail -n 1) * 1024))
-  if [ "$free" -lt "$need" ]; then
-    log "BACKUP LỖI: ổ đĩa còn $free byte, cần $need."
-    exit 1
-  fi
+  local name
+  require_space
   name="daily-$(date -u +%Y%m%dT%H%M%SZ).db.gz"
   sudo -n python3 "$DEPLOY_DIR/backup.py" backup "$DB_PATH" "$work/pcdata.db"
   sudo -n chown "$(id -u):$(id -g)" "$work/pcdata.db"
@@ -66,6 +76,10 @@ backup() {
   # copy chứ không copyto một file: bản nào lần trước chép lỗi thì lần này bù. Không xóa gì ở đầu kia.
   if ! rclone copy "$BACKUP_DIR" "$BACKUP_REMOTE" --max-depth 1 --include 'daily-*.db.gz'; then
     log "BACKUP LỖI: không chép được lên $BACKUP_REMOTE, bản trên EC2 vẫn còn."
+    exit 1
+  fi
+  if ! rclone lsf "$BACKUP_REMOTE" --files-only --include "$name" | grep -qxF "$name"; then
+    log "BACKUP LỖI: đã chép nhưng không thấy $name trên $BACKUP_REMOTE."
     exit 1
   fi
   log "Đã chép lên $BACKUP_REMOTE."

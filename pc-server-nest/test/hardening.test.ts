@@ -102,6 +102,10 @@ test('one Discord account can link a limited number of PCs', async (t) => {
   assert.throws(() => accounts.completeWebLogin('200', claims[2]), /tối đa 2 PC/);
   assert.equal(owner('pc-2'), null);
   accounts.completeWebLogin('200', claims[1]); // đăng nhập lại PC đã có vẫn được
+  // Trần vừa hạ xuống dưới số PC đang có: đăng nhập lại PC của mình không phải là thêm PC.
+  db.prepare("UPDATE pilot_pcs SET owner='200' WHERE claim=?").run(claims[2]);
+  accounts.completeWebLogin('200', claims[0]);
+  db.prepare('UPDATE pilot_pcs SET owner=NULL WHERE claim=?').run(claims[2]);
   accounts.completeWebLogin('201', claims[2]);
   assert.equal(owner('pc-2'), '201');
 });

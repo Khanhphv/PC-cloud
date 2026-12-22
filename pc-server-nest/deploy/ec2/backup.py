@@ -1,7 +1,7 @@
 """Sao lưu / khôi phục SQLite của pc-server-nest (chạy bằng sudo vì DB thuộc UID 10001).
 
   backup.py backup  <db> <file-backup>   chép online bằng SQLite backup API, kiểm tra quick_check
-  backup.py restore <file-backup> <db>   ghi đè nội dung DB (container phải đang dừng)
+  backup.py restore <file-backup> <db>   thay DB, kể cả khi DB cũ hỏng hoặc chưa có (container phải dừng)
   backup.py check   <file-backup>        kiểm tra đọc được và in số dòng, không sửa gì
 
 Dùng backup API thay vì cp vì DB chạy chế độ WAL: chép file thô có thể thiếu dữ liệu nằm
@@ -10,7 +10,9 @@ trong -wal. Khôi phục giữ chủ sở hữu file DB để container (user 10
 
 import os
 import sqlite3
+import stat
 import sys
+from contextlib import closing
 from pathlib import Path
 
 
@@ -51,17 +53,33 @@ def backup(source, destination):
 
 
 def restore(backup_file, target):
-    if not backup_file.is_file() or not target.is_file():
-        raise SystemExit('Thiếu file backup hoặc DB đích')
-    owner = target.stat()
-    with sqlite3.connect(backup_file.as_uri() + '?mode=ro', uri=True) as source:
-        with sqlite3.connect(target, timeout=10) as conn:
-            source.backup(conn)
-            check(conn)
-    # Lúc mở DB, SQLite (đang chạy root) có thể tạo -wal/-shm mới thuộc root.
-    for path in (target, Path(f'{target}-wal'), Path(f'{target}-shm')):
-        if path.exists():
-            os.chown(path, owner.st_uid, owner.st_gid)
+    if not backup_file.is_file() or not target.parent.is_dir():
+        raise SystemExit('Thiếu file backup hoặc thư mục chứa DB')
+    # Dựng xong ở file tạm rồi mới thay: DB đích hỏng thì SQLite không mở được để ghi đè, và lỗi giữa
+    # chừng thì DB cũ còn nguyên.
+    os.umask(0o077)
+    owner = (target if target.exists() else target.parent).stat()
+    mode = stat.S_IMODE(owner.st_mode) if target.exists() else 0o600
+    fresh = target.with_name(target.name + '.restoring')
+    fresh.unlink(missing_ok=True)
+    try:
+        # closing: "with connect()" không đóng kết nối, phải đóng để SQLite gộp -wal trước khi đổi tên.
+        with closing(sqlite3.connect(backup_file.as_uri() + '?mode=ro', uri=True)) as source:
+            with closing(sqlite3.connect(fresh)) as copy:
+                source.backup(copy)
+                check(copy)
+                summary(copy)
+        os.chown(fresh, owner.st_uid, owner.st_gid)
+        os.chmod(fresh, mode)
+        with open(fresh, 'rb') as file:
+            os.fsync(file.fileno())
+        # Trước khi thay: -wal của DB cũ mà nằm cạnh DB mới thì SQLite có thể áp nhầm.
+        for suffix in ('-wal', '-shm'):
+            Path(f'{target}{suffix}').unlink(missing_ok=True)
+        os.replace(fresh, target)
+    finally:
+        for suffix in ('', '-wal', '-shm'):
+            Path(f'{fresh}{suffix}').unlink(missing_ok=True)
     print(f'Đã khôi phục {target} từ {backup_file}', flush=True)
 
 

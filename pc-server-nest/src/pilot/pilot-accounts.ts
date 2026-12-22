@@ -74,8 +74,10 @@ export class PilotAccounts {
         if (this.db.prepare('SELECT 1 FROM pilot_owner_blocked WHERE discord=?').get(discord)) {
           throw new PilotError(403, 'Tài khoản đã bị thu hồi quyền chủ máy.');
         }
-        const { others } = this.db.prepare('SELECT count(*) AS others FROM pilot_pcs WHERE owner=? AND claim<>?').get(discord, claim) as { others: number };
-        if (others >= this.settings.maxPcsPerOwner) {
+        // Chủ đăng nhập lại PC của mình thì không tính là thêm PC, kể cả khi đang vượt trần.
+        const own = this.db.prepare('SELECT 1 FROM pilot_pcs WHERE owner=? AND claim=?').get(discord, claim);
+        const { others } = this.db.prepare('SELECT count(*) AS others FROM pilot_pcs WHERE owner=?').get(discord) as { others: number };
+        if (!own && others >= this.settings.maxPcsPerOwner) {
           throw new PilotError(409, `Mỗi tài khoản liên kết tối đa ${this.settings.maxPcsPerOwner} PC. Gỡ PC không dùng trên web hoặc liên hệ quản trị.`);
         }
         this.db.prepare('INSERT INTO pilot_owners VALUES(?) ON CONFLICT DO NOTHING').run(discord);

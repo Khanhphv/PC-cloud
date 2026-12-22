@@ -96,6 +96,8 @@ fi
 armed=0
 trap - EXIT TERM INT
 
+# target_tag bị xóa ngay dưới đây: ghi image ID để file luôn trỏ tới bản có thật.
+[ "$new_image" != "$target_tag" ] || new_image=$new_id
 printf '%s\n' "$new_image" >"$STATE_DIR/current-image"
 rm -f "$STATE_DIR/failed-image"
 log "Deploy xong: $new_image (backup DB: $backup)."

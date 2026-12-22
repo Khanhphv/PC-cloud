@@ -28,18 +28,20 @@ Bật khi đủ cả 5 điều:
    | `SEPAY_WEBHOOK_SECRET`, `SEPAY_API_TOKEN` | Khóa tạo ở bước 1 |
    | `SEPAY_POLL_SECONDS` | Chu kỳ đối soát, mặc định `600`. SePay không gọi được cổng 8443 thì đặt `30` |
 
-3. **Kiểm tra `.env` trước.** `.env` sai thì cả bản đang chạy lẫn bản cũ đều không khởi động được, và `deploy.sh` không tự cứu được:
+   Giá trị có ký tự `$`, `#` hoặc dấu cách phải đặt trong **nháy đơn**, ví dụ `SEPAY_WEBHOOK_SECRET='aB$9...'`. Không có nháy thì khóa bị cắt mất một đoạn.
+
+3. **Kiểm tra `.env` trước.** `.env` sai thì cả bản đang chạy lẫn bản cũ đều không khởi động được, và `deploy.sh` không tự cứu được. Lệnh này không đụng tới server đang chạy:
 
    ```bash
-   docker run --rm --env-file ~/pc-cloud-deploy/current/.env "$(cat ~/pc-cloud-deploy/current/state/current-image)" node dist/src/check-config.js
+   ~/pc-cloud-deploy/current/apply-env.sh check
    ```
 
-   Phải thấy "Cấu hình hợp lệ", đúng số tài khoản và đúng phần trăm phí.
+   Phải thấy "Cấu hình hợp lệ", đúng số tài khoản và đúng phần trăm phí. Báo `Cannot find module` nghĩa là bản đang chạy cũ hơn phần thanh toán: chờ tự deploy bản mới xong đã. Không có file `apply-env.sh` thì chép lại bộ script ([`pc-server-nest/deploy/ec2/README.md`](../pc-server-nest/deploy/ec2/README.md)).
 
-4. **Chạy lại container để nhận `.env` mới.** Lệnh này dùng lại đúng bản đang chạy và sao lưu DB trước:
+4. **Chạy lại container để nhận `.env` mới.** Lệnh này kiểm tra lại, sao lưu DB, rồi chạy lại đúng bản đang chạy:
 
    ```bash
-   ~/pc-cloud-deploy/current/deploy.sh "$(cat ~/pc-cloud-deploy/current/state/current-image)"
+   ~/pc-cloud-deploy/current/apply-env.sh
    ```
 
 5. **Thử bằng tiền thật, số nhỏ:** nạp 10.000 đ từ web `/app/me`. Tiền phải vào ví trong khoảng 1 phút. Vào chậm hơn, đúng lúc đối soát, nghĩa là webhook không tới: xem mục Sự cố.
@@ -48,13 +50,13 @@ Bật khi đủ cả 5 điều:
 
 ## Việc thường làm
 
-Tất cả ở web `/app/admin/finance`, trừ hoàn tiền ở khung chi tiết phiên.
+Tất cả ở web `/app/admin/finance`. Hoàn tiền còn làm được ở khung chi tiết phiên.
 
 | Việc | Khi nào |
 |---|---|
 | Gán giao dịch chưa khớp | Khách ghi sai hoặc thiếu mã nạp. Đối chiếu số tiền và giờ chuyển với ảnh khách gửi rồi gán đúng Discord ID |
-| Xử lý giao dịch cần xem lại | Trùng mã tham chiếu nhưng khác số tiền. Kiểm tra trong app ngân hàng trước khi gán |
-| Xem phiên bị đánh dấu | Hai tín hiệu mâu thuẫn, ví dụ PC vẫn phát hình mà app của khách không báo gì |
+| Xử lý giao dịch cần xem lại | Thiếu mã tham chiếu, trùng mã mà khác số tiền, có thể là một giao dịch báo hai lần, hoặc nội dung có mã của nhiều người. Kiểm tra trong app ngân hàng trước khi gán |
+| Xem phiên bị đánh dấu | Có khoảng trên 10 phút không nhận được tín hiệu nào (PC hoặc server mất mạng), hoặc PC chưa xác nhận hạn phiên. Số phút tính cho khách có thể thấp hơn thực tế |
 | Hoàn tiền phiên | PC lỗi giữa chừng. Phần của chủ máy tự trừ theo đúng tỷ lệ |
 | Trả chủ máy | Chuyển khoản tay **trước**, rồi ghi nhận đúng số đã chuyển. Hệ thống không tự chuyển tiền |
 
@@ -110,22 +112,32 @@ Làm khi DB hỏng hoặc phải dựng máy mới. Mọi thứ ghi sau thời �
    sudo cp -a ~/PC-cloud/pc-server/data ~/pc-cloud-deploy/data-truoc-khoi-phuc
    ```
 
-3. Lấy bản backup về (thay tên file), giải nén và kiểm tra:
+3. Bản backup nằm trong `~/pc-cloud-deploy/backups`. Máy mới hoặc hỏng ổ thì tải từ nơi chứa ngoài về trước (thay `NƠI-CHỨA` bằng giá trị `PC_BACKUP_REMOTE`; xem tên file bằng `rclone lsf NƠI-CHỨA`):
+
+   ```bash
+   rclone copyto NƠI-CHỨA/daily-TÊN.db.gz ~/pc-cloud-deploy/backups/daily-TÊN.db.gz
+   ```
+
+   Giải nén và kiểm tra (thay tên file):
 
    ```bash
    gunzip -c ~/pc-cloud-deploy/backups/daily-TÊN.db.gz > ~/khoi-phuc.db && python3 ~/pc-cloud-deploy/current/backup.py check ~/khoi-phuc.db
    ```
 
-4. Ghi đè DB rồi bật lại server:
+4. Thay DB rồi bật lại server. Chạy được cả khi DB cũ hỏng hoặc chưa có:
 
    ```bash
    sudo python3 ~/pc-cloud-deploy/current/backup.py restore ~/khoi-phuc.db ~/PC-cloud/pc-server/data/pcdata.db && docker start pc-server-nest
    ```
 
-5. **Bù phần tiền bị mất:** tiền khách nạp trong 3 ngày gần nhất tự cộng lại khi server khởi động, nhờ đối soát SePay. Bản backup cũ hơn 3 ngày thì phần trước đó phải cộng tay theo sao kê. Lần trả chủ máy sau thời điểm backup phải ghi lại tay, nếu không sẽ trả hai lần.
+5. **Bù phần tiền bị mất:** tiền khách nạp trong 3 ngày gần nhất tự cộng lại khi server khởi động, nhờ đối soát SePay. Riêng khách lấy mã nạp lần đầu sau thời điểm backup thì mã đó không còn: tiền nằm ở mục giao dịch chưa khớp, phải gán tay. Bản backup cũ hơn 3 ngày thì phần trước đó phải cộng tay theo sao kê. Lần trả chủ máy sau thời điểm backup phải ghi lại tay, nếu không sẽ trả hai lần.
 6. Bật lại tự deploy: `sudo systemctl start pc-server-autodeploy.timer`. Xong thì xóa `~/khoi-phuc.db`.
 
-Trên máy mới chưa có file DB thì bước 4 báo thiếu DB đích: chạy server một lần cho nó tạo DB, dừng lại rồi làm bước 4.
+Máy mới chưa có thư mục `~/PC-cloud/pc-server/data` thì tạo trước bước 4 và giao cho đúng người dùng của container:
+
+```bash
+mkdir -p ~/PC-cloud/pc-server/data && sudo chown 10001:10001 ~/PC-cloud/pc-server/data
+```
 
 ## Sự cố
 

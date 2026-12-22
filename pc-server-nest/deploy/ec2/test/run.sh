@@ -66,6 +66,7 @@ case $1 in
           echo "$PC_SERVER_IMAGE" >>"$S/ups"
           resolve "$PC_SERVER_IMAGE" >"$S/running"
           echo compose >"$S/owner" ;;
+        run) [ ! -f "$S/bad_env" ]; exit ;;
         down) [ "$(cat "$S/owner" 2>/dev/null)" = compose ] && remove_container ;;
       esac
     done
@@ -107,7 +108,7 @@ setup() {
   export PC_DEPLOY_TLS_HOST=server.test PC_DEPLOY_BACKUP_KEEP=3
   unset PC_DEPLOY_LOCK_HELD
   mkdir -p "$STUB_DIR" "$PC_DEPLOY_DIR" "$PC_SERVER_DATA_DIR" "$PC_DEPLOY_BACKUP_DIR"
-  cp "$src"/{common.sh,autodeploy.sh,deploy.sh,smoke.cjs,compose.yaml} "$PC_DEPLOY_DIR/"
+  cp "$src"/{common.sh,autodeploy.sh,deploy.sh,apply-env.sh,smoke.cjs,compose.yaml} "$PC_DEPLOY_DIR/"
   write_stubs "$T/bin"
   export PATH="$T/bin:$ORIG_PATH"
   echo "$OLD" >"$STUB_DIR/running"
@@ -214,7 +215,46 @@ expect "thoát 0" '[ $RC = 0 ] || { echo "$OUT"; false; }'
 expect "chạy bản trước, không phải bản đang chạy" '[ "$(cat "$STUB_DIR/running")" = sha256:older ]'
 expect "previous giờ là bản vừa thay" '[ "$(cat "$STUB_DIR/tag_pc-server-nest-local_previous")" = "$OLD" ]'
 
+expect "current-image trỏ tới image còn tồn tại" '[ "$(cat "$PC_DEPLOY_STATE_DIR/current-image")" = sha256:older ]'
+
+echo "apply-env: kiểm tra .env bằng compose, đúng bản đang chạy"
+setup
+bash "$PC_DEPLOY_DIR/apply-env.sh" check >/dev/null 2>&1; RC=$?
+expect "check hợp lệ thì không đụng server" '[ $RC = 0 ] && calls | grep -q "compose.* run .*check-config.js" && ! calls | grep -q "docker stop"'
+touch "$STUB_DIR/bad_env"
+bash "$PC_DEPLOY_DIR/apply-env.sh" >/dev/null 2>&1; RC=$?
+expect ".env sai thì không đụng server" '[ $RC != 0 ] && ! calls | grep -q "docker stop"'
+rm "$STUB_DIR/bad_env"
+OUT=$(bash "$PC_DEPLOY_DIR/apply-env.sh" 2>&1); RC=$?
+expect ".env đúng thì chạy lại đúng bản cũ" '[ $RC = 0 ] && [ "$(cat "$STUB_DIR/ups")" = "$OLD" ] || { echo "$OUT"; false; }'
+bash "$PC_DEPLOY_DIR/apply-env.sh" sai >/dev/null 2>&1; RC=$?
+expect "tham số lạ thoát 2" '[ $RC = 2 ]'
+
+echo "install.sh: chép đủ file, điền đường dẫn vào unit, chỉ bật timer được yêu cầu"
+T=$(mktemp -d); mkdir -p "$T/bin" "$T/units"
+cat >"$T/bin/sudo" <<'EOS'
+#!/bin/bash
+[ "$1" = -n ] && shift
+if [ "$1" = tee ]; then exec tee "$FAKE_UNITS/$(basename "$2")"; fi
+exec "$@"
+EOS
+printf '#!/bin/bash\necho "$*" >>"$FAKE_UNITS/systemctl"\n' >"$T/bin/systemctl"
+printf '#!/bin/bash\nexit 0\n' >"$T/bin/docker"
+chmod +x "$T/bin"/*
+echo A=1 >"$T/env"
+install_run() { OUT=$(PATH="$T/bin:$ORIG_PATH" FAKE_UNITS="$T/units" bash "$1" --dir "$T/dir" "${@:2}" 2>&1); RC=$?; }
+install_run "$src/install.sh" --env "$T/env"
+expect "cài xong" '[ $RC = 0 ] || { echo "$OUT"; false; }'
+expect "chép mọi file của bộ deploy" '[ -z "$(cd "$src" && find . -maxdepth 1 -type f ! -name ".*" | while read -r f; do [ -f "$T/dir/$f" ] || echo "$f"; done)" ]'
+expect "script nào cũng chạy được" '[ -x "$T/dir/apply-env.sh" ] && [ -x "$T/dir/backup.sh" ] && [ -x "$T/dir/deploy.sh" ]'
+expect ".env chỉ chủ đọc được" '[ "$(stat -c %a "$T/dir/.env")" = 600 ]'
+expect "unit không còn chỗ trống" '[ "$(ls "$T/units"/pc-server-* | wc -l)" = 4 ] && ! grep -q "@[A-Z_]*@" "$T/units"/pc-server-*'
+expect "chưa bật timer nào" '! grep -q enable "$T/units/systemctl"'
+install_run "$T/dir/install.sh" --enable-backup
+expect "bật riêng timer backup" '[ $RC = 0 ] && grep -q "enable --now pc-server-backup.timer" "$T/units/systemctl" && ! grep -q "enable --now pc-server-autodeploy" "$T/units/systemctl" || { echo "$OUT"; false; }'
+
 echo "deploy: thiếu tham số"
+setup
 OUT=$(bash "$PC_DEPLOY_DIR/deploy.sh" 2>&1); RC=$?
 expect "thoát 2" '[ $RC = 2 ]'
 
@@ -263,6 +303,25 @@ EOF
   expect "khôi phục về đúng nội dung backup" '[ "$n" = 1 ]'
   "$real_python" "$src/backup.py" backup "$db" "$T/b.db" >/dev/null 2>&1; RC=$?
   expect "không ghi đè backup đã có" '[ $RC != 0 ]'
+  rows() { "$real_python" -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('SELECT count(*) FROM agents').fetchone()[0])" "$1" 2>&1; }
+  for broken in zero garbage truncated empty missing stale-wal; do
+    cp "$T/b.db" "$db"; chown 10001:10001 "$db"; chmod 640 "$db"; rm -f "$db"-wal "$db"-shm
+    case $broken in
+      zero) dd if=/dev/zero of="$db" bs=4096 count=1 conv=notrunc 2>/dev/null ;;
+      garbage) head -c 5000 /dev/urandom >"$db" ;;
+      truncated) truncate -s 5000 "$db" ;;
+      empty) : >"$db" ;;
+      missing) rm "$db" ;;
+      stale-wal) head -c 5000 /dev/urandom >"$db-wal"; head -c 32768 /dev/urandom >"$db-shm" ;;
+    esac
+    chown 10001:10001 "$T"
+    OUT=$("$real_python" "$src/backup.py" restore "$T/b.db" "$db" 2>&1); RC=$?
+    expect "khôi phục khi DB đích: $broken" '[ $RC = 0 ] && [ "$(rows "$db")" = 1 ] || { echo "$OUT"; false; }'
+    expect "  giữ chủ sở hữu, không sót file tạm" '[ "$(stat -c %u "$db")" = 10001 ] && [ -z "$(ls "$T" | grep restoring)" ]'
+  done
+  head -c 5000 /dev/urandom >"$T/bad.db"
+  "$real_python" "$src/backup.py" restore "$T/bad.db" "$db" >/dev/null 2>&1; RC=$?
+  expect "file backup hỏng thì DB đang có còn nguyên" '[ $RC != 0 ] && [ "$(rows "$db")" = 1 ] && [ -z "$(ls "$T" | grep restoring)" ]'
 fi
 
 echo "backup.sh: sao lưu hằng ngày + chép ra ngoài (rclone giả = một thư mục)"
@@ -282,7 +341,7 @@ EOS
 [ -f "$FAKE_REMOTE/.fail" ] && exit 1
 path() { echo "${1/#fake:/$FAKE_REMOTE/}"; }
 case $1 in
-  copy) cp -n "$2"/daily-*.db.gz "$(path "$3")/" ;;
+  copy) [ -f "$FAKE_REMOTE/.drop" ] || cp -n "$2"/daily-*.db.gz "$(path "$3")/" ;;
   copyto) cp "$(path "$2")" "$3" ;;
   lsf) cd "$(path "$2")" && ls ;;
 esac
@@ -338,6 +397,19 @@ EOS
   before=$(count "$T/backups")
   MIN_FREE=9000000000000000 daily
   expect "ổ sắp đầy thì không sao lưu" '[ $RC != 0 ] && [ "$(count "$T/backups")" = "$before" ] && [[ $OUT == *"ổ đĩa"* ]]'
+  MIN_FREE=9000000000000000 daily verify
+  expect "ổ sắp đầy thì cũng không tải bản kiểm tra về" '[ $RC != 0 ] && [[ $OUT == *"ổ đĩa"* ]]'
+  for keep in 0 abc -1; do
+    printf 'PC_BACKUP_REMOTE=fake:\nPC_BACKUP_DAILY_KEEP=%s\n' "$keep" >"$T/deploy/backup.env"
+    daily
+    expect "PC_BACKUP_DAILY_KEEP=$keep bị từ chối, không xóa gì" '[ $RC != 0 ] && [ "$(count "$T/backups")" = "$before" ]'
+  done
+  echo 'PC_BACKUP_REMOTE=fake:' >"$T/deploy/backup.env"
+  touch "$T/remote/.drop"
+  sleep 1
+  daily
+  expect "nơi chứa ngoài không có bản vừa chép thì báo lỗi" '[ $RC != 0 ] && [[ $OUT == *"không thấy daily-"* ]] || { echo "$OUT"; false; }'
+  rm "$T/remote/.drop"
   daily sai
   expect "tham số lạ thoát 2" '[ $RC = 2 ]'
 fi

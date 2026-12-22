@@ -12,7 +12,7 @@ npm run build
 API_TOKEN=local-api npm start
 ```
 
-Server mặc định lắng nghe ở `127.0.0.1:8081` và tạo `data/pc-server-nest.db`. Có thể chỉnh qua `HOST`, `PORT` và `PC_SERVER_DB`. Dùng database riêng cho bản thử nghiệm. `API_TOKEN` bắt buộc; token trong ví dụ chỉ dùng cho kiểm tra cục bộ. Khi đã đặt `PC_CLOUD_PROXY_SECRET`, server chỉ nhận token này qua HTTPS hoặc từ chính máy chạy server, và chỉ trong header `Authorization`.
+Server mặc định lắng nghe ở `127.0.0.1:8081` và tạo `data/pc-server-nest.db`. Có thể chỉnh qua `HOST`, `PORT` và `PC_SERVER_DB`. Dùng database riêng cho bản thử nghiệm. `API_TOKEN` bắt buộc; token trong ví dụ chỉ dùng cho kiểm tra cục bộ. Khi đã đặt `PC_CLOUD_PROXY_SECRET`, server chỉ nhận token này qua HTTPS hoặc từ địa chỉ loopback (chạy bằng Docker thì là bên trong container), và chỉ trong header `Authorization`.
 
 Agent không có token dùng chung. Mỗi agent gọi `POST /api/v1/agents/enroll` (HTTPS) bằng khóa cài đặt của máy; khi chủ máy đăng nhập Discord trên tray (`/pilot/connect`), PC được gắn chủ và agent nhận token riêng 24h, tự gia hạn. Gỡ máy trên web (chủ máy hoặc quản trị) thu hồi token và ngắt agent.
 

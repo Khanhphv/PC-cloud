@@ -16,7 +16,8 @@ Agent mất WebSocket ~10–20s trong lúc deploy rồi tự kết nối lại.
 ## Cài (lần đầu)
 
 ```bash
-# Từ máy dev:
+# Từ máy dev. Xóa thư mục tạm trước: còn thư mục cũ thì scp chép lồng vào trong và bản cũ được cài lại.
+ssh -i ~/.ssh/pc-cloud-sgp ubuntu@52.76.171.207 rm -rf /tmp/pc-server-deploy
 scp -i ~/.ssh/pc-cloud-sgp -r pc-server-nest/deploy/ec2 ubuntu@52.76.171.207:/tmp/pc-server-deploy
 # Trên EC2:
 bash /tmp/pc-server-deploy/install.sh --env ~/pc-cloud-deploy/nest-main/.env   # chép vào ~/pc-cloud-deploy/current, cài unit, chưa bật
@@ -27,7 +28,7 @@ docker image inspect -f '{{.Id}}' ghcr.io/khanhphv/pc-server-nest:main; docker i
 ~/pc-cloud-deploy/current/install.sh --enable                              # bật timer
 ```
 
-`deploy.sh` chỉ chạy khi đã có container `pc-server-nest` (để còn bản quay lại). Container cũ thuộc compose project khác (vd `pc-cloud-nest-main`) vẫn được thay — script dừng/xoá theo tên container. Cập nhật script về sau: scp lại rồi chạy `install.sh` (không cần `--env` nữa); tự deploy chỉ thay image, **không** cập nhật các script này.
+`deploy.sh` chỉ chạy khi đã có container `pc-server-nest` (để còn bản quay lại). Container cũ thuộc compose project khác (vd `pc-cloud-nest-main`) vẫn được thay — script dừng/xoá theo tên container. Cập nhật script về sau: chạy lại 2 lệnh đầu (xóa thư mục tạm, scp) rồi chạy `/tmp/pc-server-deploy/install.sh` (không cần `--env` nữa); tự deploy chỉ thay image, **không** cập nhật các script này.
 
 ## Vận hành
 
@@ -38,6 +39,7 @@ docker image inspect -f '{{.Id}}' ghcr.io/khanhphv/pc-server-nest:main; docker i
 | Tạm dừng tự deploy (vd đang sửa tay) | `sudo systemctl stop pc-server-autodeploy.timer` (bật lại: `start`) |
 | Deploy tay 1 bản cụ thể | dừng timer, rồi `~/pc-cloud-deploy/current/deploy.sh ghcr.io/khanhphv/pc-server-nest:sha-abc1234` |
 | Quay về bản trước | dừng timer, `~/pc-cloud-deploy/current/deploy.sh pc-server-nest-local:previous` |
+| Áp dụng `.env` vừa sửa | `~/pc-cloud-deploy/current/apply-env.sh check`, hợp lệ thì chạy lại không có `check` |
 | Bản đang chạy | `cat ~/pc-cloud-deploy/current/state/current-image`; `docker ps --filter name=pc-server-nest` |
 
 Không `systemctl stop pc-server-autodeploy.service` khi đang deploy: service nhận SIGTERM sẽ quay lại bản cũ (cho tối đa 5 phút), nhưng reboot hay `kill -9` giữa chừng có thể để container dừng — khi đó chạy lại `deploy.sh` hoặc `docker start pc-server-nest`. Deploy tay khi timer đang chạy thì `deploy.sh` thoát mã 1 ("đang chạy"), chạy lại sau.
