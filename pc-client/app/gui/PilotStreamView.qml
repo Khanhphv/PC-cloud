@@ -229,6 +229,7 @@ PilotView {
                 page.notice = error
             } else {
                 api.rememberLogin(token)
+                page.foreignEnds = []   // có thể chính người đó vừa đăng nhập lại
                 page.pendingEnd = page.nextEnd()
                 // Đăng nhập xong trên trình duyệt: kéo app lên trước.
                 var w = page.Window.window

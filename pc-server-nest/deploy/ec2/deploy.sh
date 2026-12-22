@@ -70,6 +70,8 @@ healthy() {
 
 # .env của lần chạy tốt gần nhất. Bản cũ dùng chung .env, nên .env sai thì quay lại bản cũ cũng không đủ.
 good_env="$STATE_DIR/env.good"
+# Bản sao đúng .env mà lần deploy này dùng: ai sửa .env trong lúc đang deploy thì bản đó chưa được thử.
+used_env="$STATE_DIR/env.used"
 
 # shellcheck disable=SC2329 # gọi qua trap EXIT
 rollback() {
@@ -98,7 +100,13 @@ rollback() {
     install -m 0600 "$good_env" "$DEPLOY_DIR/.env"
     compose "$rollback_ref" down --timeout 10 >/dev/null 2>&1
     compose "$rollback_ref" up -d --no-build
-    healthy && recovered=1
+    if healthy; then
+      recovered=1
+    else
+      # .env tốt cũng không cứu được: lỗi ở chỗ khác (vd Caddy), không được âm thầm bỏ bản vừa sửa.
+      mv "$DEPLOY_DIR/.env.failed" "$DEPLOY_DIR/.env"
+      log "Lỗi không do .env: đã trả lại .env vừa sửa. Sửa xong lỗi thì chạy apply-env.sh để áp dụng."
+    fi
   fi
   if [ "$recovered" = 1 ]; then
     log "Đã quay lại bản cũ $old_id."
@@ -117,6 +125,7 @@ docker stop --time 15 "$CONTAINER" >/dev/null
 sudo -n python3 "$DEPLOY_DIR/backup.py" backup "$DB_PATH" "$backup"
 docker rm "$CONTAINER" >/dev/null
 old_removed=1
+[ ! -f "$DEPLOY_DIR/.env" ] || install -m 0600 "$DEPLOY_DIR/.env" "$used_env"
 compose "$new_image" up -d --no-build
 healthy
 armed=0
@@ -126,7 +135,7 @@ trap - EXIT TERM INT
 [ "$new_image" != "$target_tag" ] || new_image=$new_id
 printf '%s\n' "$new_image" >"$STATE_DIR/current-image"
 rm -f "$STATE_DIR/failed-image"
-[ ! -f "$DEPLOY_DIR/.env" ] || install -m 0600 "$DEPLOY_DIR/.env" "$good_env"
+[ ! -f "$used_env" ] || mv "$used_env" "$good_env"
 log "Deploy xong: $new_image (backup DB: $backup)."
 
 # Dọn để không đầy đĩa (EC2 chỉ có ~7.6G): giữ image đang chạy + bản trước, giữ

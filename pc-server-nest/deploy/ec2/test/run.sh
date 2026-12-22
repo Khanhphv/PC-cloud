@@ -55,6 +55,7 @@ case $1 in
   rmi) echo "$2" >>"$S/removed" ;;
   exec)
     cat >/dev/null
+    [ -f "$S/edit_env" ] && cp "$S/edit_env" "$PC_DEPLOY_DIR/.env"
     [ -f "$S/running" ] && [ ! -f "$S/stopped" ] || exit 1
     [ -f "$S/smoke_fail_all" ] && exit 1
     [ "$(cat "$S/running")" != "$(cat "$S/smoke_fail_id" 2>/dev/null)" ] ;;
@@ -245,6 +246,18 @@ echo hong-https >"$PC_DEPLOY_DIR/.env"
 OUT=$(bash "$PC_DEPLOY_DIR/apply-env.sh" 2>&1); RC=$?
 expect ".env mới làm hỏng HTTPS: tự dùng lại .env tốt" '[ $RC != 0 ] && [ "$(cat "$PC_DEPLOY_DIR/.env")" = tot ] && [[ $OUT == *"Đã quay lại bản cũ"* ]] || { echo "$OUT"; false; }'
 expect "giữ bản vừa sửa để xem lại, chỉ chủ đọc được" '[ "$(cat "$PC_DEPLOY_DIR/.env.failed")" = hong-https ] && [ "$(stat -c %a "$PC_DEPLOY_DIR/.env.failed" "$PC_DEPLOY_STATE_DIR/env.good" | sort -u)" = 600 ]'
+setup
+echo tot >"$PC_DEPLOY_DIR/.env"
+bash "$PC_DEPLOY_DIR/apply-env.sh" >/dev/null 2>&1
+echo moi-va-dung >"$PC_DEPLOY_DIR/.env"
+touch "$STUB_DIR/tls_fail"
+OUT=$(bash "$PC_DEPLOY_DIR/apply-env.sh" 2>&1); RC=$?
+expect "lỗi không do .env (Caddy hỏng): trả lại .env vừa sửa" '[ $RC != 0 ] && [ "$(cat "$PC_DEPLOY_DIR/.env")" = moi-va-dung ] && [ ! -f "$PC_DEPLOY_DIR/.env.failed" ] && [[ $OUT == *"PRODUCTION DOWN"* ]] || { echo "$OUT"; false; }'
+setup
+echo tot >"$PC_DEPLOY_DIR/.env"
+echo sua-luc-dang-deploy >"$STUB_DIR/edit_env"
+bash "$PC_DEPLOY_DIR/apply-env.sh" >/dev/null 2>&1
+expect ".env sửa trong lúc đang deploy chưa được coi là tốt" '[ "$(cat "$PC_DEPLOY_STATE_DIR/env.good")" = tot ] && [ "$(cat "$PC_DEPLOY_DIR/.env")" = sua-luc-dang-deploy ]'
 bash "$PC_DEPLOY_DIR/apply-env.sh" sai >/dev/null 2>&1; RC=$?
 expect "tham số lạ thoát 2" '[ $RC = 2 ]'
 
@@ -257,16 +270,20 @@ if [ "$1" = tee ]; then exec tee "$FAKE_UNITS/$(basename "$2")"; fi
 exec "$@"
 EOS
 printf '#!/bin/bash\necho "$*" >>"$FAKE_UNITS/systemctl"\n' >"$T/bin/systemctl"
-printf '#!/bin/bash\nexit 0\n' >"$T/bin/docker"
+printf '#!/bin/bash\n[ "$1" = inspect ] && cat "$FAKE_UNITS/created" 2>/dev/null\nexit 0\n' >"$T/bin/docker"
 chmod +x "$T/bin"/*
-echo A=1 >"$T/env"
+echo A=1 >"$T/env"; touch -d '2026-01-01T00:00:00Z' "$T/env"
+echo 2026-01-02T00:00:00.123456789Z >"$T/units/created"
 install_run() { OUT=$(PATH="$T/bin:$ORIG_PATH" FAKE_UNITS="$T/units" bash "$1" --dir "$T/dir" "${@:2}" 2>&1); RC=$?; }
 install_run "$src/install.sh" --env "$T/env"
 expect "cài xong" '[ $RC = 0 ] || { echo "$OUT"; false; }'
 expect "chép mọi file của bộ deploy" '[ -z "$(cd "$src" && find . -maxdepth 1 -type f ! -name ".*" | while read -r f; do [ -f "$T/dir/$f" ] || echo "$f"; done)" ]'
 expect "script nào cũng chạy được" '[ -x "$T/dir/apply-env.sh" ] && [ -x "$T/dir/backup.sh" ] && [ -x "$T/dir/deploy.sh" ]'
 expect ".env chỉ chủ đọc được" '[ "$(stat -c %a "$T/dir/.env")" = 600 ]'
-expect "nhớ .env đang chạy tốt" 'cmp -s "$T/dir/.env" "$T/dir/state/env.good"'
+expect "nhớ .env mà container đang chạy dùng" 'cmp -s "$T/dir/.env" "$T/dir/state/env.good"'
+rm "$T/dir/state/env.good"; echo A=chua-thu >"$T/dir/.env"
+install_run "$src/install.sh"
+expect ".env sửa sau khi container chạy thì không coi là tốt" '[ $RC = 0 ] && [ ! -f "$T/dir/state/env.good" ] && [[ $OUT == *"apply-env.sh"* ]] || { echo "$OUT"; false; }'
 expect "unit không còn chỗ trống" '[ "$(ls "$T/units"/pc-server-* | wc -l)" = 4 ] && ! grep -q "@[A-Z_]*@" "$T/units"/pc-server-*'
 expect "chưa bật timer nào" '! grep -q enable "$T/units/systemctl"'
 install_run "$T/dir/install.sh" --enable-backup

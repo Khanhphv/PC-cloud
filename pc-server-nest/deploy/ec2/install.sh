@@ -36,10 +36,18 @@ if [ ! -f "$dir/.env" ]; then
     echo "Thiếu $dir/.env — chạy lại với --env <file .env đang dùng>." >&2
     exit 1
   fi
-  install -m 0600 "$env_file" "$dir/.env"
+  install -p -m 0600 "$env_file" "$dir/.env"
 fi
-# .env lúc cài là bản đang chạy tốt: deploy.sh dùng lại nó khi .env sửa sau này bị sai.
-[ -f "$dir/state/env.good" ] || install -m 0600 "$dir/.env" "$dir/state/env.good"
+# deploy.sh dùng lại env.good khi .env sửa sau này bị sai. Chỉ lấy .env hiện tại nếu container đang chạy đã
+# dùng nó, tức .env không bị sửa sau khi tạo container.
+if [ ! -f "$dir/state/env.good" ]; then
+  created=$(docker inspect -f '{{.Created}}' pc-server-nest 2>/dev/null || true)
+  if [ -n "$created" ] && [ "$(stat -c %Y "$dir/.env")" -lt "$(date -d "$created" +%s)" ]; then
+    install -m 0600 "$dir/.env" "$dir/state/env.good"
+  else
+    echo "CẢNH BÁO: .env đã đổi sau khi server chạy nên chưa có bản tốt để tự quay lại. Giữ sẵn một bản .env cũ trước khi chạy apply-env.sh."
+  fi
+fi
 PC_SERVER_IMAGE=check docker compose -f "$dir/compose.yaml" config -q
 
 for unit in pc-server-autodeploy.service pc-server-autodeploy.timer pc-server-backup.service pc-server-backup.timer; do

@@ -18,7 +18,7 @@ Bật khi đủ cả 5 điều:
    - Mã thanh toán: tiền tố `PCC`, theo sau 8 ký tự chữ và số.
    - Webhook: địa chỉ `https://server.pc-cloud.vsharp.net:8443/api/v1/payments/sepay`, kiểu `application/json`, xác thực HMAC-SHA256, khóa ngẫu nhiên từ 16 ký tự.
    - API token có quyền đọc giao dịch.
-2. **Điền `~/pc-cloud-deploy/current/.env`.** Tự điền trên máy chủ, không gửi khóa qua chat và không commit.
+2. **Điền `~/pc-cloud-deploy/current/.env`.** Trước khi sửa, cập nhật bộ script deploy trên EC2 nếu ở đó chưa có `apply-env.sh` ([cách chép](../pc-server-nest/deploy/ec2/README.md)): làm sau khi đã sửa thì script không còn bản `.env` tốt để tự quay lại. Tự điền trên máy chủ, không gửi khóa qua chat và không commit.
 
    | Biến | Ý nghĩa |
    |---|---|
@@ -36,7 +36,7 @@ Bật khi đủ cả 5 điều:
    ~/pc-cloud-deploy/current/apply-env.sh check
    ```
 
-   Phải thấy "Cấu hình hợp lệ", đúng số tài khoản và đúng phần trăm phí. Báo `Cannot find module` nghĩa là bản đang chạy cũ hơn phần thanh toán: chờ tự deploy bản mới xong đã. Không có file `apply-env.sh` thì chép lại bộ script ([`pc-server-nest/deploy/ec2/README.md`](../pc-server-nest/deploy/ec2/README.md)).
+   Phải thấy "Cấu hình hợp lệ", đúng số tài khoản và đúng phần trăm phí. Báo `Cannot find module` nghĩa là bản đang chạy cũ hơn phần thanh toán: chờ tự deploy bản mới xong đã.
 
 4. **Chạy lại container để nhận `.env` mới.** Lệnh này kiểm tra lại, sao lưu DB, rồi chạy lại đúng bản đang chạy:
 
@@ -44,7 +44,7 @@ Bật khi đủ cả 5 điều:
    ~/pc-cloud-deploy/current/apply-env.sh
    ```
 
-   Hỏng sau khi chạy lại (kể cả web qua HTTPS không vào được) thì script tự dùng lại `.env` của lần chạy tốt gần nhất. Bản bạn vừa sửa nằm ở `.env.failed` cạnh đó.
+   Hỏng sau khi chạy lại (kể cả web qua HTTPS không vào được) thì script tự dùng lại `.env` của lần chạy tốt gần nhất. Bản bạn vừa sửa nằm ở `.env.failed` cạnh đó. Nếu log ghi "Lỗi không do .env" thì bản vừa sửa được trả lại chỗ cũ: sửa lỗi kia (thường là Caddy) rồi chạy lại lệnh trên.
 
 5. **Thử bằng tiền thật, số nhỏ:** nạp 10.000 đ từ web `/app/me`. Tiền phải vào ví trong khoảng 1 phút. Vào chậm hơn, đúng lúc đối soát, nghĩa là webhook không tới: xem mục Sự cố.
 

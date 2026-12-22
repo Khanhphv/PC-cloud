@@ -493,12 +493,14 @@ test('sessions carry the server clock and names without markup', async (t) => {
 });
 
 test('numbers from a PC whose clock runs fast never count as playing', async (t) => {
-  for (const fast of [0, 60]) {
+  for (const fast of [0, 5, 60]) {
     const s = await server(t);
     const attempt = await s.play(60);
     s.rewind(attempt, 50, 40); // chơi 10 phút, rồi PC mất mạng 40 phút
     const now = Math.floor(Date.now() / 1000);
-    // Nối lại, agent gửi bù: mẫu ngay sau lúc rớt mạng Sunshine chưa kịp dừng.
+    // Nối lại, agent gửi hello rồi gửi bù: mẫu ngay sau lúc rớt mạng Sunshine chưa kịp dừng. Lệch 5 phút thì
+    // giờ của mẫu cũ vẫn nằm trong quá khứ, chỉ hello mới cho thấy đồng hồ nhanh.
+    s.app().get(Telemetry).receive('host-1', { type: 'hello', ts: now + fast * 60, data: { agent_version: '1.0', machine: { hostname: 'host-1' } } }, '');
     for (let k = 0; k < 160; k++) {
       s.app().get(Telemetry).receive('host-1', { type: 'metrics', ts: now - 40 * 60 + k * 15 + fast * 60, data: { gpus: [{ enc_sessions: k ? 0 : 1 }] } }, '');
     }
@@ -506,6 +508,16 @@ test('numbers from a PC whose clock runs fast never count as playing', async (t)
     await s.renter('/session/end?attempt=' + attempt);
     assert.ok(Number(s.row(attempt).used_minutes) <= 11, `lệch ${fast} phút: tính ${s.row(attempt).used_minutes} phút`);
   }
+});
+
+test('an app that dies seconds after the first picture still frees the PC and the money', async (t) => {
+  const s = await server(t);
+  const attempt = await s.play(60);
+  s.db().prepare('DELETE FROM metrics').run();
+  s.rewind(attempt, 11, 10.9); // chơi 6 giây: GPU lấy mẫu 15 giây một lần nên chưa kịp thấy khách
+  s.feed('host-1', 11, 0, 0);
+  s.tick();
+  assert.deepEqual([s.row(attempt).status, s.row(attempt).end_reason, s.row(attempt).used_minutes], ['settled', 'lost', 1]);
 });
 
 test('a GPU counter that never saw this rental cannot end it', async (t) => {

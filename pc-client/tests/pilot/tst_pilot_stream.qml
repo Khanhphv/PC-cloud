@@ -554,6 +554,17 @@ Item {
             answer("end", {status: "expired", agent: "b", attempt: "idB", deadline: 1, rental: rental({status: "settled"})}, 200)
             compare(ComputerManager.pendingEnd, "id1", "yêu cầu Kết thúc của A bị mất")
         }
+        // Yêu cầu của B bị để dành khi A dùng máy: B đăng nhập lại thì phải gửi, dù A không bấm Đăng xuất.
+        function test_waitingEndIsSentWhenItsOwnerIsBack() {
+            page.logoutRequested()
+            ComputerManager.pendingEnd = "idB"
+            api.discordFinished("tokenA", "")
+            answer("end", {error: "session of another account"}, 403)
+            answer("", {error: "no grant"}, 403)
+            compare(page.view, "welcome")
+            api.discordFinished("tokenB", "")
+            compare([api.last().action, api.last().attempt], ["end", "idB"])
+        }
         // Biên nhận không đọc được ghi giá "Miễn phí".
         function test_unknownReceiptPrice() {
             openSession()

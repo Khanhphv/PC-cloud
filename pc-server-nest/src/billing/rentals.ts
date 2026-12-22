@@ -13,6 +13,8 @@ export type EndReason = 'cancel' | 'end' | 'stop' | 'revoke' | 'expired' | 'lost
 export const lostAfterMs = 10 * 60_000;
 // App báo 30 giây một lần: nhịp cuối trong khoảng này thì coi như dùng máy tới đúng lúc kết thúc.
 const freshMs = 45_000;
+// Stream đủ lâu để GPU (15 giây một mẫu) chắc chắn phải thấy khách ít nhất một lần.
+const seenByGpuMs = 60_000;
 
 export interface Quote { agent: string; discord: string; owner: string; price: number; minutes: number; hold: number; encoderBase: number }
 
@@ -143,9 +145,11 @@ export class Rentals {
     if (now - Math.max(rental.alive_ms, rental.resumed_ms, rental.used_until, since) < lostAfterMs) return false;
     // Host chưa xác nhận hạn thì app đã đóng stream từ lâu và không trừ đồng nào: chỉ còn việc trả tiền giữ.
     if (!rental.confirmed) return true;
-    // Trong phiên này GPU phải từng cho thấy khách: máy mà bộ đếm luôn là 0 thì số 0 không nói lên gì.
-    return lastEncoding(this.db, rental.agent, rental.enc_base, rental.started_ms, now) > 0 &&
-      encoderIdle(this.db, rental.agent, now - lostAfterMs, now);
+    if (!encoderIdle(this.db, rental.agent, now - lostAfterMs, now)) return false;
+    // Khách đã stream đủ lâu mà GPU chưa từng thấy: bộ đếm của máy này luôn là 0, số 0 không nói lên gì.
+    // Phiên ngắn hơn (app sập ngay sau hình đầu) thì chưa kịp có mẫu, vẫn kết thúc để trả máy và tiền giữ.
+    return rental.alive_ms - rental.started_ms < seenByGpuMs ||
+      lastEncoding(this.db, rental.agent, rental.enc_base, rental.started_ms, now) > 0;
   }
 
   open(): Array<{ attempt: string; agent: string }> {
