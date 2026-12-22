@@ -1,15 +1,17 @@
 import { Button, Group, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { useState } from 'react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { Icon } from '../icons';
 import { formatTime, shortId } from '../lib/format';
+import { rentalMinutes, rentalMoney } from '../lib/money';
 import {
   canStop, firstFrame, formatElapsed, matchesSession, remaining, sessionCounts, SessionFilter, sessionStatus, sessionSteps,
 } from '../lib/sessions';
 import { filterRows } from '../lib/table';
 import { CopyId, DataTable, Empty, ErrorText, Notice, Page, Pill, SidePanel, Stat, useAction, useConfirm, usePoll } from '../ui';
 import type { AttemptEvent, Session } from './admin-types';
+import { AdminRental, MoneyForm, refundForm } from './FinanceForms';
 
 const filters: Array<{ value: SessionFilter; label: string }> = [
   { value: 'active', label: 'Đang hoạt động' }, { value: 'today', label: 'Hôm nay' },
@@ -22,11 +24,14 @@ const emptyTexts: Record<SessionFilter, string> = {
 
 export function SessionsPage() {
   const { data, error, refresh } = usePoll(() => api<Session[]>('/admin/sessions'), 5_000);
-  const { busy, message, run, clear } = useAction();
+  const { busy, message, run, clear, notify } = useAction();
   const { ask, modal } = useConfirm();
   const [filter, setFilter] = useState<SessionFilter>('active');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string>();
+  // Form hoàn tiền nằm ngoài khung timeline: màn hẹp khung đó là Drawer, Esc sẽ đóng cả hai.
+  const [refund, setRefund] = useState<AdminRental>();
+  const [refunds, setRefunds] = useState(0);
   const wide = useMediaQuery('(min-width: 1200px)', true, { getInitialValueInEffect: false });
   const now = Date.now();
   const counts = data && sessionCounts(data);
@@ -45,6 +50,8 @@ export function SessionsPage() {
       actions={<TextInput w={340} maw="100%" aria-label="Tìm phiên" placeholder="Dán mã lần kết nối hoặc Discord ID"
         leftSection={<Icon name="search" size={16} />} value={query} onChange={(event) => search(event.currentTarget.value)} />}>
       {modal}
+      {refund && <MoneyForm form={refundForm(refund)} onClose={() => setRefund(undefined)}
+        onDone={(text) => { setRefund(undefined); setRefunds((old) => old + 1); notify(text); }} />}
       <ErrorText>{error}</ErrorText>
       <Notice message={message} onDismiss={clear} />
       <div className="stats">
@@ -74,8 +81,8 @@ export function SessionsPage() {
             ]} />
         </Stack>
         {selected && (
-          <SidePanel title="Timeline lần kết nối" wide={!!wide} onClose={() => setOpen(undefined)}>
-            <Timeline key={selected.attempt} session={selected} busy={busy} onStop={() => void stop(selected.attempt)} />
+          <SidePanel title="Timeline lần kết nối" wide={!!wide} covered={!!refund} onClose={() => setOpen(undefined)}>
+            <Timeline key={selected.attempt} session={selected} busy={busy} refunds={refunds} onRefund={setRefund} onStop={() => void stop(selected.attempt)} />
           </SidePanel>
         )}
       </div>
@@ -83,9 +90,33 @@ export function SessionsPage() {
   );
 }
 
+// Phần tiền của phiên trả tiền; lượt miễn phí thì server trả 404 và không hiện gì.
+function RentalMoney({ attempt, onRefund }: { attempt: string; onRefund: (rental: AdminRental) => void }) {
+  const { data, error } = usePoll(async () => {
+    try {
+      return await api<AdminRental>('/admin/finance/rentals/' + attempt);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 404) return null;
+      throw cause;
+    }
+  }, 15_000);
+  if (!data) return <ErrorText>{error}</ErrorText>;
+  const { text, note } = rentalMoney(data);
+  return (
+    <div>
+      <Group justify="space-between">
+        <div><b>{text}</b> <span className="sub">{note}</span><div className="sub">{rentalMinutes(data)}{!!data.flagged && ' · cần xem ở trang Tài chính'}</div></div>
+        {data.charged > data.refunded && <Button size="xs" variant="default" onClick={() => onRefund(data)}>Hoàn tiền</Button>}
+      </Group>
+    </div>
+  );
+}
+
 const sourceLabels: Record<string, string> = { server: 'Server', host: 'Host', client: 'Client', owner: 'Chủ máy', admin: 'Quản trị' };
 
-function Timeline({ session, busy, onStop }: { session: Session; busy: boolean; onStop: () => void }) {
+function Timeline({ session, busy, refunds, onRefund, onStop }: {
+  session: Session; busy: boolean; refunds: number; onRefund: (rental: AdminRental) => void; onStop: () => void;
+}) {
   const { attempt } = session;
   const { data, error } = usePoll(() => api<AttemptEvent[]>(`/admin/attempts/${attempt}/events`), 5_000);
   const start = data?.[0]?.at_ms ?? 0;
@@ -104,6 +135,7 @@ function Timeline({ session, busy, onStop }: { session: Session; busy: boolean; 
           <li key={step.label} className={step.done ? 'done' : undefined} aria-current={step.current ? 'step' : undefined}>{step.label}</li>
         ))}
       </ol>
+      <RentalMoney key={refunds} attempt={attempt} onRefund={onRefund} />
       <ErrorText>{error}</ErrorText>
       {!data ? <Empty>Đang tải…</Empty> : data.length === 0 ? <Empty>Không còn sự kiện (chỉ giữ 90 ngày).</Empty> : (
         <>

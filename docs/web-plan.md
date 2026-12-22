@@ -45,7 +45,7 @@ Web dùng cho 3 vai trò: **người thuê**, **người cho thuê (chủ máy)*
 | | Lọc GPU/giá/khu vực/ping ước tính, chi tiết cấu hình, nút "Mở trong app" | P1 |
 | Phiên | Phiên hiện tại (còn lại bao lâu), lịch sử phiên kèm mã lần kết nối | P0 |
 | | Gia hạn, kết thúc sớm, chi phí từng phiên | P1 |
-| Ví | Nạp VietQR, lịch sử giao dịch, số dư, mã khuyến mãi | P1 |
+| Ví | Nạp VietQR, lịch sử giao dịch, số dư (đang làm: `docs/payments-plan.md`); mã khuyến mãi | P1 |
 | Hỗ trợ | Báo lỗi phiên (gắn mã lần kết nối + log client), đánh giá máy, yêu cầu hoàn tiền | P1 |
 | | Đặt lịch giữ máy trước | P2 |
 

@@ -7,6 +7,8 @@
         <file>gui/PilotOffers.qml</file>
         <file>gui/PilotConnect.qml</file>
         <file>gui/PilotSession.qml</file>
+        <file>gui/PilotRent.qml</file>
+        <file>gui/PilotWallet.qml</file>
         <file>gui/PilotCard.qml</file>
         <file>gui/PcView.qml</file>
         <file>gui/AppView.qml</file>

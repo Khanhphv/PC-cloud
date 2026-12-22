@@ -66,7 +66,7 @@ Item {
             if (!session.pilotFrameSubmitted() && !session.pilotDeadline())
                 pilotPage.failLaunch()
             else
-                pilotPage.reload()
+                pilotPage.streamClosed(session.pilotDeadline(), session.pilotPlayReported())
         }
 
         if (portTestResult !== 0 && portTestResult !== -1 && streamSegueErrorDialog.text) {

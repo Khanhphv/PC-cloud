@@ -117,6 +117,16 @@ code { font-family: var(--mantine-font-family-monospace); font-size: .93em; }
 .turn { display: inline-flex; }
 .turn.open { transform: rotate(90deg); }
 
+.wallet-stats { flex: 1 1 320px; max-width: 520px; }
+.topup-qr { display: block; width: 240px; max-width: 100%; margin: 0 auto; }
+.topup-info { display: grid; grid-template-columns: 120px 1fr; gap: 8px; margin: 0; font-size: 13px; }
+.topup-info dt { color: var(--text-2); }
+.topup-info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.wrap-any { overflow-wrap: anywhere; }
+.ledger { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.ledger li { padding: 8px 0; border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
+.ledger li > div:first-child { display: flex; justify-content: space-between; gap: 8px; }
+
 .with-panel { display: flex; gap: 16px; align-items: flex-start; }
 .panel-main { flex: 1; min-width: 0; }
 .side-panel { width: 360px; flex: none; }

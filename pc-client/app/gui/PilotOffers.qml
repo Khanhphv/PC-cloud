@@ -50,7 +50,7 @@ Flickable {
                 }
                 Label {
                     objectName: "pilotPriceNote"
-                    visible: root.hasOffers && !root.failed
+                    visible: root.hasOffers && !root.failed && !root.app.wallet
                     text: qsTr("Đang chạy thử, chưa thu tiền. Giá trên thẻ chỉ để tham khảo.")
                     color: "#c8c8c8"
                     font.pixelSize: 13
@@ -73,6 +73,35 @@ Flickable {
             }
         }
 
+        PilotCard {
+            objectName: "walletBar"
+            visible: !!root.app.wallet && !root.failed
+            Layout.fillWidth: true
+            padding: 14
+            RowLayout {
+                width: parent.width
+                spacing: 12
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: qsTr("Ví dùng được ngay"); color: "#9d9d9d"; font.pixelSize: 13; Layout.fillWidth: true }
+                    Label {
+                        objectName: "walletAvailable"
+                        text: root.app.wallet ? root.app.moneyText(root.app.wallet.available) : ""
+                        font.pixelSize: 20
+                        font.weight: Font.DemiBold
+                    }
+                    Label {
+                        visible: !!root.app.wallet && root.app.wallet.held > 0
+                        text: root.app.wallet ? qsTr("Đang giữ %1 cho phiên thuê").arg(root.app.moneyText(root.app.wallet.held)) : ""
+                        color: "#9d9d9d"
+                        font.pixelSize: 12
+                    }
+                }
+                Button { objectName: "topup"; text: qsTr("Nạp tiền"); onClicked: root.app.openTopup(0) }
+            }
+        }
+
         // Kết quả của thao tác vừa rồi, hoặc PC trước đang được dọn.
         PilotCard {
             visible: !root.failed && offersNotice.text.length > 0
@@ -91,7 +120,7 @@ Flickable {
                     if (root.app.session === "cleanup")
                         lines.push(qsTr("%1 đang được dọn. Dọn xong bạn chọn máy được ngay.").arg(root.app.pcTitle))
                     else if (root.app.session === "failed" && !root.app.notice)
-                        lines.push(qsTr("Không mở được màn hình PC. Lượt thử vẫn được giữ, hãy thử lại sau ít phút."))
+                        lines.push(qsTr("Không mở được màn hình PC.") + " " + root.app.nothingLost() + " " + qsTr("Hãy thử lại sau ít phút."))
                     return lines.join("\n")
                 }
             }
@@ -198,16 +227,18 @@ Flickable {
                         RowLayout {
                             Layout.fillWidth: true
                             Label { text: root.app.priceText(card.offer.price || 0); font.pixelSize: 18; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
-                            Label { text: root.app.trialText(card.offer.minutes || 0, root.app.trial); color: "#9d9d9d"; font.pixelSize: 12 }
+                            Label { text: root.app.trialText(card.offer.minutes || 0, root.app.trial, !!root.app.wallet && !!card.offer.paid); color: "#9d9d9d"; font.pixelSize: 12 }
                         }
                         Button {
                             objectName: "play" + card.index
+                            // Còn lượt miễn phí thì dùng trước, hết lượt mới tới thuê trả tiền.
+                            readonly property bool rent: !(card.offer.minutes > 0) && !!root.app.wallet && !!card.offer.paid
                             Layout.fillWidth: true
                             highlighted: true
-                            text: qsTr("Chơi ngay")
-                            enabled: root.app.canPlay(card.source)
+                            text: rent ? qsTr("Thuê máy") : qsTr("Chơi ngay")
+                            enabled: rent ? root.app.canRent(card.offer) : root.app.canPlay(card.source)
                             onActiveFocusChanged: if (activeFocus) root.reveal(card)
-                            onClicked: root.app.reserveOffer(card.source)
+                            onClicked: rent ? root.app.openRent(card.offer.agent) : root.app.reserveOffer(card.source)
                         }
                     }
                 }

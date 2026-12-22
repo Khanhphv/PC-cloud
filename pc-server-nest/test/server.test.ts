@@ -199,6 +199,25 @@ test('WebSocket closes on a message exceeding the agent payload limit', async (t
   assert.equal(code, 1009);
 });
 
+test('a flooding agent cannot fill the database and stays connected for control messages', async (t) => {
+  const { ws, db } = await runningServer(t);
+  const evil = await connect(ws, 'evil');
+  const big = payload('metrics', { junk: 'a'.repeat(900_000) });
+  const medium = payload('metrics', { junk: 'a'.repeat(60_000) });
+  for (let i = 0; i < 20; i++) evil.send(big);
+  for (let i = 0; i < 300; i++) evil.send(medium);
+  // Message điều khiển gửi sau cùng vẫn được xử lý.
+  evil.send(payload('hello', { machine: { hostname: 'evil-pc' } }));
+  await eventually(() => assert.equal(db.prepare("SELECT hostname FROM agents WHERE agent_id='evil'").get()?.hostname, 'evil-pc'));
+  const stored = Number(db.prepare("SELECT coalesce(sum(length(raw)),0) AS bytes FROM metrics").get()!.bytes);
+  assert.ok(stored > 0 && stored <= 8.5e6, `đã lưu ${stored} byte`);
+  assert.equal(evil.readyState, WebSocket.OPEN);
+
+  const good = await connect(ws, 'good');
+  good.send(payload('metrics', { cpu_pct: 5 }));
+  await eventually(() => assert.equal(db.prepare("SELECT count(*) AS n FROM metrics WHERE agent_id='good'").get()!.n, 1));
+});
+
 const simulator = process.env.PC_SIMULATOR_BIN;
 test('unchanged Go simulator sends backfill and live telemetry to NestJS', { skip: !simulator }, async (t) => {
   const { url, ws, db, path } = await runningServer(t);

@@ -59,6 +59,9 @@ const pcColumns = `p.agent, coalesce(nullif(p.name,''), a.hostname, p.agent) AS 
   coalesce(l.attempt,'') AS attempt, coalesce(l.phase,'') AS phase, coalesce(l.until_ms,0) AS until_ms`;
 const pcFrom = 'FROM pilot_pcs p JOIN agents a ON a.agent_id=p.agent LEFT JOIN pilot_leases l ON l.agent=p.agent';
 
+// Trần giá thuê (đ/giờ): chặn gõ nhầm và giữ phép tính tiền trong khoảng số nguyên an toàn.
+export const maxHourlyPrice = 10_000_000;
+
 // PC pilot của chủ máy: đăng ký theo định danh cài đặt, cấu hình cho thuê, xác nhận dọn.
 @Injectable()
 export class PilotHosts {
@@ -171,7 +174,7 @@ export class PilotHosts {
   configure(owner: string, agent: string, input: { name?: unknown; price?: unknown; minutes?: unknown; enabled?: unknown }) {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     const { price, minutes, enabled } = input;
-    if (!name || [...name].length > 100 || typeof price !== 'number' || !Number.isFinite(price) || price < 0 ||
+    if (!name || [...name].length > 100 || typeof price !== 'number' || !Number.isInteger(price) || price < 0 || price > maxHourlyPrice ||
         typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440 ||
         typeof enabled !== 'boolean') {
       throw new PilotError(400, 'Tên, giá hoặc thời lượng không hợp lệ');

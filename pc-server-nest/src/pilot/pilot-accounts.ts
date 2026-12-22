@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { Rentals } from '../billing/rentals';
 import { Database } from '../database';
 import { discordIdPattern, Settings } from '../settings';
 import { AttemptEvents } from './attempt-events';
@@ -29,7 +30,8 @@ export function randomText(bytes = 16): string {
 export class PilotAccounts {
   private readonly db: DatabaseSync;
 
-  constructor(database: Database, private readonly events: AttemptEvents, private readonly settings: Settings) {
+  constructor(database: Database, private readonly events: AttemptEvents, private readonly settings: Settings,
+    private readonly rentals: Rentals) {
     this.db = database.connection;
   }
 
@@ -71,6 +73,12 @@ export class PilotAccounts {
       if (claim) {
         if (this.db.prepare('SELECT 1 FROM pilot_owner_blocked WHERE discord=?').get(discord)) {
           throw new PilotError(403, 'Tài khoản đã bị thu hồi quyền chủ máy.');
+        }
+        // Chủ đăng nhập lại PC của mình thì không tính là thêm PC, kể cả khi đang vượt trần.
+        const own = this.db.prepare('SELECT 1 FROM pilot_pcs WHERE owner=? AND claim=?').get(discord, claim);
+        const { others } = this.db.prepare('SELECT count(*) AS others FROM pilot_pcs WHERE owner=?').get(discord) as { others: number };
+        if (!own && others >= this.settings.maxPcsPerOwner) {
+          throw new PilotError(409, `Mỗi tài khoản liên kết tối đa ${this.settings.maxPcsPerOwner} PC. Gỡ PC không dùng trên web hoặc liên hệ quản trị.`);
         }
         this.db.prepare('INSERT INTO pilot_owners VALUES(?) ON CONFLICT DO NOTHING').run(discord);
         const linked = this.db.prepare(
@@ -156,6 +164,11 @@ export class PilotAccounts {
     return row ? String(row.renter) : undefined;
   }
 
+  discordForRenter(renter: string): string | undefined {
+    const row = this.db.prepare('SELECT discord_id FROM pilot_discord_accounts WHERE renter=?').get(renter);
+    return row ? String(row.discord_id) : undefined;
+  }
+
   // Mời lại cùng tài khoản không tạo bản ghi trùng. legacy: liên kết người thuê cũ
   // (có lượt nhưng chưa gắn Discord) để giữ lượt và hạn đã cấp.
   invite(discord: string, role: 'renter' | 'owner', legacy?: string) {
@@ -203,6 +216,7 @@ export class PilotAccounts {
       endSessions(this.db, leases.map((lease) => String(lease.attempt)));
       this.db.prepare(`UPDATE pilot_leases SET phase='cleanup' WHERE phase!='dirty' AND ${owned}`).run(discord);
       for (const lease of leases) this.events.record(String(lease.attempt), String(lease.agent), 'admin', 'revoke', 'thu hồi quyền thuê');
+      for (const lease of leases) this.rentals.finish(String(lease.attempt), 'revoke');
       this.db.prepare('DELETE FROM pilot_logins WHERE discord_id=?').run(discord);
       this.db.prepare('DELETE FROM pilot_discord_accounts WHERE discord_id=?').run(discord);
       this.db.prepare('INSERT INTO pilot_signup_blocked VALUES(?) ON CONFLICT DO NOTHING').run(discord);
@@ -293,7 +307,9 @@ export class PilotAccounts {
       FROM pilot_grants g JOIN pilot_discord_accounts a USING(renter)
       LEFT JOIN pilot_sessions s USING(renter,agent)
       LEFT JOIN pilot_pcs p ON p.agent=g.agent LEFT JOIN agents ag ON ag.agent_id=g.agent
-      WHERE ?1 IS NULL OR a.discord_id=?1
+      WHERE (?1 IS NULL OR a.discord_id=?1)
+        -- Lượt tạm của phiên trả tiền không phải lượt được cấp.
+        AND NOT EXISTS(SELECT 1 FROM rentals r WHERE r.attempt=s.attempt AND r.status='held')
       ORDER BY a.discord_id, g.agent`).all(discord ?? null);
   }
 }

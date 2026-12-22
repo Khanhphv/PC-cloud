@@ -1,3 +1,5 @@
+import { PaymentSettings, validatePayments } from './billing/payment-settings';
+
 export interface HeadscaleSettings {
   loginServer?: string;
   hostKey?: string;
@@ -25,6 +27,11 @@ export interface ServerOptions {
   discord?: DiscordSettings;
   // Ai đăng nhập Discord cũng thành người thuê và có 1 lượt thử tự động (PC_CLOUD_OPEN_SIGNUP=1).
   openSignup?: boolean;
+  // Số PC tối đa mỗi tài khoản Discord được kích hoạt (PC_CLOUD_MAX_PCS_PER_OWNER, mặc định 20):
+  // ai có Discord cũng kích hoạt được PC, nên không để một người lập vô số agent ghi đầy ổ đĩa.
+  maxPcsPerOwner?: number;
+  // Ví + thuê trả tiền (PC_CLOUD_PAYMENTS=1). Bỏ trống = tắt.
+  payments?: PaymentSettings;
 }
 
 export const discordIdPattern = /^[1-9][0-9]{0,19}$/;
@@ -48,6 +55,9 @@ export class Settings {
         (!Number.isInteger(options.timezone) || options.timezone < -23 || options.timezone > 23)) {
       throw new Error('TZ_OFFSET must be an integer between -23 and 23');
     }
+    if (options.maxPcsPerOwner !== undefined && (!Number.isInteger(options.maxPcsPerOwner) || options.maxPcsPerOwner < 1)) {
+      throw new Error('PC_CLOUD_MAX_PCS_PER_OWNER must be a positive integer');
+    }
     const { loginServer, clientApiKey, clientUserId } = headscale;
     if (loginServer && !httpsOrigin(loginServer)) {
       throw new Error('TS_LOGIN_SERVER must be an HTTPS origin');
@@ -59,6 +69,7 @@ export class Settings {
       }
     }
     this.headscale = { ...headscale, loginServer: loginServer && new URL(loginServer).origin };
+    if (options.payments) validatePayments(options.payments);
     const redirect = options.discord?.webRedirect;
     if (redirect && !webRedirect(redirect)) {
       throw new Error('DISCORD_WEB_REDIRECT_URI must be an HTTPS URL ending in /pilot/callback');
@@ -71,6 +82,14 @@ export class Settings {
 
   get openSignup(): boolean {
     return this.options.openSignup === true;
+  }
+
+  get maxPcsPerOwner(): number {
+    return this.options.maxPcsPerOwner ?? 20;
+  }
+
+  get payments(): PaymentSettings | undefined {
+    return this.options.payments;
   }
 }
 

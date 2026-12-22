@@ -1,11 +1,23 @@
 import 'reflect-metadata';
 import {
-  Controller, DynamicModule, Get, Headers, Module, Query, UnauthorizedException,
+  Controller, DynamicModule, Get, Module, Req,
 } from '@nestjs/common';
+import type { IncomingMessage } from 'node:http';
 import { NestFactory } from '@nestjs/core';
 import { AgentSocket } from './agent-socket';
 import { AgentEnrollController } from './hosts/agent-enroll.controller';
+import { MetricsRetention } from './metrics-retention';
 import { AgentTokens } from './hosts/agent-tokens';
+import { Ledger } from './billing/ledger';
+import { BankTransactions } from './billing/bank-transactions';
+import { PaymentsController } from './billing/payments.controller';
+import { FinanceAdmin } from './billing/finance-admin';
+import { FinanceQueries } from './billing/finance-queries';
+import { RentalWatch } from './billing/rental-watch';
+import { Rentals } from './billing/rentals';
+import { SepayReconcile } from './billing/sepay-reconcile';
+import { TopupQr } from './billing/topup-qr';
+import { Wallet } from './billing/wallet';
 import { Database } from './database';
 import { ClientApiController } from './hosts/client-api.controller';
 import { ListClientHosts } from './hosts/host-directory.use-case';
@@ -23,7 +35,7 @@ import { HostsSqlite } from './hosts/hosts-sqlite';
 import { IssueHeadscaleKey } from './hosts/issue-headscale-key.use-case';
 import { probeSunshine } from './hosts/sunshine-tcp';
 import { UpdateHostStatus } from './hosts/update-host-status.use-case';
-import { matchingToken } from './request-security';
+import { requireApiToken } from './request-security';
 import { AdminController } from './operations/admin.controller';
 import { AdminSqlite } from './operations/admin-sqlite';
 import { RecentLogs } from './operations/recent-logs';
@@ -39,6 +51,7 @@ import { PilotHosts } from './pilot/pilot-hosts';
 import { PilotLeases } from './pilot/pilot-leases';
 import { PilotSessions } from './pilot/pilot-sessions';
 import { SpaController } from './web/spa.controller';
+import { BillingApiController } from './web/billing-api.controller';
 import { WebApiController } from './web/web-api.controller';
 import { AdminAccounts } from './web/admin-accounts';
 import { AdminLoginController } from './web/admin-login.controller';
@@ -54,12 +67,8 @@ class AgentsController {
   ) {}
 
   @Get()
-  list(@Headers('authorization') authorization?: string, @Query('token') token?: unknown) {
-    if (!matchingToken(authorization, 'Bearer ' + this.settings.apiToken) &&
-        !matchingToken(typeof token === 'string' ? token : undefined, this.settings.apiToken)) {
-      throw new UnauthorizedException();
-    }
-
+  list(@Req() request: IncomingMessage) {
+    requireApiToken(request, this.settings);
     return this.telemetry.listAgents().map((agent) => ({
       ...agent,
       online: this.sockets.isOnline(agent.agent_id),
@@ -71,11 +80,12 @@ class AgentsController {
   controllers: [
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
     PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, SpaController,
-    DownloadsController,
+    DownloadsController, PaymentsController, BillingApiController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
     AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
+    Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, Rentals, RentalWatch, FinanceAdmin, FinanceQueries, MetricsRetention,
     {
       provide: ListClientHosts,
       inject: [HostsSqlite, AgentSocket],

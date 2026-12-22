@@ -13,7 +13,8 @@ test('SPA opens the main area of the strongest role and guards other areas', () 
   assert.equal(homePath([]), '/app/login');
   assert.equal(allowedSection('/app/admin', ['owner']), false);
   assert.equal(allowedSection('/app/host/x', ['owner']), true);
-  assert.equal(allowedSection('/app/me', ['renter']), true, 'chỉ là trang dẫn tải app');
+  assert.equal(allowedSection('/app/me', ['renter']), true);
+  assert.equal(allowedSection('/app/me', ['owner']), false, 'ví và lịch sử thuê chỉ của người thuê');
   assert.equal(allowedSection('/app/login', []), true);
 });
 
@@ -46,6 +47,7 @@ test('admin pages have their own URL and short links resolve to one', () => {
   assert.equal(canonicalPath('/app/admin/fleet', ['admin']), '/app/admin/fleet');
   assert.equal(adminTab('/app/admin/users'), 'users');
   assert.equal(adminTab('/app/admin/overview'), 'overview');
+  assert.equal(adminTab('/app/admin/finance'), 'finance');
   assert.equal(adminTab('/app/admin/khac'), undefined);
   assert.equal(adminTab('/app/host'), undefined);
 });

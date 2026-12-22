@@ -3,6 +3,17 @@ import { Database } from '../database';
 import { Settings } from '../settings';
 import { formatTimestamp } from '../telemetry';
 
+// Đi từ bảng agents (ít dòng) rồi tra metrics theo index (agent_id, ts), nên chỉ đọc đúng số ngày cần;
+// CROSS JOIN để SQLite không tự đổi thứ tự thành quét cả bảng metrics.
+export function idleSQL(oneAgent: boolean): string {
+  return `SELECT m.agent_id,CAST(strftime('%H',m.ts,'unixepoch',?) AS INTEGER) AS hour,
+      round(avg(CASE WHEN m.idle_sec>=? THEN 100.0 ELSE 0 END),1) AS idle_pct,
+      round(avg(m.cpu_pct),1) AS avg_cpu,round(avg(m.gpu_util),1) AS avg_gpu,
+      round(avg(m.net_tx_kbps)/1000,2) AS avg_up_mbps_used,count(*) AS samples
+    FROM agents a CROSS JOIN metrics m ON m.agent_id=a.agent_id AND m.ts>=unixepoch()-?
+    WHERE m.idle_sec>=0${oneAgent ? ' AND a.agent_id=?' : ''} GROUP BY m.agent_id,hour ORDER BY m.agent_id,hour`;
+}
+
 @Injectable()
 export class AgentQueries {
   private readonly timezone: string;
@@ -65,15 +76,8 @@ export class AgentQueries {
   }
 
   idle(id: string, idleMinutes: number, days: number) {
-    const filter = id ? ' AND agent_id=?' : '';
-    return this.db.connection.prepare(`
-      SELECT agent_id,CAST(strftime('%H',ts,'unixepoch',?) AS INTEGER) AS hour,
-        round(avg(CASE WHEN idle_sec>=? THEN 100.0 ELSE 0 END),1) AS idle_pct,
-        round(avg(cpu_pct),1) AS avg_cpu,round(avg(gpu_util),1) AS avg_gpu,
-        round(avg(net_tx_kbps)/1000,2) AS avg_up_mbps_used,count(*) AS samples
-      FROM metrics WHERE ts>=unixepoch()-? AND idle_sec>=0 ` + filter +
-      ' GROUP BY agent_id,hour ORDER BY agent_id,hour',
-    ).all(this.timezone, idleMinutes * 60, days * 86400, ...(id ? [id] : []));
+    return this.db.connection.prepare(idleSQL(!!id))
+      .all(this.timezone, idleMinutes * 60, days * 86400, ...(id ? [id] : []));
   }
 
   networks() {

@@ -14,7 +14,7 @@ export interface Fleet { pcs: Pc[]; agents: Agent[] }
 export interface Grant { discord_id: string; agent: string; name: string; minutes: number; attempt: string | null; deadline: number; wait_until: number; phase: string }
 export interface Session {
   attempt: string; agent: string; name: string; discord_id: string; minutes: number; wait_until: number; deadline: number; phase: string; until_ms: number;
-  // Mốc từ timeline (0/'' khi không còn sự kiện). ended_by: cancel | end | stop | revoke | expired.
+  // Mốc từ timeline (0/'' khi không còn sự kiện). ended_by: cancel | end | stop | revoke | expired | lost.
   reserved_at: number; frame_at: number; ended_by: string;
 }
 export interface AttemptEvent { source: string; kind: string; detail: string; at_ms: number }

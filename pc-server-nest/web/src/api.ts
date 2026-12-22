@@ -13,6 +13,8 @@ export async function api<T = unknown>(path: string, method = 'GET', body?: unkn
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
+  // Phiên web hết hạn (8 giờ) khi trang đang mở. /me và trang đăng nhập tự xử lý 401.
+  if (response.status === 401 && path !== '/me' && location.pathname !== '/app/login') location.assign('/app/login');
   if (!response.ok) throw new ApiError(response.status, text.trim() || response.statusText);
   return (text ? JSON.parse(text) : null) as T;
 }

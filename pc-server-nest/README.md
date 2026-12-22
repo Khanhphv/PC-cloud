@@ -12,7 +12,7 @@ npm run build
 API_TOKEN=local-api npm start
 ```
 
-Server mặc định lắng nghe ở `127.0.0.1:8081` và tạo `data/pc-server-nest.db`. Có thể chỉnh qua `HOST`, `PORT` và `PC_SERVER_DB`. Dùng database riêng cho bản thử nghiệm. `API_TOKEN` bắt buộc; token trong ví dụ chỉ dùng cho kiểm tra cục bộ.
+Server mặc định lắng nghe ở `127.0.0.1:8081` và tạo `data/pc-server-nest.db`. Có thể chỉnh qua `HOST`, `PORT` và `PC_SERVER_DB`. Dùng database riêng cho bản thử nghiệm. `API_TOKEN` bắt buộc; token trong ví dụ chỉ dùng cho kiểm tra cục bộ. Khi đã đặt `PC_CLOUD_PROXY_SECRET`, server chỉ nhận token này qua HTTPS hoặc từ địa chỉ loopback (chạy bằng Docker thì là bên trong container), và chỉ trong header `Authorization`.
 
 Agent không có token dùng chung. Mỗi agent gọi `POST /api/v1/agents/enroll` (HTTPS) bằng khóa cài đặt của máy; khi chủ máy đăng nhập Discord trên tray (`/pilot/connect`), PC được gắn chủ và agent nhận token riêng 24h, tự gia hạn. Gỡ máy trên web (chủ máy hoặc quản trị) thu hồi token và ngắt agent.
 
@@ -42,7 +42,7 @@ Kế hoạch tính năng: [`docs/web-plan.md`](../docs/web-plan.md). Đăng nh�
 | Khu | Ai vào | Việc chính |
 |---|---|---|
 | `/` | Ai cũng vào được | Trang giới thiệu, link tải app người thuê và bộ cài chủ máy, hỏi đáp |
-| `/app/me` | Người thuê | Chỉ dẫn tới app PC Cloud (người thuê không dùng web) |
+| `/app/me` | Người thuê | Ví, nạp tiền bằng QR, lịch sử nạp và lịch sử thuê; chọn máy và chơi vẫn ở app PC Cloud |
 | `/app/host` | Chủ máy (tự nhận vai trò, PC kích hoạt từ tray) | Bảng nhiều PC: trạng thái + lý do, sửa giá/lượt thử/bật cho thuê tại chỗ, thao tác hàng loạt, xác nhận dọn máy, giám sát CPU/GPU/RTT, test mạng. `?pc=<agent>` mở đúng PC, thêm `&action=clean` mở màn dọn máy |
 | `/app/admin` | Tài khoản quản trị username/password (mặc định `admin`) hoặc Discord ID trong bảng `pilot_admins` | Thêm/bỏ quản trị, mời/thu hồi, đội máy, cấp lượt thử, phiên đang chạy + ngắt, timeline từng lần kết nối, link sang log/cập nhật |
 
@@ -56,7 +56,7 @@ Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_
 ### Tài khoản quản trị (username/password)
 
 - Lần đầu server chạy trên DB chưa có tài khoản nào, server tạo `admin` với mật khẩu ngẫu nhiên và in **một lần** vào log: `docker compose logs server | grep "quản trị mặc định"`. Đọc ngay sau lần `up` đầu — container tạo lại (đổi image) là mất log đó, khi ấy dùng script reset bên dưới. Đăng nhập ở `/app/login` → "Quản trị đăng nhập bằng mật khẩu", server bắt đổi mật khẩu (≥ 12 ký tự) trước khi dùng được API/trang quản trị nào khác.
-- Mật khẩu lưu hash scrypt (bảng `web_admin_accounts`), phiên dùng chung cookie `__Host-pc-web` với Discord. Sai 5 lần từ một IP thì IP đó bị khóa 15 phút. Đổi mật khẩu ở `/app/admin` → Người dùng; đổi xong các phiên khác của tài khoản bị đăng xuất.
+- Mật khẩu lưu hash scrypt (bảng `web_admin_accounts`), phiên dùng chung cookie `__Host-pc-web` với Discord. Sai 5 lần từ một IP (IPv6: cả dải /64) thì IP đó bị khóa 15 phút. Đổi mật khẩu ở `/app/admin` → Người dùng; đổi xong các phiên khác của tài khoản bị đăng xuất.
 - Quên mật khẩu (hoặc tạo thêm tài khoản): `docker compose exec server node dist/src/reset-admin-password.js [username]` in mật khẩu mới, bắt đổi ở lần đăng nhập sau.
 - Quản trị Discord thêm/bỏ ở `/app/admin`. `PC_CLOUD_ADMIN_DISCORD_ID` của bản trước **không còn dùng** (bị bỏ qua); các ID đã seed trước đó vẫn là quản trị Discord thường, bỏ được trên web. Xóa tài khoản username/password chưa có giao diện: `DELETE FROM web_admin_accounts WHERE username=...` trong SQLite.
 
@@ -87,6 +87,8 @@ Headscale và DERP chạy như các dịch vụ riêng. Cấu hình Caddy của 
 | `HEADSCALE_CLIENT_API_KEY` | Key của API Headscale để tạo preauth key dùng một lần cho client. |
 | `HEADSCALE_CLIENT_USER_ID` | ID người dùng Headscale dành cho client. |
 | `PC_CLOUD_AUTO_GRANT_HOSTS` | Mặc định tắt. Đặt `1` cho thử nghiệm kín để thiết bị đã đăng ký tự có quyền với mọi host. |
+| `PC_CLOUD_MAX_PCS_PER_OWNER` | Số PC tối đa mỗi tài khoản Discord được kích hoạt, mặc định 20. |
+| `PC_CLOUD_PAYMENTS`, `SEPAY_*`, `PC_CLOUD_BANK*`, `PC_CLOUD_PLATFORM_FEE_PERCENT` | Thanh toán, mặc định tắt. Cách bật và vận hành: [`docs/payments.md`](../docs/payments.md). |
 | `PC_CLOUD_OPEN_SIGNUP` | Mặc định tắt. Đặt `1` để ai đăng nhập Discord cũng thành người thuê, mỗi tài khoản 1 lượt thử tự động dùng ở PC nào cũng được. Người bị thu hồi không tự đăng ký lại được. |
 
 `POST /api/v1/clients/enroll` đăng ký thiết bị. `POST /api/v1/hosts/:id/headscale-key` cấp key dùng một lần, hết hạn sau 5 phút. Endpoint kiểm tra quyền thiết bị, chế độ kết nối của host và chính sách phiên bản client trong SQLite. Cấp và thu hồi quyền thủ công qua `/admin/clients`. Giao diện cũng hiển thị lịch sử relay PIN và kết quả Moonlight.

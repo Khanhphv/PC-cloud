@@ -2066,8 +2066,11 @@ void Session::exec()
                 m_PilotClock.confirmDeadline(confirmed);
             if (confirmed < 0 || m_PilotClock.expired(QDateTime::currentMSecsSinceEpoch()))
                 goto DispatchDeferredCleanup;
+            if (m_PilotClock.deadline() && !m_PilotHeartbeat.started())
+                PilotApi::startHeartbeat(m_PilotHeartbeat, m_PilotToken, m_PilotAttempt);
             // Nhắc giờ bằng overlay trạng thái (ghép với cảnh báo mạng, xem refreshStatusOverlay).
-            if (m_PilotReminder.update(m_PilotClock.deadline(), QDateTime::currentMSecsSinceEpoch(), m_PilotShowTime.exchange(false))) {
+            if (m_PilotReminder.update(m_PilotClock.deadline(), QDateTime::currentMSecsSinceEpoch(),
+                                       m_PilotShowTime.exchange(false), m_PilotHeartbeat.offline())) {
                 {
                     std::lock_guard<std::mutex> lock(m_StatusOverlayLock);
                     m_PilotOverlayText = m_PilotReminder.text();
@@ -2419,6 +2422,8 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+    m_PilotHeartbeat.stop();
+
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();
 

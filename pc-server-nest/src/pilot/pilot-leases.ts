@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { DatabaseSync } from 'node:sqlite';
+import { Rentals } from '../billing/rentals';
 import { Database } from '../database';
-import { AttemptEvents } from './attempt-events';
+import { AttemptEvents, EventSource } from './attempt-events';
 import { transaction } from './transaction';
 
 export interface LeaseCommand {
@@ -23,7 +24,7 @@ const activePhases = "('arming','armed','committing','running')";
 export class PilotLeases {
   private readonly db: DatabaseSync;
 
-  constructor(database: Database, private readonly events: AttemptEvents) {
+  constructor(database: Database, private readonly events: AttemptEvents, private readonly rentals: Rentals) {
     this.db = database.connection;
   }
 
@@ -34,9 +35,14 @@ export class PilotLeases {
   }
 
   pending(agent: string): LeaseCommand | undefined {
-    const expired = this.db.prepare(`UPDATE pilot_leases SET phase='cleanup' WHERE agent=? AND phase IN ${activePhases}
-      AND until_ms<=? RETURNING attempt`).all(agent, Date.now());
-    for (const row of expired) this.events.record(String(row.attempt), agent, 'server', 'expired', 'hết hạn, chuyển sang dọn máy');
+    transaction(this.db, () => {
+      const expired = this.db.prepare(`UPDATE pilot_leases SET phase='cleanup' WHERE agent=? AND phase IN ${activePhases}
+        AND until_ms<=? RETURNING attempt`).all(agent, Date.now());
+      for (const row of expired) {
+        this.events.record(String(row.attempt), agent, 'server', 'expired', 'hết hạn, chuyển sang dọn máy');
+        this.rentals.finish(String(row.attempt), 'expired');
+      }
+    });
     const row = this.db.prepare(`SELECT attempt,phase,until_ms FROM pilot_leases WHERE agent=?
       AND phase IN ('arming','committing','cleanup')`).get(agent);
     return row ? { attempt: String(row.attempt), phase: String(row.phase), until: Number(row.until_ms) } : undefined;
@@ -59,23 +65,37 @@ export class PilotLeases {
       // Lượt chỉ tính là đã dùng khi host đã cài hạn ngắt (running), hoặc dọn máy sau khi
       // host đã nhận đúng hạn đó (committed == until).
       if (next === 'running') {
+        this.rentals.confirm(lease.attempt!);
         this.db.prepare('UPDATE pilot_sessions SET deadline=? WHERE agent=? AND attempt=?').run(lease.until!, agent, lease.attempt!);
       } else if (next === 'dirty' && lease.committed === lease.until) {
         // Xác nhận running bị mất nhưng host đã nhận hạn: tính lượt đã dùng. Không ghi đè
         // hạn đã có (quản trị ngắt sớm đặt hạn = lúc ngắt).
         this.db.prepare('UPDATE pilot_sessions SET deadline=? WHERE agent=? AND attempt=? AND deadline=0').run(lease.until!, agent, lease.attempt!);
+        this.rentals.confirm(lease.attempt!);
       }
+      // Phiên trả tiền dừng trước khi host xác nhận hạn: giờ mới biết phải trừ hay trả lại tiền.
+      if (next === 'dirty') this.rentals.settle(lease.attempt!);
     });
   }
 
   // Quản trị ngắt phiên đang chạy. Trả về PC cần đẩy lệnh ngay.
   stop(attempt: string): string | undefined {
+    return this.interrupt(attempt, 'admin', 'stop', 'quản trị ngắt phiên');
+  }
+
+  // Phiên trả tiền mà khách đã thoát hẳn (src/billing/rental-watch.ts): kết thúc như khách bấm Kết thúc.
+  lose(attempt: string): string | undefined {
+    return this.interrupt(attempt, 'server', 'lost', 'khách mất kết nối 10 phút, tự kết thúc');
+  }
+
+  private interrupt(attempt: string, source: EventSource, reason: 'stop' | 'lost', detail: string): string | undefined {
     return transaction(this.db, () => {
       const lease = this.db.prepare(`SELECT agent FROM pilot_leases WHERE attempt=? AND phase IN ${activePhases}`).get(attempt);
       if (!lease) return undefined;
       endSessions(this.db, [attempt]);
       this.db.prepare("UPDATE pilot_leases SET phase='cleanup' WHERE attempt=?").run(attempt);
-      this.events.record(attempt, String(lease.agent), 'admin', 'stop', 'quản trị ngắt phiên');
+      this.events.record(attempt, String(lease.agent), source, reason, detail);
+      this.rentals.finish(attempt, reason);
       return String(lease.agent);
     });
   }

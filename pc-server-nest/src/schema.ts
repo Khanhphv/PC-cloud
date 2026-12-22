@@ -101,6 +101,80 @@ CREATE INDEX IF NOT EXISTS idx_attempt_events_agent ON attempt_events(agent, id)
 CREATE INDEX IF NOT EXISTS idx_attempt_events_kind ON attempt_events(kind, at_ms);
 `;
 
+// Tiền (src/billing/). Mọi số tiền là số nguyên VND, tài khoản là Discord ID.
+export const billingSchema = `
+-- Sổ cái chỉ thêm; số dư = tổng amount. UNIQUE chống ghi hai lần cùng một giao dịch.
+CREATE TABLE IF NOT EXISTS ledger(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  book TEXT NOT NULL CHECK(book IN ('renter','owner')),
+  account TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK(typeof(amount)='integer' AND amount<>0),
+  ref TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  created_ms INTEGER NOT NULL,
+  UNIQUE(book,kind,ref)
+);
+CREATE INDEX IF NOT EXISTS idx_ledger_account ON ledger(book,account,id);
+CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON ledger BEGIN SELECT RAISE(ABORT,'ledger is append-only'); END;
+-- REPLACE xóa dòng cũ mà không chạy trigger DELETE: trùng khóa thì bỏ qua dòng mới.
+CREATE TRIGGER IF NOT EXISTS ledger_no_replace BEFORE INSERT ON ledger
+  WHEN EXISTS(SELECT 1 FROM ledger WHERE id=NEW.id OR (book=NEW.book AND kind=NEW.kind AND ref=NEW.ref))
+  BEGIN SELECT RAISE(IGNORE); END;
+CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON ledger BEGIN SELECT RAISE(ABORT,'ledger is append-only'); END;
+-- Mã nạp cố định của mỗi người thuê, ghi trong nội dung chuyển khoản.
+CREATE TABLE IF NOT EXISTS wallet_codes(discord TEXT PRIMARY KEY NOT NULL,code TEXT UNIQUE NOT NULL);
+-- Tiền vào tài khoản nhận, mỗi giao dịch một dòng dù SePay báo qua webhook, API hay cả hai.
+-- credited: đã cộng ví; unmatched: không thấy mã nạp; review: nghi trùng, không tự cộng;
+-- ignored: quản trị bỏ qua. paid_at: giờ Việt Nam như SePay gửi.
+CREATE TABLE IF NOT EXISTS bank_transactions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account TEXT NOT NULL, reference TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK(typeof(amount)='integer' AND amount>0),
+  content TEXT NOT NULL, bank TEXT NOT NULL, paid_at TEXT NOT NULL,
+  webhook_id TEXT UNIQUE, api_id TEXT UNIQUE,
+  status TEXT NOT NULL CHECK(status IN ('credited','unmatched','review','ignored')),
+  reason TEXT NOT NULL DEFAULT '', discord TEXT,
+  ledger_ref TEXT UNIQUE, -- ref của bút toán topup khi đã cộng ví
+  handled_by TEXT NOT NULL DEFAULT '', handled_ms INTEGER NOT NULL DEFAULT 0, -- quản trị gán hoặc bỏ qua
+  created_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bank_reference ON bank_transactions(account,reference);
+CREATE INDEX IF NOT EXISTS idx_bank_amount ON bank_transactions(account,amount);
+CREATE INDEX IF NOT EXISTS idx_bank_status ON bank_transactions(status,id);
+-- Mỗi lần thuê trả tiền, khóa theo mã lần kết nối. Giá, tỷ lệ phí và chủ máy chụp lúc giữ máy.
+-- held: đang giữ tiền; settled: đã trừ; released: trả lại hết. renter/owner là Discord ID.
+CREATE TABLE IF NOT EXISTS rentals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  attempt TEXT NOT NULL UNIQUE, agent TEXT NOT NULL, renter TEXT NOT NULL, owner TEXT NOT NULL,
+  price INTEGER NOT NULL CHECK(typeof(price)='integer' AND price>0), fee_bps INTEGER NOT NULL,
+  minutes INTEGER NOT NULL, hold INTEGER NOT NULL CHECK(typeof(hold)='integer' AND hold>0),
+  created_ms INTEGER NOT NULL,
+  until_ms INTEGER NOT NULL,             -- hạn chờ hình, rồi hạn ngắt khi đã có hình
+  started_ms INTEGER NOT NULL DEFAULT 0, -- hình đầu
+  confirmed INTEGER NOT NULL DEFAULT 0,  -- host đã nhận hạn ngắt
+  ended_ms INTEGER NOT NULL DEFAULT 0, end_reason TEXT NOT NULL DEFAULT '',
+  alive_ms INTEGER NOT NULL DEFAULT 0,   -- nhịp cuối của app
+  resumed_ms INTEGER NOT NULL DEFAULT 0, -- lần cuối app kết nối lại (chưa chắc đã lên hình)
+  used_until INTEGER NOT NULL DEFAULT 0, -- lần cuối có bằng chứng khách đang dùng máy
+  holding INTEGER NOT NULL DEFAULT 0,    -- khách chọn Giữ máy
+  enc_base INTEGER NOT NULL,             -- số phiên mã hóa của GPU trước khi thuê
+  status TEXT NOT NULL CHECK(status IN ('held','settled','released')),
+  used_minutes INTEGER NOT NULL DEFAULT 0, charged INTEGER NOT NULL DEFAULT 0,
+  fee INTEGER NOT NULL DEFAULT 0, earning INTEGER NOT NULL DEFAULT 0,
+  refunded INTEGER NOT NULL DEFAULT 0,   -- tổng đã hoàn cho người thuê, và phần chủ máy chịu
+  owner_refunded INTEGER NOT NULL DEFAULT 0,
+  flagged INTEGER NOT NULL DEFAULT 0,    -- quản trị nên xem: host hoặc server mất mạng giữa phiên
+  settled_ms INTEGER NOT NULL DEFAULT 0,
+  CHECK(charged=fee+earning AND charged BETWEEN 0 AND hold),
+  CHECK(refunded BETWEEN 0 AND charged AND owner_refunded BETWEEN 0 AND earning)
+);
+CREATE INDEX IF NOT EXISTS idx_rentals_renter ON rentals(renter,id);
+CREATE INDEX IF NOT EXISTS idx_rentals_owner ON rentals(owner,id);
+CREATE INDEX IF NOT EXISTS idx_rentals_held ON rentals(id) WHERE status='held';
+CREATE INDEX IF NOT EXISTS idx_rentals_flagged ON rentals(id) WHERE flagged=1;
+`;
+
 export const pairingSchemaV1 = `
 CREATE TABLE clients (
   client_id TEXT PRIMARY KEY NOT NULL,

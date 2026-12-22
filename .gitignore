@@ -5,6 +5,7 @@ dist.zip
 
 # Secrets / cấu hình máy local
 .env
+backup.env
 
 # Dữ liệu runtime (SQLite của pc-server)
 pc-server/data/

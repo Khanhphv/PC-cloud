@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseSync } from 'node:sqlite';
+import { encoderSessions } from './billing/encoder-signal';
 import { Database } from './database';
 
 type Fields = Record<string, unknown>;
@@ -32,6 +33,8 @@ export function formatTimestamp(value: number): string {
 @Injectable()
 export class Telemetry {
   private readonly db: DatabaseSync;
+  // PC có đồng hồ chạy nhanh, đo ở hello: gửi ngay khi kết nối nên không lẫn với số liệu cũ gửi bù.
+  private readonly fastClocks = new Set<string>();
   private readonly decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
   constructor(database: Database) {
@@ -44,16 +47,20 @@ export class Telemetry {
 
     switch (envelope.type) {
       case 'hello':
+        if (number(envelope.ts) - now > 60) this.fastClocks.add(agentId);
+        else this.fastClocks.delete(agentId);
         this.saveHello(agentId, object(envelope.data), remote, now);
         break;
       case 'metrics':
       case 'network': {
         const data = object(envelope.data);
-        const ts = number(envelope.ts);
-        if (!Number.isSafeInteger(ts)) throw new Error('Expected Unix seconds');
+        const measured = number(envelope.ts);
+        if (!Number.isSafeInteger(measured)) throw new Error('Expected Unix seconds');
+        // Đồng hồ PC chạy nhanh: không để số liệu "tương lai" luôn đứng đầu khi lấy bản mới nhất.
+        const ts = Math.min(measured, now);
 
         if (envelope.type === 'metrics') {
-          this.saveMetrics(agentId, data, ts, now);
+          this.saveMetrics(agentId, data, ts, now, measured - now <= 60 && !this.fastClocks.has(agentId));
         } else {
           this.saveNetwork(agentId, data, ts);
         }
@@ -126,16 +133,18 @@ export class Telemetry {
       JSON.stringify(data), remote, now, now);
   }
 
-  private saveMetrics(agentId: string, data: Fields, ts: number, now: number) {
+  // clockOk: giờ PC không chạy nhanh. Mẫu của PC đó bị ghi muộn hơn thật, nên không được làm bằng chứng
+  // khách còn chơi: số liệu cũ gửi bù sẽ tính oan. PC lệch giờ vì thế không cho thuê trả tiền được.
+  private saveMetrics(agentId: string, data: Fields, ts: number, now: number, clockOk: boolean) {
     const gpu = Array.isArray(data.gpus) && data.gpus.length ? object(data.gpus[0]) : {};
     this.db.prepare(`
       INSERT INTO metrics(agent_id,ts,recv_at,cpu_pct,ram_pct,gpu_util,gpu_temp,vram_used_mb,
-        enc_sessions,idle_sec,net_rx_kbps,net_tx_kbps,rtt_avg_ms,rtt_max_ms,jitter_ms,ping_loss_pct,raw)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        enc_sessions,idle_sec,net_rx_kbps,net_tx_kbps,rtt_avg_ms,rtt_max_ms,jitter_ms,ping_loss_pct,raw,encoding)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `).run(agentId, ts, now, number(data.cpu_pct), number(data.ram_pct), number(gpu.util_pct),
       number(gpu.temp_c), number(gpu.vram_used_mb), number(gpu.enc_sessions), number(data.idle_sec),
       number(data.net_rx_kbps), number(data.net_tx_kbps), number(data.rtt_avg_ms),
-      number(data.rtt_max_ms), number(data.jitter_ms), number(data.ping_loss_pct), JSON.stringify(data));
+      number(data.rtt_max_ms), number(data.jitter_ms), number(data.ping_loss_pct), JSON.stringify(data), clockOk ? encoderSessions(data.gpus) : null);
   }
 
   private saveNetwork(agentId: string, data: Fields, ts: number) {

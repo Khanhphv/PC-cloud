@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createApp } from '../src/app';
 import { AttemptEvents } from '../src/pilot/attempt-events';
-import { PeerRateLimit, peerKey } from '../src/hosts/agent-enroll.controller';
+import { PeerRateLimit, peerKey } from '../src/peer-limit';
 import { migrateGoDatabase } from '../src/migrate-go-db';
 import { resetFromCli } from '../src/reset-admin-password';
 import { pairingSchemaV1, pilotSchema } from '../src/schema';
@@ -355,6 +355,8 @@ test('pilot PC registers by installation key, links to its owner from the tray a
   assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'Máy A', price: 15000, minutes: 30, enabled: true })).status, 200);
   assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'Máy A', price: -1, minutes: 30, enabled: true })).status, 400);
   assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'x', price: Number.NaN, minutes: 30, enabled: true })).status, 400);
+  assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'x', price: 15000.5, minutes: 30, enabled: true })).status, 400, 'giá là số nguyên VND');
+  assert.equal((await owner('/host/pcs/host-1', 'PUT', { name: 'x', price: 10_000_001, minutes: 30, enabled: true })).status, 400, 'giá có mức trần');
   const other = web(url, (await webLogin(url, 'other-owner-code')).session!);
   assert.equal((await other('/host/pcs/host-1', 'PUT', { name: 'Chiếm', price: 1, minutes: 5, enabled: true })).status, 403);
   assert.deepEqual((await other('/host/pcs')).body, []);
@@ -732,7 +734,7 @@ test('SPA is served under /app with a strict CSP and asset paths cannot escape t
   assert.equal(landing.status, 200, 'trang giới thiệu, không chuyển sang đăng nhập');
   assert.match(await landing.text(), /id="root"/);
   assert.equal(landing.headers.get('content-security-policy'), page.headers.get('content-security-policy'));
-  assert.deepEqual(await (await fetch(url + '/api/web/info')).json(), { open_signup: false });
+  assert.deepEqual(await (await fetch(url + '/api/web/info')).json(), { open_signup: false, payments: false });
   const ownerLink = async (query: string) => (await fetch(url + '/owner' + query, { redirect: 'manual' })).headers.get('location');
   assert.equal(await ownerLink(''), '/app/host');
   assert.equal(await ownerLink('?pc=host-1&action=clean&next=https://evil.example'), '/app/host?pc=host-1&action=clean');

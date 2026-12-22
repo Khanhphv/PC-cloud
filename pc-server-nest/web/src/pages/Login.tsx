@@ -2,6 +2,7 @@ import { Anchor, Button, Collapse, Divider, Paper, PasswordInput, Stack, Text, T
 import { FormEvent, ReactNode, useState } from 'react';
 import { api, ApiError, logout } from '../api';
 import { Brand, Icon } from '../icons';
+import { useInfo } from '../info';
 import { Callout, ErrorText } from '../ui';
 import { ChangePasswordForm } from './Password';
 
@@ -45,7 +46,7 @@ function Split({ title, description, children }: { title: string; description: R
       <aside className="login-intro">
         <Brand large />
         <div>
-          <div className="eyebrow">Dành cho chủ máy và quản trị</div>
+          <div className="eyebrow">Thuê và cho thuê PC chơi game</div>
           <p className="login-headline">Mọi PC cho thuê của bạn, trên một trang.</p>
           <Text c="dimmed" fz={17} mt="md">Theo dõi trạng thái, đặt giá, bật tắt cho thuê và xác nhận dọn máy sau mỗi phiên.</Text>
         </div>
@@ -64,7 +65,7 @@ function Split({ title, description, children }: { title: string; description: R
 }
 
 // Nút tự nhận vai trò chủ máy (POST /host/join).
-function JoinHost(props: { variant?: 'default' }) {
+export function JoinHost(props: { variant?: 'default' }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const join = async () => {
@@ -79,21 +80,6 @@ function JoinHost(props: { variant?: 'default' }) {
     }
   };
   return <><ErrorText>{error}</ErrorText><Button mt="xs" {...props} loading={busy} onClick={() => void join()}>Cho thuê máy của tôi</Button></>;
-}
-
-// Người thuê chơi bằng app, web chỉ dẫn tới chỗ tải (chốt 2026-12-18).
-export function RenterPage({ owner }: { owner: boolean }) {
-  return (
-    <Split title="Chơi bằng app PC Cloud" description="Chọn máy, bắt đầu chơi và xem giờ còn lại đều ở trong app trên Windows. Đăng nhập cùng tài khoản Discord này.">
-      <Button component="a" href="/download/client" size="md">Tải app PC Cloud</Button>
-      <Paper withBorder radius="lg" p="md">
-        <Title order={2} fz={18}>Có PC muốn cho thuê?</Title>
-        <Text c="dimmed" fz={13} mt={4}>PC Windows + GPU NVIDIA cho người khác thuê được khi bạn không dùng.</Text>
-        {owner ? <Button component="a" href="/app/host" variant="default" mt="xs">Vào PC của tôi</Button> : <JoinHost variant="default" />}
-      </Paper>
-      <Button variant="subtle" color="gray" onClick={() => void logout()}>Đăng xuất</Button>
-    </Split>
-  );
 }
 
 // Tài khoản Discord chưa có vai trò: tự nhận vai trò chủ máy ngay, thuê máy thì cần quản trị mời.
@@ -119,9 +105,10 @@ function ChooseRole() {
 
 export function LoginPage({ signedIn, noRoles }: { signedIn: boolean; noRoles: boolean }) {
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const payments = useInfo()?.payments;
   if (noRoles) return <ChooseRole />;
   return (
-    <Split title="Đăng nhập" description="Chủ máy dùng tài khoản Discord đã kích hoạt PC trên tray.">
+    <Split title="Đăng nhập" description="Người thuê và chủ máy dùng tài khoản Discord. Chủ máy đăng nhập đúng tài khoản đã kích hoạt PC trên khay hệ thống.">
       {signedIn ? <Button component="a" href="/app/" size="md">Vào trang quản lý</Button> : (
         <>
           <Button component="a" href="/pilot/login" size="md" color="#16150f" rightSection={<Icon name="chevron" size={16} />}>Đăng nhập bằng Discord</Button>
@@ -136,7 +123,7 @@ export function LoginPage({ signedIn, noRoles }: { signedIn: boolean; noRoles: b
         </>
       )}
       <Callout tone="blue" title="Bạn là người thuê?">
-        Chơi bằng app PC Cloud trên Windows, không cần đăng nhập web. <Anchor href="/download/client" inherit fw={600}>Tải app PC Cloud</Anchor>
+        Chọn máy và chơi trong app PC Cloud trên Windows. Đăng nhập web để xem {payments ? 'ví, nạp tiền và lịch sử thuê' : 'lịch sử thuê'}. <Anchor href="/download/client" inherit fw={600}>Tải app PC Cloud</Anchor>
       </Callout>
       <Text c="dimmed" fz={13}>Muốn cho thuê PC mà chưa có máy nào? Đăng nhập rồi chọn "Cho thuê máy của tôi" để tải bộ cài.</Text>
     </Split>

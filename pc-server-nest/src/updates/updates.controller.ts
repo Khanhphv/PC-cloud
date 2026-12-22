@@ -1,10 +1,10 @@
 import {
-  Body, Controller, Get, Header, Headers, HttpCode, HttpException, Param, Post, Put,
-  RawBodyRequest, Req, UnauthorizedException,
+  Body, Controller, Get, Header, HttpCode, HttpException, Param, Post, Put,
+  RawBodyRequest, Req,
 } from '@nestjs/common';
 import type { IncomingMessage } from 'node:http';
 import { AgentSocket } from '../agent-socket';
-import { matchingToken } from '../request-security';
+import { requireApiToken } from '../request-security';
 import { Settings } from '../settings';
 import { ManageUpdates } from './manage-updates.use-case';
 
@@ -28,11 +28,10 @@ export class UpdatesController {
   @HttpCode(204)
   async policy(
     @Param('component') component: string,
-    @Headers('authorization') authorization: string | undefined,
     @Req() request: RawBodyRequest<IncomingMessage>,
     @Body() body: { minimum?: unknown },
   ) {
-    this.requireAdmin(authorization);
+    requireApiToken(request, this.settings);
     const minimum = body?.minimum ?? '';
     if ((component !== 'client' && component !== 'agent') || typeof minimum !== 'string' ||
         (request.rawBody?.length ?? 0) > 4096) throw new HttpException('chính sách không hợp lệ', 400);
@@ -47,11 +46,10 @@ export class UpdatesController {
   @HttpCode(202)
   async queue(
     @Param('id') agent: string,
-    @Headers('authorization') authorization: string | undefined,
     @Req() request: RawBodyRequest<IncomingMessage>,
     @Body() body: { immediate?: unknown },
   ) {
-    this.requireAdmin(authorization);
+    requireApiToken(request, this.settings);
     const immediate = body?.immediate ?? false;
     if (typeof immediate !== 'boolean' || (request.rawBody?.length ?? 0) > 4096) {
       throw new HttpException('yêu cầu không hợp lệ', 400);
@@ -63,14 +61,10 @@ export class UpdatesController {
 
   @Get('admin/agents/updates')
   @Header('Cache-Control', 'no-store')
-  list(@Headers('authorization') authorization?: string) {
-    this.requireAdmin(authorization);
+  list(@Req() request: IncomingMessage) {
+    requireApiToken(request, this.settings);
     return this.updates.list().map((row) => ({
       ...row, can_update: !!row.can_update, online: this.sockets.isOnline(String(row.id)),
     }));
-  }
-
-  private requireAdmin(authorization: string | undefined) {
-    if (!matchingToken(authorization, 'Bearer ' + this.settings.apiToken)) throw new UnauthorizedException();
   }
 }

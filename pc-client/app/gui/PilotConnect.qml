@@ -82,6 +82,13 @@ Flickable {
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
+                // Đã báo có hình mà PC chưa xác nhận (thường do PC mất mạng): không hủy được nữa, chỉ kết thúc được.
+                Button {
+                    objectName: "endConnect"
+                    visible: root.app.session === "committing" && root.app.attempt !== ""
+                    text: qsTr("Kết thúc phiên")
+                    onClicked: root.app.confirmEnd()
+                }
                 Button {
                     objectName: "cancelConnect"
                     text: qsTr("Hủy")

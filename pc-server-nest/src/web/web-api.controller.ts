@@ -12,17 +12,8 @@ import { PilotSessions } from '../pilot/pilot-sessions';
 import { Settings } from '../settings';
 import { PilotError } from '../pilot/transaction';
 import { Telemetry } from '../telemetry';
+import { bounded, type JsonBody, str } from './body';
 import { WebAuth } from './web-auth';
-
-type Body = Record<string, unknown> | undefined;
-
-function bounded(request: RawBodyRequest<IncomingMessage>, limit = 4096) {
-  if ((request.rawBody?.length ?? 0) > limit) throw new PilotError(413, 'request too large');
-}
-
-function str(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
 
 // API JSON cho SPA (pc-server-nest/web). Mỗi route kiểm tra phiên + vai trò ở server.
 @Controller('api/web')
@@ -41,10 +32,10 @@ export class WebApiController {
     private readonly settings: Settings,
   ) {}
 
-  // Công khai: trang giới thiệu cần biết đăng ký tự do có bật không để ghi đúng về lượt thử.
+  // Công khai: trang giới thiệu cần biết đăng ký tự do và thanh toán có bật không để ghi đúng về lượt thử và tiền.
   @Get('info')
   info(@Res() response: ServerResponse) {
-    return replyAsync(response, async () => ({ open_signup: this.settings.openSignup }));
+    return replyAsync(response, async () => ({ open_signup: this.settings.openSignup, payments: !!this.settings.payments }));
   }
 
   @Get('me')
@@ -106,7 +97,7 @@ export class WebApiController {
   }
 
   @Put('host/pcs/:agent')
-  configure(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Param('agent') agent: string, @Body() body: Body) {
+  configure(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Param('agent') agent: string, @Body() body: JsonBody) {
     return replyAsync(response, async () => {
       const user = this.auth.require(request, 'owner');
       bounded(request);
@@ -116,7 +107,7 @@ export class WebApiController {
   }
 
   @Post('host/pcs/:agent/clean')
-  clean(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Param('agent') agent: string, @Body() body: Body) {
+  clean(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Param('agent') agent: string, @Body() body: JsonBody) {
     return replyAsync(response, async () => {
       const user = this.auth.require(request, 'owner');
       bounded(request);
@@ -162,7 +153,7 @@ export class WebApiController {
   }
 
   @Post('admin/invites')
-  invite(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Body) {
+  invite(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: JsonBody) {
     return replyAsync(response, async () => {
       this.auth.require(request, 'admin');
       bounded(request);
@@ -174,7 +165,7 @@ export class WebApiController {
   }
 
   @Post('admin/revoke')
-  revoke(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Body) {
+  revoke(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: JsonBody) {
     return replyAsync(response, async () => {
       this.auth.require(request, 'admin');
       bounded(request);
@@ -196,7 +187,7 @@ export class WebApiController {
   }
 
   @Post('admin/admins')
-  addAdmin(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Body) {
+  addAdmin(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: JsonBody) {
     return replyAsync(response, async () => {
       const user = this.auth.require(request, 'admin');
       bounded(request);
@@ -223,7 +214,7 @@ export class WebApiController {
   }
 
   @Post('admin/grants')
-  grant(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Body) {
+  grant(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: JsonBody) {
     return replyAsync(response, async () => {
       this.auth.require(request, 'admin');
       bounded(request);

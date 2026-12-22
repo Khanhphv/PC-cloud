@@ -1,38 +1,11 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createApp } from './app';
-import { Settings } from './settings';
-
-const defaultUpdateKey = 'qAfKPk6ev2GToN6kTMmeR1Won6D2545NIH/Kz0EqecI=';
+import { settingsFromEnv } from './settings-env';
 
 async function main() {
-  const databasePath = process.env.PC_SERVER_DB ?? 'data/pc-server-nest.db';
-  const settings = new Settings(
-    process.env.API_TOKEN ?? '',
-    databasePath,
-    process.env.PC_CLOUD_PROXY_SECRET,
-    {
-      loginServer: process.env.TS_LOGIN_SERVER,
-      hostKey: process.env.TS_AUTHKEY,
-      clientApiKey: process.env.HEADSCALE_CLIENT_API_KEY,
-      clientUserId: process.env.HEADSCALE_CLIENT_USER_ID,
-    },
-    process.env.PC_CLOUD_AUTO_GRANT_HOSTS === '1',
-    {
-      timezone: Number(process.env.TZ_OFFSET ?? '7'),
-      legacyPublic: process.env.PC_CLOUD_LEGACY_PUBLIC === '1',
-      releaseCatalog: process.env.RELEASE_CATALOG,
-      // Khóa công khai ký bản phát hành của repo (không bí mật); env đổi được khi xoay khóa.
-      updateKey: process.env.PC_CLOUD_UPDATE_KEY || defaultUpdateKey,
-      releaseRepo: process.env.PC_CLOUD_RELEASE_REPO ?? 'Khanhphv/PC-cloud',
-      openSignup: process.env.PC_CLOUD_OPEN_SIGNUP === '1',
-      discord: {
-        clientId: process.env.DISCORD_CLIENT_ID,
-        secret: process.env.DISCORD_CLIENT_SECRET,
-        webRedirect: process.env.DISCORD_WEB_REDIRECT_URI,
-      },
-    },
-  );
+  const settings = settingsFromEnv(process.env);
+  const { databasePath } = settings;
   if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true });
 
   const port = Number(process.env.PORT ?? '8081');
