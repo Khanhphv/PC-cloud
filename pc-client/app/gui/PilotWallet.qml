@@ -10,7 +10,7 @@ Dialog {
     // Số tiền đang hiện QR; 0: còn ở bước chọn số tiền.
     property double chosen: 0
     property double received: 0
-    property double balance: 0
+    property double opening: 0
     readonly property double amount: app.parseAmount(field.text)
     readonly property bool valid: !!info && amount >= info.min && amount <= info.max
 
@@ -18,7 +18,7 @@ Dialog {
     function show(suggested) {
         chosen = 0
         received = 0
-        balance = app.wallet ? app.wallet.balance : 0
+        opening = app.wallet ? app.wallet.balance : 0
         field.text = String(Math.max(suggested > 0 ? Math.ceil(suggested / 1000) * 1000 : 100000, info ? info.min : 10000))
         app.topupRequested()
         open()
@@ -36,10 +36,9 @@ Dialog {
         target: root.app
         enabled: root.visible
         function onWalletChanged() {
-            if (!root.app.wallet)
-                return
-            root.received += Math.max(0, root.app.wallet.balance - root.balance)
-            root.balance = root.app.wallet.balance
+            // So với số dư lúc mở hộp: hai lần đọc ví về sai thứ tự thì không cộng hai lần.
+            if (root.app.wallet)
+                root.received = Math.max(root.received, root.app.wallet.balance - root.opening)
         }
     }
     Timer {

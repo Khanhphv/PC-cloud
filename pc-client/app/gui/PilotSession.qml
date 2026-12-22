@@ -67,7 +67,7 @@ Flickable {
                         text: root.paidEnd ? root.app.receiptTitle + " · " + root.app.endedText(root.app.receipt) :
                               root.ended ? qsTr("Cảm ơn bạn đã dùng PC Cloud! Phiên trên %1 đã đóng.").arg(root.app.pcTitle) :
                               root.running && root.app.holding ? qsTr("Đang giữ máy và vẫn tính tiền theo phút. Không chơi nữa thì bấm Kết thúc phiên.") :
-                              root.running && root.paid ? qsTr("Không chơi nữa thì bấm Kết thúc phiên để dừng tính tiền ngay. Không chọn gì thì phiên tự kết thúc sau khoảng 10 phút, và chỉ tính tiền tới lúc bạn thoát stream.") :
+                              root.running && root.paid ? qsTr("Không chơi nữa thì bấm Kết thúc phiên để dừng tính tiền ngay. Không chọn gì thì phiên tự kết thúc sau khoảng 10 phút, và chỉ tính tiền tới lúc bạn thoát stream. Nếu chơi tiếp thì khoảng nghỉ vẫn tính tiền.") :
                               root.running ? qsTr("Giờ vẫn chạy khi bạn thoát stream. Quay lại trước khi hết giờ để chơi tiếp.") :
                                              qsTr("PC đã sẵn sàng. Giờ thuê chỉ bắt đầu tính khi lên hình.")
                         color: "#c8c8c8"

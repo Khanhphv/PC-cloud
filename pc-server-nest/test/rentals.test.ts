@@ -376,3 +376,100 @@ test('one wallet cannot take the whole fleet out of service by reserving and can
   s.db().prepare("DELETE FROM pilot_leases WHERE agent='host-1'").run();
   assert.equal((await giveUp('host-3')).status, 200, 'chủ máy dọn xong thì thuê tiếp được');
 });
+
+test('reopening the app without a picture does not turn the break into playing time', async (t) => {
+  const s = await server(t);
+  const attempt = await s.play(60);
+  // Chơi 10 phút, thoát stream, nghỉ 9 phút.
+  s.db().prepare('DELETE FROM metrics').run();
+  s.rewind(attempt, 19, 9);
+  s.feed('host-1', 19, 9, 1);
+  s.feed('host-1', 9, 0, 0);
+  s.tick();
+  assert.equal((await s.renter('/session/resume?attempt=' + attempt)).status, 200);
+  const { rental } = (await s.renter('/session/end?attempt=' + attempt)).body;
+  assert.deepEqual([rental.used_minutes, rental.charged], [11, 2_200]);
+});
+
+test('reconnecting restarts the 10 quiet minutes', async (t) => {
+  for (const resume of [true, false]) {
+    const s = await server(t);
+    const attempt = await s.play(60);
+    s.db().prepare('DELETE FROM metrics').run();
+    s.rewind(attempt, 20, 11);
+    s.feed('host-1', 11, 0, 0);
+    if (resume) await s.renter('/session/resume?attempt=' + attempt);
+    s.tick();
+    assert.equal(s.row(attempt).status, resume ? 'held' : 'settled');
+  }
+});
+
+test('a host that vanishes before confirming the first picture does not lock the money for the whole rental', async (t) => {
+  const s = await server(t);
+  const attempt = await s.play(240, false);
+  s.db().prepare('DELETE FROM metrics').run();
+  s.rewind(attempt, 9, 9);
+  s.tick();
+  assert.equal(s.row(attempt).ended_ms, 0, 'host còn có thể nối lại');
+  s.rewind(attempt, 2, 11);
+  s.tick();
+  assert.equal(s.row(attempt).end_reason, 'lost');
+  s.db().prepare('UPDATE rentals SET ended_ms=ended_ms-? WHERE attempt=?').run(11 * minute, attempt);
+  s.tick();
+  assert.deepEqual([s.row(attempt).status, s.row(attempt).charged, (await s.wallet()).available], ['released', 0, 100_000]);
+});
+
+test('the receipt is about the asked rental even when a free session exists elsewhere', async (t) => {
+  const s = await server(t, { pcs: ['host-1', 'host-2'] });
+  const attempt = await s.play(30);
+  s.db().prepare("INSERT INTO pilot_grants VALUES(?,'host-2',10)").run('renter-' + renterId);
+  const ask = async () => (await s.renter('/session?attempt=' + attempt, 'GET')).body;
+  assert.deepEqual([(await ask()).attempt, (await ask()).status], [attempt, 'active']);
+  s.rewind(attempt, 30.01);
+  assert.deepEqual([(await ask()).attempt, (await ask()).status, (await ask()).rental.status], [attempt, 'cleanup', 'held']);
+  s.tick();
+  assert.equal((await ask()).rental.status, 'settled');
+});
+
+test('ending a rental of another account is told apart from an already ended one', async (t) => {
+  const s = await server(t, { pcs: ['host-1', 'host-2'] });
+  const attempt = await s.play(60);
+  const other = s.login(otherId, 50_000);
+  for (const own of [false, true]) {
+    if (own) assert.equal((await other(`/session/reserve?agent=host-2&minutes=30&price=${price}`)).status, 200);
+    assert.deepEqual(await other('/session/end?attempt=' + attempt), { status: 403, body: 'session of another account\n' });
+  }
+  assert.equal(s.row(attempt).status, 'held');
+  assert.equal((await s.renter('/session/end?attempt=' + attempt)).status, 200);
+  assert.equal((await other('/session/end?attempt=' + attempt)).status, 403);
+  assert.equal((await other('/session/end?attempt=khong-co')).status, 409);
+});
+
+test('polling while the host is silent neither fills the history nor keeps the money held', async (t) => {
+  const s = await server(t);
+  const attempt = await s.play(240, false);
+  const events = () => s.db().prepare('SELECT count(*) AS n FROM attempt_events WHERE attempt=?').get(attempt)!.n;
+  s.db().prepare('DELETE FROM metrics').run();
+  s.rewind(attempt, 11, 11);
+  const before = events();
+  assert.equal((await s.renter('/session/resume?attempt=' + attempt)).body.status, 'committing');
+  assert.equal(events(), before);
+  s.tick();
+  assert.equal(s.row(attempt).end_reason, 'lost');
+});
+
+test('sessions carry the server clock and names without markup', async (t) => {
+  const s = await server(t);
+  s.db().prepare("UPDATE pilot_pcs SET name=?").run("<b>Máy</b> <img src='http://x/y.png'>");
+  const { offers, now } = (await s.renter('/session?catalog=1', 'GET')).body;
+  assert.ok(Math.abs(now - Date.now()) < 5_000);
+  assert.doesNotMatch(offers[0].name, /[<>]/);
+  const attempt = await s.play(30);
+  const state = (await s.renter('/session?attempt=' + attempt, 'GET')).body;
+  assert.doesNotMatch(state.name, /[<>]/);
+  assert.ok(state.now > 0);
+  assert.equal(state.rental.holding, false);
+  assert.equal((await s.renter('/session/alive?state=holding&attempt=' + attempt)).status, 200);
+  const ended = (await s.renter('/session/end?attempt=' + attempt)).body;
+  assert.ok(ended.now > 0 && ended.rental.holding);
+});

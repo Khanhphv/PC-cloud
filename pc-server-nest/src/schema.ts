@@ -155,6 +155,7 @@ CREATE TABLE IF NOT EXISTS rentals(
   confirmed INTEGER NOT NULL DEFAULT 0,  -- host đã nhận hạn ngắt
   ended_ms INTEGER NOT NULL DEFAULT 0, end_reason TEXT NOT NULL DEFAULT '',
   alive_ms INTEGER NOT NULL DEFAULT 0,   -- nhịp cuối của app
+  resumed_ms INTEGER NOT NULL DEFAULT 0, -- lần cuối app kết nối lại (chưa chắc đã lên hình)
   used_until INTEGER NOT NULL DEFAULT 0, -- lần cuối có bằng chứng khách đang dùng máy
   holding INTEGER NOT NULL DEFAULT 0,    -- khách chọn Giữ máy
   enc_base INTEGER NOT NULL,             -- số phiên mã hóa của GPU trước khi thuê

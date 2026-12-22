@@ -30,7 +30,7 @@ QtObject {
     function savedLogin() { return ComputerManager.savedLogin }
     function rememberLogin(token) {}
     function forgetLogin() {}
-    function logout(token) {}
+    function logout(token, unsentEnd) { extras.push(["logout", unsentEnd || ""]) }
     function loginDiscord() {}
     function cancelDiscord() {}
 }

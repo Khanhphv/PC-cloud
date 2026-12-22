@@ -19,7 +19,7 @@ export interface Quote { agent: string; discord: string; owner: string; price: n
 interface Rental {
   attempt: string; agent: string; renter: string; owner: string; price: number; fee_bps: number; minutes: number; hold: number;
   until_ms: number; started_ms: number; confirmed: number; ended_ms: number; end_reason: string;
-  alive_ms: number; used_until: number; holding: number; enc_base: number; status: string; used_minutes: number; charged: number; refunded: number;
+  alive_ms: number; resumed_ms: number; used_until: number; holding: number; enc_base: number; status: string; used_minutes: number; charged: number; refunded: number;
 }
 
 export const rentalCost = (price: number, minutes: number) => Math.ceil(price * minutes / 60);
@@ -82,9 +82,10 @@ export class Rentals {
     this.db.prepare("UPDATE rentals SET confirmed=1 WHERE attempt=? AND status='held' AND started_ms>0").run(attempt);
   }
 
-  // App mở lại và kết nối tiếp: đếm lại thời gian mất nhịp.
+  // App kết nối lại: đếm lại thời gian mất nhịp. Không phải bằng chứng đang chơi (có thể không lên hình
+  // được), nên không đụng alive_ms: nếu không, khoảng nghỉ trước đó bị tính tiền.
   touch(attempt: string, now = Date.now()) {
-    this.db.prepare("UPDATE rentals SET alive_ms=? WHERE attempt=? AND status='held' AND started_ms>0 AND ended_ms=0").run(now, attempt);
+    this.db.prepare("UPDATE rentals SET resumed_ms=? WHERE attempt=? AND status='held' AND started_ms>0 AND ended_ms=0").run(now, attempt);
   }
 
   // Nhịp của app. Mốc thời gian luôn là giờ server. 410: phiên đã dừng, app thôi gửi.
@@ -138,9 +139,10 @@ export class Rentals {
   // động, để khoảng server tắt không bị tính là khách im lặng.
   lost(attempt: string, since: number, now = Date.now()): boolean {
     const rental = this.find(attempt);
-    if (rental?.status !== 'held' || !rental.confirmed || rental.ended_ms || rental.holding) return false;
-    return now - Math.max(rental.alive_ms, rental.used_until, since) >= lostAfterMs &&
-      encoderIdle(this.db, rental.agent, now - lostAfterMs, now);
+    if (rental?.status !== 'held' || !rental.started_ms || rental.ended_ms || rental.holding) return false;
+    if (now - Math.max(rental.alive_ms, rental.resumed_ms, rental.used_until, since) < lostAfterMs) return false;
+    // Host chưa xác nhận hạn thì app đã đóng stream từ lâu và không trừ đồng nào: chỉ còn việc trả tiền giữ.
+    return !rental.confirmed || encoderIdle(this.db, rental.agent, now - lostAfterMs, now);
   }
 
   open(): Array<{ attempt: string; agent: string }> {
@@ -156,7 +158,7 @@ export class Rentals {
     return {
       agent: rental.agent, status, price, minutes, hold, charged, refunded: rental.refunded, used_minutes: rental.used_minutes,
       started_at: rental.started_ms, ended_at: rental.ended_ms, end_reason: rental.end_reason,
-      holding: rental.holding === 1,
+      holding: rental.holding === 1, until: rental.until_ms,
     };
   }
 

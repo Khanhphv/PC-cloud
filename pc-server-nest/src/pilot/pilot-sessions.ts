@@ -28,6 +28,11 @@ export interface SessionInput {
   minutes?: number; price?: number;
 }
 
+// Tên PC và GPU do chủ máy hoặc agent đặt. App cũ hiểu thẻ HTML trong đó (tự tải ảnh từ địa chỉ lạ).
+function plainName(value: unknown): string {
+  return String(value).replace(/[<>]/g, '');
+}
+
 interface PilotState {
   agent: string;
   // Tên PC và thời lượng của lượt, để app hiện màn phiên khi PC không còn trong danh sách.
@@ -118,7 +123,7 @@ export class PilotSessions {
       ORDER BY a.agent_id`).all(renter, now, now);
     return rows.filter((row) => this.isReady(String(row.agent_id))).map((row) => ({
       agent: String(row.agent_id), minutes: trial && Number(row.ungranted) ? Number(row.pc_minutes) : Number(row.minutes),
-      name: String(row.name), price: Number(row.price), gpu: String(row.gpu),
+      name: plainName(row.name), price: Number(row.price), gpu: plainName(row.gpu),
       ram_mb: Number(row.ram_mb),
       // RTT host → server: thẻ PC của app ước tính độ trễ theo số này (chưa đo khách ↔ host).
       rtt_ms: row.rtt == null ? null : Math.round(Number(row.rtt)),
@@ -147,17 +152,22 @@ export class PilotSessions {
     const receipt = this.rentals.receipt(this.discord(input.renter), input.attempt ?? '');
     if (!receipt || input.action === 'reserve') return undefined;
     // Còn 'held' mà đã dừng: đang chờ host xác nhận mới biết trừ hay trả tiền.
-    if (receipt.status === 'held' && !(receipt.ended_at && input.action === 'end')) return undefined;
+    // GET kèm mã mà không xin danh sách là hỏi biên nhận: luôn trả đúng phiên đó, không trả lượt ở PC khác.
+    const asked = input.method === 'GET' && !input.catalog && receipt.started_at > 0;
+    if (receipt.status === 'held' && !asked && !(receipt.ended_at && input.action === 'end')) return undefined;
     if (input.action !== '' && input.action !== 'end') throw new PilotError(410, 'session ended');
-    const { agent, minutes, ended_at: deadline } = receipt;
-    const response = { agent, name: this.pcName(agent), minutes, attempt: input.attempt, deadline, status: receipt.status === 'held' ? 'cleanup' : 'expired', rental: receipt };
+    const { agent, minutes, until, status, ended_at: ended } = receipt;
+    const response = {
+      agent, name: this.pcName(agent), minutes, attempt: input.attempt, deadline: ended || until,
+      status: status !== 'held' ? 'expired' : ended || now >= until ? 'cleanup' : 'active', rental: receipt,
+    };
     return input.method === 'GET' && input.catalog ? { ...response, ...this.catalog(input.renter, now) } : response;
   }
 
   private pcName(agent: string): string {
     const pc = this.db.prepare(`SELECT coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name
       FROM agents a LEFT JOIN pilot_pcs p ON p.agent=a.agent_id WHERE a.agent_id=?`).get(agent);
-    return String(pc?.name ?? agent);
+    return plainName(pc?.name ?? agent);
   }
 
   execute(input: SessionInput) {
@@ -169,7 +179,8 @@ export class PilotSessions {
     });
     // Chỉ đẩy sau khi commit: lệnh đọc lại lease từ DB.
     if (leaseChanged) this.sockets.pushPilotLease(leaseChanged);
-    return result;
+    // Giờ server, để app tính đúng thời gian còn lại khi đồng hồ máy khách lệch.
+    return { ...result, now: Date.now() };
   }
 
   private step(input: SessionInput): { leaseChanged: string; response: object } {
@@ -178,6 +189,11 @@ export class PilotSessions {
     const queryAttempt = input.attempt ?? '';
     const now = Date.now();
     const withCatalog = input.method === 'GET' && !!input.catalog;
+    // App gửi lại Kết thúc sau khi đổi tài khoản: nói rõ để app giữ yêu cầu cho đúng người, không coi là đã xong.
+    if (action === 'end' && this.db.prepare(`SELECT 1 FROM pilot_sessions WHERE attempt=?1 AND renter<>?2
+        UNION ALL SELECT 1 FROM rentals WHERE attempt=?1 AND renter IS NOT ?3`).get(queryAttempt, renter, this.discord(renter) ?? null)) {
+      throw new PilotError(403, 'session of another account');
+    }
     const finished = this.finished(input, now);
     if (finished) return { leaseChanged: '', response: finished };
 
@@ -289,7 +305,8 @@ export class PilotSessions {
       case 'resume':
         if (s.status === 'expired') throw new PilotError(410, 'trial expired');
         if (!s.attempt || s.attempt !== queryAttempt) throw new PilotError(409, 'stale attempt');
-        if (action === 'resume' && s.status === 'arming') break;
+        // App hỏi mỗi giây trong lúc chờ host: chỉ là đọc trạng thái, chưa phải kết nối lại.
+        if (action === 'resume' && (s.status === 'arming' || s.status === 'committing')) break;
         if (action === 'frame') {
           if (s.status === 'pending' && lease.phase === 'armed') {
             this.db.prepare("UPDATE pilot_leases SET phase='committing',until_ms=? WHERE attempt=?").run(now + duration * 60_000, s.attempt);

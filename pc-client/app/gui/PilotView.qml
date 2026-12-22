@@ -138,7 +138,7 @@ Page {
         return ""
     }
     function endedTitle(rental) {
-        switch (rental ? rental.end_reason : "expired") {
+        switch (rental ? rental.end_reason : "") {
         case "end": return qsTr("Đã kết thúc phiên")
         case "stop": case "revoke": return qsTr("Quản trị đã ngắt phiên")
         case "lost": return qsTr("Phiên đã tự kết thúc")
@@ -157,7 +157,7 @@ Page {
         if (rental.hold > rental.charged)
             text += " " + qsTr("%1 chưa dùng đã về ví.").arg(moneyText(rental.hold - rental.charged))
         if (rental.end_reason === "lost")
-            text += " " + qsTr("App mất liên lạc quá 10 phút nên phiên được đóng, tiền chỉ tính tới lúc bạn rời máy.")
+            text += " " + qsTr("Không thấy bạn chơi trong 10 phút nên phiên tự đóng, tiền chỉ tính tới lúc bạn rời máy.")
         return text
     }
     function clockText(seconds) {
@@ -235,9 +235,15 @@ Page {
                ["none", "expired", "cleanup", "failed"].indexOf(session) >= 0
     }
 
+    // Tên máy và GPU do bên cho thuê đặt. Label hiểu thẻ HTML (tự tải ảnh từ địa chỉ lạ) nên bỏ dấu của thẻ.
+    function plain(text) {
+        return String(text || "").replace(/[<>]/g, "")
+    }
     function applyRemote(state, now) {
         if (state.offers !== undefined) {
-            offers = state.offers
+            offers = state.offers.map(function(offer) {
+                return Object.assign({}, offer, {name: plain(offer.name), gpu: plain(offer.gpu)})
+            })
             wallet = state.wallet || null
         }
         // Phiên trả tiền đang theo dõi vừa dừng (hết giờ, tự kết thúc, quản trị ngắt): hiện tiền đã trừ.
@@ -272,7 +278,7 @@ Page {
         if (state.status === "active" && !(state.deadline > 0))
             return false
         // Server cũ không gửi name: giữ tên đã biết của PC đang theo dõi.
-        pcTitle = state.name || (state.agent === pcName && pcTitle ? pcTitle : offerName(state.agent))
+        pcTitle = plain(state.name) || (state.agent === pcName && pcTitle ? pcTitle : offerName(state.agent))
         pcName = state.agent
         minutes = state.minutes || 0
         attempt = state.attempt || ""
@@ -303,6 +309,12 @@ Page {
         receiptAttempt = ""
         receipt = null
         reload()
+    }
+    // Đổi tài khoản: không để hộp đang mở (mã nạp, giá thuê) lại cho người sau.
+    function closeDialogs() {
+        rentDialog.close()
+        topupDialog.close()
+        endDialog.close()
     }
     function confirmEnd() {
         endDialog.open()
@@ -386,6 +398,9 @@ Page {
     function streamClosed(end) {
         if (end > 0) {
             liveAttempt = attempt
+            // Vừa chơi lại thì server cũng thôi coi là đang giữ máy.
+            if (rental !== null)
+                rental = Object.assign({}, rental, {holding: false})
             streamEnded(end, Date.now())
         }
         reload()
@@ -456,6 +471,7 @@ Page {
 
     Dialog {
         id: endDialog
+        objectName: "endDialog"
         anchors.centerIn: parent
         modal: true
         width: 440

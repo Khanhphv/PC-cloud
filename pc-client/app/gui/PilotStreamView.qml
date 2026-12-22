@@ -57,7 +57,17 @@ PilotView {
     }
     onDiscordCancelled: api.cancelDiscord()
     onLogoutRequested: {
-        api.logout(credential)
+        api.logout(credential, pendingEnd)
+        signOut(pendingEnd ? qsTr("Chưa chắc PC Cloud đã nhận yêu cầu kết thúc phiên của bạn. Đăng nhập lại khi có mạng để app gửi tiếp.") : "")
+    }
+    // Không để lại gì của tài khoản này cho người đăng nhập sau.
+    function signOut(message) {
+        closeDialogs()
+        stopConnecting()
+        awaiting = ""
+        lookupValid = false
+        pendingEnd = ""
+        launchError = ""
         credential = ""
         offers = []
         session = "none"
@@ -71,7 +81,7 @@ PilotView {
         receipt = null
         deadline = 0
         catalog = "signedOut"
-        notice = ""
+        notice = message
     }
     // Phiên đã bấm Kết thúc mà server chưa nhận: gửi lại tới khi được, kể cả ở lần mở app sau. Trong lúc
     // đó không hỏi trạng thái, để màn phiên không hiện lại như chưa bấm gì.
@@ -80,12 +90,14 @@ PilotView {
         pendingEnd = attempt
         api.setPendingEnd(attempt)
         catalog = "loading"
+        stopConnecting()
         flushEnd()
     }
     function flushEnd() {
         if (awaiting === "end")
             return
         awaiting = "end"
+        lookupValid = false
         api.request("end", credential, pendingEnd, "")
     }
     Timer {
@@ -110,7 +122,17 @@ PilotView {
         running: page.receiptAttempt !== "" && page.credential !== "" && (!page.receipt || page.receipt.status === "held")
         onTriggered: api.loadReceipt(page.credential, page.receiptAttempt)
     }
+    property int receiptMisses: 0
+    onReceiptAttemptChanged: receiptMisses = 0
     onWalletRequested: api.loadWallet(credential)
+    // Lần thuê vừa bị từ chối vì thiếu tiền: ví đủ rồi thì bỏ lời báo.
+    property double shortOf: 0
+    onWalletChanged: {
+        if (shortOf > 0 && wallet && wallet.available >= shortOf) {
+            shortOf = 0
+            notice = launchError = ""
+        }
+    }
     onTopupRequested: {
         topupError = ""
         api.loadTopup(credential)
@@ -124,15 +146,23 @@ PilotView {
     }
     // Mở app: dùng lại đăng nhập đã nhớ (server giữ 30 ngày), khỏi bấm Discord mỗi lần.
     Component.onCompleted: {
-        pendingEnd = api.pendingEnd()
         var saved = api.savedLogin()
         if (saved) {
             credential = saved
+            pendingEnd = api.pendingEnd()
             login()
         }
     }
-    onLookupRequested: pendingEnd ? flushEnd() : api.request("", credential, "")
+    onLookupRequested: {
+        if (pendingEnd) {
+            flushEnd()
+            return
+        }
+        lookupValid = true
+        api.request("", credential, "")
+    }
     onDesktopRequested: {
+        shortOf = 0
         launchError = ""
         networkReadyFor = ""
         connectStage = "reserve"
@@ -143,16 +173,18 @@ PilotView {
     // Thao tác đang chờ trả lời. Các yêu cầu chạy song song, trả lời có thể về sai thứ tự: chỉ nhận
     // trả lời của thao tác mới nhất, nếu không app vẫn mở stream sau khi người thuê đã bấm Hủy.
     property string awaiting: ""
+    // Lần đọc trạng thái gần nhất gửi sau thao tác gần nhất. Đọc từ trước thì trả lời đã cũ, không dùng.
+    property bool lookupValid: false
     function send(action) {
         awaiting = action
+        lookupValid = false
         if (action === "reserve" && rentMinutes > 0)
             api.request(action, credential, attempt, pcName, rentMinutes, rentPrice)
         else
             api.request(action, credential, attempt, pcName)
     }
     // Bỏ lần kết nối đang dở.
-    onCancelRequested: {
-        awaiting = ""
+    function stopConnecting() {
         networkHost = null
         discovery.stop()
         discoveryLimit = 0
@@ -162,6 +194,10 @@ PilotView {
         }
         installDialog.close()
         switchDialog.close()
+    }
+    onCancelRequested: {
+        awaiting = ""
+        stopConnecting()
         failLaunch(deadline ? qsTr("Đã hủy kết nối. Giờ thuê vẫn đang chạy.") :
                               qsTr("Đã hủy.") + " " + nothingLost())
     }
@@ -178,6 +214,7 @@ PilotView {
                 page.notice = error
             } else {
                 api.rememberLogin(token)
+                page.pendingEnd = api.pendingEnd()
                 // Đăng nhập xong trên trình duyệt: kéo app lên trước.
                 var w = page.Window.window
                 if (w) {
@@ -191,9 +228,10 @@ PilotView {
         onHeld: function(attempt, status) {
             if (attempt !== page.attempt)
                 return
-            if (status === 200)
+            if (status === 200) {
                 page.rental = Object.assign({}, page.rental, {holding: true})
-            else
+                page.notice = page.launchError = ""
+            } else
                 page.notice = page.launchError = status === 0 || status >= 500 ?
                             qsTr("Chưa báo được với PC Cloud là bạn muốn giữ máy. Kiểm tra mạng rồi bấm lại.") : ""
             if (status >= 400 && status < 500)
@@ -202,9 +240,11 @@ PilotView {
         onReceiptLoaded: function(attempt, rental, status) {
             if (attempt !== page.receiptAttempt)
                 return
+            // Server đang nói về phiên khác: có thể chưa kịp chốt, hỏi thêm vài lần.
+            page.receiptMisses = status === 200 && !rental.status ? page.receiptMisses + 1 : 0
             if (status === 200 && rental.status)
                 page.receipt = rental
-            else if (status === 200 || (status >= 400 && status < 500 && status !== 429))
+            else if (page.receiptMisses >= 5 || (status >= 400 && status < 500 && status !== 429))
                 page.receipt = {status: "unknown", end_reason: ""}
             if (page.receipt && page.receipt.status === "settled")
                 api.loadWallet(page.credential)
@@ -230,6 +270,8 @@ PilotView {
                 if (action !== page.awaiting || (action === "resume" && state.attempt && state.attempt !== page.attempt))
                     return
                 page.awaiting = ""
+            } else if (!page.lookupValid) {
+                return
             }
             // Không tới được server nhưng phiên vẫn còn giờ: giữ màn phiên để chơi tiếp hoặc kết thúc được.
             if ((status === 0 || status >= 500) && page.attempt && page.deadline > Date.now() &&
@@ -239,9 +281,17 @@ PilotView {
                 page.notice = qsTr("Mất kết nối tới PC Cloud, app đang thử lại. Phiên của bạn vẫn còn.")
                 return
             }
+            if (status === 401) {
+                // Token hết hạn/bị thu hồi: quên bản lưu, mời đăng nhập lại.
+                api.forgetLogin()
+                page.signOut(qsTr("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại."))
+                page.errorDetail = (action || "session") + " HTTP 401"
+                return
+            }
             if (action === "reserve" && (status === 402 || (status === 409 && page.reserveError(state.error)))) {
                 page.launchError = page.notice = status === 402 ? qsTr("Ví không đủ tiền cho thời lượng này. Nạp thêm hoặc chọn ngắn hơn.") :
                                                                  page.reserveError(state.error)
+                page.shortOf = status === 402 ? page.rentalCost(page.rentPrice, page.rentMinutes) : 0
                 page.session = "none"
                 page.reload()
                 return
@@ -266,16 +316,10 @@ PilotView {
                 page.session = "none"
                 page.deadline = 0
                 page.attempt = ""
-                if (status === 401) {
-                    // Token hết hạn/bị thu hồi: quên bản lưu, mời đăng nhập lại.
-                    api.forgetLogin()
-                    page.credential = ""
-                }
-                page.notice = status === 401 ? qsTr("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.") :
-                              status === 403 ? qsTr("Tài khoản chưa được cấp lượt thuê. Liên hệ quản trị PC Cloud.") :
+                page.notice = status === 403 ? qsTr("Tài khoản chưa được cấp lượt thuê. Liên hệ quản trị PC Cloud.") :
                               qsTr("Không kết nối được tới PC Cloud. Kiểm tra mạng rồi bấm Thử lại.")
                 page.errorDetail = (action || "session") + " HTTP " + status
-                page.catalog = status === 401 || status === 403 ? "signedOut" : "error"
+                page.catalog = status === 403 ? "signedOut" : "error"
                 return
             }
             // Lần tải trước có thể đã ghi đè bằng "Không kết nối được": trả lại kết quả của thao tác (hoặc xoá).
@@ -288,7 +332,8 @@ PilotView {
         if (awaiting !== "end")
             return
         awaiting = ""
-        if (status === 0 || status === 429 || status >= 500) {
+        // Chỉ 200 và 4xx mới là câu trả lời của server; 3xx là trang đăng nhập của mạng công cộng.
+        if (status < 200 || (status >= 300 && status < 400) || status === 429 || status >= 500) {
             var ended = rental, text = qsTr("Đã ghi nhận bạn kết thúc phiên nhưng chưa báo được tới PC Cloud. App sẽ tự gửi lại khi có mạng.")
             if (ended !== null)
                 text += " " + (ended.holding ? qsTr("Bạn đang giữ máy nên tiền vẫn tính tới lúc gửi được.") : qsTr("Tiền chỉ tính tới lúc bạn thoát stream."))
@@ -303,9 +348,13 @@ PilotView {
         if (status === 401) {
             // Giữ lại yêu cầu, đăng nhập xong thì gửi tiếp.
             api.forgetLogin()
-            credential = ""
-            notice = qsTr("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.")
-            catalog = "signedOut"
+            signOut(qsTr("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại."))
+            return
+        }
+        if (status === 403 && state.error === "session of another account") {
+            // Của tài khoản đăng nhập trước trên máy này: vẫn lưu, người đó đăng nhập lại thì gửi.
+            pendingEnd = ""
+            reload()
             return
         }
         var id = pendingEnd, paid = rental !== null || !!state.rental
@@ -313,6 +362,7 @@ PilotView {
         api.setPendingEnd("")
         launchError = notice = ""
         // 4xx: phiên đã dừng từ trước (hết giờ, tự kết thúc).
+        pcTitle = plain(state.name) || pcTitle
         if (paid)
             showReceipt(id, status === 200 && state.rental ? state.rental : null)
         else if (status === 200)

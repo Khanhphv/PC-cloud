@@ -5,6 +5,7 @@
 #include "pccloudsecret.h"
 #include <QRegularExpression>
 #include <QSettings>
+#include <QDateTime>
 #include <QEventLoop>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -50,6 +51,19 @@ static int httpStatus(const QNetworkReply* reply)
     return reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 }
 
+// Đọc trạng thái phiên, đổi hạn từ giờ server sang giờ máy này: đồng hồ khách lệch thì đếm ngược và lúc
+// tự ngắt stream vẫn đúng. Lệch dưới 5 giây có thể chỉ là độ trễ mạng nên giữ nguyên.
+static QJsonObject parseSession(const QByteArray& body)
+{
+    auto state = QJsonDocument::fromJson(body).object();
+    const auto server = static_cast<qint64>(state["now"].toDouble());
+    const auto deadline = static_cast<qint64>(state["deadline"].toDouble());
+    const qint64 skew = server > 0 ? QDateTime::currentMSecsSinceEpoch() - server : 0;
+    if (deadline > 0 && qAbs(skew) >= 5000)
+        state["deadline"] = static_cast<double>(deadline + skew);
+    return state;
+}
+
 void PilotApi::request(QString action, QString token, QString attempt, QString agent, int minutes, double price)
 {
     // Có minutes là thuê trả tiền; price là giá đang hiện cho khách, server từ chối nếu đã đổi.
@@ -66,7 +80,7 @@ void PilotApi::request(QString action, QString token, QString attempt, QString a
     connect(reply, &QNetworkReply::finished, this, [this, reply, action] {
         const int status = httpStatus(reply);
         const auto body = reply->readAll();
-        auto state = QJsonDocument::fromJson(body).object().toVariantMap();
+        auto state = parseSession(body).toVariantMap();
         // Lỗi trả chữ thường: giao diện dựa vào đó để nói đúng lý do.
         if (status >= 400)
             state = {{"error", QString::fromUtf8(body).trimmed()}};
@@ -96,7 +110,7 @@ void PilotApi::submitFrame(QString token, QString attempt, std::shared_ptr<std::
             if (!reply)
                 break;
             const int status = waitForReply(reply.get());
-            const auto state = QJsonDocument::fromJson(reply->readAll()).object();
+            const auto state = parseSession(reply->readAll());
             if (status == 200 && state["attempt"].toString() == attempt && state["deadline"].toDouble() > 0) {
                 result->store(static_cast<qint64>(state["deadline"].toDouble()));
                 return;
@@ -239,9 +253,26 @@ void PilotApi::forgetLogin()
     settings.remove(loginKey);
 }
 
-void PilotApi::logout(QString token)
+void PilotApi::logout(QString token, QString unsentEnd)
 {
     forgetLogin();
+    auto reply = unsentEnd.isEmpty() ? nullptr : sendRequest(*network, "end", token, {{"attempt", unsentEnd}});
+    if (!reply) {
+        revokeLogin(token);
+        return;
+    }
+    connect(reply, &QNetworkReply::finished, this, [this, reply, token, unsentEnd] {
+        const int status = httpStatus(reply);
+        // Chưa tới được server thì giữ lại, tài khoản này đăng nhập lại sẽ gửi tiếp.
+        if ((status == 200 || status == 409 || status == 410) && pendingEnd() == unsentEnd)
+            setPendingEnd({});
+        revokeLogin(token);
+        reply->deleteLater();
+    });
+}
+
+void PilotApi::revokeLogin(const QString& token)
+{
     QNetworkRequest req(QUrl(PcCloudClient::serverUrl() + "/api/v1/pilot/logout"));
     if (req.url().scheme() != "https" || token.size() != 64)
         return;

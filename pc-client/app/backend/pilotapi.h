@@ -31,8 +31,9 @@ public:
     Q_INVOKABLE QString savedLogin() const;
     Q_INVOKABLE void rememberLogin(QString token);
     Q_INVOKABLE void forgetLogin();
-    // Đăng xuất: báo server xoá token rồi quên bản lưu.
-    Q_INVOKABLE void logout(QString token);
+    // Đăng xuất: báo server xoá token rồi quên bản lưu. unsentEnd: phiên đã bấm Kết thúc mà server chưa
+    // nhận, gửi trước khi token mất hiệu lực.
+    Q_INVOKABLE void logout(QString token, QString unsentEnd = QString());
     // SDL owns the UI thread during streaming. Submit the first frame on a worker.
     static void submitFrame(QString token, QString attempt,
                             std::shared_ptr<std::atomic<qint64>> result);
@@ -48,6 +49,7 @@ signals:
     // source: data URL của ảnh, trống nếu không tải được.
     void topupQrLoaded(double amount, QString source);
 private:
+    void revokeLogin(const QString& token);
     void finishLogin(const QString& token, const QString& error);
     void acceptCallback();
     QTcpServer listener;

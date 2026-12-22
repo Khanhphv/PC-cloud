@@ -13,6 +13,7 @@
 #include "autoupdatechecker.h"
 #include <QNetworkReply>
 #include <QTimer>
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QThreadPool>
 #include <QJsonDocument>
@@ -124,6 +125,47 @@ private slots:
         QTRY_COMPARE(completed.size(), 1);
         QCOMPARE(network.urls.last().query(), "agent=host&minutes=90&price=12000000");
         QCOMPARE(completed.last().at(1).toMap().value("error").toString(), "price changed");
+    }
+
+    // Đồng hồ máy khách sai: hạn đổi sang giờ máy khách, để đếm ngược và lúc tự ngắt vẫn đúng.
+    void deadlineFollowsLocalClock()
+    {
+        const QString path = "/api/v1/pilot/session";
+        for (const qint64 skew : {-3600000, 0, 1000, 3600000}) {
+            MockNetwork network;
+            PilotApi api(nullptr, &network);
+            QSignalSpy completed(&api, &PilotApi::completed);
+            const qint64 local = QDateTime::currentMSecsSinceEpoch(), server = local - skew, deadline = server + 600000;
+            network.responses.insert(path, {200, QByteArray("{\"status\":\"active\",\"deadline\":") + QByteArray::number(deadline) +
+                                                 ",\"now\":" + QByteArray::number(server) + "}"});
+            api.request("", QString(64, 'b'), "");
+            QTRY_COMPARE(completed.size(), 1);
+            const auto got = completed.last().at(1).toMap().value("deadline").toLongLong();
+            if (qAbs(skew) < 5000)
+                QCOMPARE(got, deadline); // lệch nhỏ có thể chỉ là độ trễ mạng
+            else
+                QVERIFY2(qAbs(got - (local + 600000)) < 2000, QByteArray::number(got - local));
+        }
+    }
+
+    void logoutSendsTheUnsentEndFirst()
+    {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("PcCloudEndTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        for (const int status : {200, 409, 503, 401}) {
+            MockNetwork network;
+            PilotApi api(nullptr, &network);
+            network.responses.insert("/api/v1/pilot/session/end", {status, "{}"});
+            network.responses.insert("/api/v1/pilot/logout", {204, {}});
+            api.setPendingEnd("id1");
+            api.logout(QString(64, 'b'), "id1");
+            QTRY_COMPARE(network.urls.size(), 2);
+            QCOMPARE(network.urls.first().path(), "/api/v1/pilot/session/end");
+            QCOMPARE(network.urls.last().path(), "/api/v1/pilot/logout");
+            QCOMPARE(api.pendingEnd(), status == 200 || status == 409 ? QString() : QString("id1"));
+        }
     }
 
     void pilotWalletAndTopup()

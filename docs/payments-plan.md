@@ -125,6 +125,9 @@ Danh sách trả `{items, next}`, 50 dòng một trang; trang sau gọi `?before
 - **API cho app (đã có từ P3):**
   - `GET /pilot/wallet` → `{balance, held, available}`; `GET /pilot/session?catalog=1` có thêm `wallet` và `offers[].paid` (thuê trả tiền được không).
   - `reserve` nhận `minutes` + `price`; gửi lại cùng yêu cầu thì trả đúng lần giữ máy cũ. Mã lỗi: 400 sai thời lượng, 402 thiếu tiền, 409 còn lại.
+  - Mọi trả lời có `now` (giờ server). App đổi hạn sang giờ máy khách nếu lệch từ 5 giây (`PilotApi`), nên đồng hồ khách sai không làm mất màn phiên hay ngắt stream sớm.
+  - Kết nối lại (`resume`) ghi `resumed_ms`: chỉ để đếm lại 10 phút mất nhịp, không tính là đang chơi. Chỉ nhịp `streaming` và GPU mới làm tăng số phút.
+  - `end` của phiên thuộc tài khoản khác trả 403 `session of another account`: app giữ yêu cầu, chờ đúng người đăng nhập lại.
   - Phiên trả tiền có thêm `rental` (tiền giữ, tiền trừ, số phút, lý do dừng). Đã chốt thì `GET session?attempt=` vẫn trả biên nhận, `end` gửi lại vẫn 200, `alive`/`resume` trả 410.
 - **Cách tính `used_until` (`src/billing/rentals.ts`):** nhịp app trong 45 giây trước lúc dừng thì tính tới đúng lúc dừng, không thì tới bằng chứng cuối. Tự kết thúc cần đủ mẫu GPU suốt 10 phút (≥ 75% số mẫu, mẫu cuối trong 60 giây).
 - **Giới hạn đã biết của P3:**

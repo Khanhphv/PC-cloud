@@ -259,7 +259,7 @@ Item {
 
         function test_rentRefusalsExplainWhy_data() {
             return [
-                {tag: "thiếu tiền", status: 402, error: "insufficient balance", text: "Ví không đủ tiền"},
+                {tag: "thiếu tiền", status: 402, error: "insufficient balance", text: "Ví không đủ tiền", left: 5000},
                 {tag: "giá đổi", status: 409, error: "price changed", text: "Giá của máy vừa đổi"},
                 {tag: "giữ rồi bỏ", status: 409, error: "too many PCs awaiting cleanup", text: "giữ 2 máy"}
             ]
@@ -268,10 +268,13 @@ Item {
             paidList(20000)
             page.rentOffer("a", 60)
             answer("reserve", {error: data.error}, data.status)
-            answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(20000)}, 200)
+            answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(data.left || 20000)}, 200)
             compare(page.view, "offers")
             verify(findChild(page, "offersNotice").text.indexOf(data.text) >= 0, page.notice)
             verify(findChild(page, "play0").enabled)
+            // Nạp đủ rồi thì lời báo thiếu tiền hết đúng.
+            api.walletLoaded(money(50000))
+            compare(page.notice === "", data.status === 402)
         }
 
         function test_topupShowsArrivedMoney() {
@@ -359,6 +362,167 @@ Item {
             compare(page.receiptAttempt, "id1")
             api.receiptLoaded("id1", {}, 403)
             compare(page.receipt.status, "unknown", "không đọc được thì nói rõ, không quay mãi")
+        }
+
+        // Hình đầu đã báo nhưng host mất mạng trước khi xác nhận hạn: không hủy được nữa, phải kết thúc được.
+        function test_committingCanBeEnded() {
+            paidList(20000)
+            page.rentOffer("a", 60)
+            answer("reserve", {status: "arming", agent: "a", name: "Máy A", minutes: 60, attempt: "id1", deadline: 0, rental: rental({started_at: 0})}, 200)
+            verify(!findChild(page, "endConnect").visible)
+            page.session = "connecting"
+            page.streamClosed(0)
+            answer("", playing({status: "committing", deadline: 0}), 200)
+            compare(page.view, "connect")
+            verify(findChild(page, "endConnect").enabled)
+            click("endConnect")
+            tryVerify(function() { return findChild(page, "endDialog").opened })
+            findChild(page, "endDialog").accept()
+            compare([api.last().action, api.last().attempt], ["end", "id1"])
+            wait(1200)
+            compare(api.last().action, "end", "vòng hỏi mỗi giây không được chen vào")
+            answer("end", {status: "cleanup", agent: "a", attempt: "id1", deadline: 1, rental: rental({ended_at: 2, end_reason: "end"})}, 200)
+            compare(page.view, "ended")
+        }
+
+        function test_lateLookupDoesNotInterruptConnecting_data() {
+            return [{tag: "đang chạy", status: 200}, {tag: "mất mạng", status: 0}, {tag: "server lỗi", status: 503}]
+        }
+        function test_lateLookupDoesNotInterruptConnecting(data) {
+            openSession()
+            page.lookupRequested()
+            click("resumeSession")
+            api.completed("", data.status === 200 ? playing() : {}, data.status)
+            compare(page.view, "connect")
+            api.completed("resume", playing({host: {agent_id: "a", connect_mode: "public"}}), 200)
+            api.completed("", data.status === 200 ? playing() : {}, data.status)
+            compare(page.view, "connect")
+            // Kết nối hỏng thì đọc lại trạng thái như thường.
+            ComputerManager.model.cloudPairCompleted("a", "hỏng")
+            answer("", playing(), 200)
+            compare(page.view, "session")
+        }
+
+        function test_endStopsAnUnfinishedConnection() {
+            openSession()
+            click("resumeSession")
+            answer("resume", playing({host: host()}), 200)
+            page.endRequested()
+            ComputerManager.cloudTailscaleSetupFinished("a", "")
+            compare(api.last().action, "end")
+            answer("end", {status: "expired", agent: "a", attempt: "id1", deadline: 1, rental: rental({status: "settled", end_reason: "end"})}, 200)
+            compare(page.view, "ended")
+            page.leaveEnded()
+            answer("", playing(), 200)
+            click("resumeSession")
+            answer("resume", playing({host: {agent_id: "a", connect_mode: "public"}}), 200)
+            page.endRequested()
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(root.pushed.length, 0, "đã Kết thúc thì không mở stream")
+        }
+
+        function test_endOfAnotherAccountIsKept() {
+            openSession({rental: rental({holding: true})})
+            page.topup = {code: "PCCAAAAAAAA"}
+            page.endRequested()
+            answer("end", {}, 0)
+            click("logout")
+            compare(api.extras[api.extras.length - 1], ["logout", "id1"], "gửi Kết thúc trước khi bỏ đăng nhập")
+            verify(page.notice.indexOf("Đăng nhập lại") > 0, page.notice)
+            api.discordFinished("tokenB", "")
+            compare(api.last().action, "end")
+            answer("end", {error: "session of another account"}, 403)
+            compare(ComputerManager.pendingEnd, "id1", "yêu cầu của A phải còn")
+            answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(0)}, 200)
+            compare(page.view, "offers", "B dùng app bình thường")
+            compare(page.topup, null, "không được hiện mã nạp của A")
+            click("logout")
+            api.discordFinished("tokenA2", "")
+            compare([api.last().action, api.last().attempt], ["end", "id1"])
+            answer("end", {status: "expired", agent: "a", attempt: "id1", deadline: 1, rental: rental({status: "settled"})}, 200)
+            compare(ComputerManager.pendingEnd, "")
+        }
+
+        function test_expiredLoginLeavesNothingForTheNextAccount() {
+            openSession()
+            page.topup = {code: "PCCAAAAAAAA"}
+            page.openTopup(0)
+            page.lookupRequested()
+            answer("", {error: "unauthorized"}, 401)
+            compare(page.view, "welcome")
+            tryVerify(function() { return !findChild(page, "topupDialog").visible })
+            compare([page.credential, page.attempt, page.receiptAttempt, page.offers.length], ["", "", "", 0])
+            compare([page.wallet, page.rental, page.topup, page.receipt], [null, null, null, null])
+            verify(page.notice.indexOf("hết hạn") > 0)
+            // Hết hạn đúng lúc Kết thúc: đăng nhập lại thì gửi tiếp.
+            page.credential = "token"
+            openSession()
+            page.endRequested()
+            answer("end", {}, 401)
+            compare([page.view, page.rental, ComputerManager.pendingEnd], ["welcome", null, "id1"])
+            api.discordFinished("token2", "")
+            compare([api.last().action, api.last().attempt], ["end", "id1"])
+        }
+
+        function test_redirectIsNotAnEnd() {
+            openSession()
+            page.endRequested()
+            answer("end", {}, 302)
+            compare(ComputerManager.pendingEnd, "id1")
+        }
+
+        function test_playingAgainStopsHolding() {
+            openSession({rental: rental({holding: true})})
+            var end = page.deadline
+            click("resumeSession")
+            answer("resume", playing({rental: rental({holding: true}), host: {agent_id: "a", connect_mode: "public"}}), 200)
+            page.streamClosed(end)
+            answer("", {}, 0)
+            verify(!page.holding)
+            click("holdSession")
+            api.held("id1", 0)
+            verify(page.notice !== "")
+            api.held("id1", 200)
+            compare(page.notice, "", "đã giữ được thì bỏ lời báo lỗi cũ")
+        }
+
+        function test_receiptWaitsAndNamesThePc() {
+            openSession()
+            page.endRequested()
+            answer("end", {error: "stale attempt"}, 409)
+            compare(findChild(page, "sessionTitle").text, "Phiên đã kết thúc", "chưa biết lý do thì không đoán")
+            for (var i = 0; i < 4; i++)
+                api.receiptLoaded("id1", {}, 200)
+            verify(findChild(page, "sessionText").text.indexOf("Đang chốt tiền") > 0)
+            api.receiptLoaded("id1", {}, 200)
+            compare(page.receipt.status, "unknown")
+            // Mở lại app: chưa từng thấy phiên này, tên PC lấy từ trả lời.
+            ComputerManager.savedLogin = "token"
+            ComputerManager.pendingEnd = "id2"
+            var reopened = createTemporaryObject(fixture, root)
+            ComputerManager.api.completed("end", {status: "expired", agent: "b", attempt: "id2", deadline: 1, name: "Máy B",
+                                                  rental: rental({status: "settled", charged: 200, used_minutes: 1, end_reason: "end"})}, 200)
+            compare(reopened.receiptTitle, "Máy B")
+        }
+
+        function test_namesAreNeverMarkup() {
+            var name = "<b>Máy</b><img src='http://x/y.png'>"
+            page.reload()
+            answer("", {status: "empty", offers: [Object.assign({}, paidOffers[0], {name: name, gpu: name})], trial: "used", wallet: money(20000)}, 200)
+            verify(!/[<>]/.test(page.offers[0].name + page.offers[0].gpu))
+            openSession({name: name})
+            verify(!/[<>]/.test(page.pcTitle))
+        }
+
+        function test_topupCountsMoneyOnce() {
+            paidList(20000)
+            page.openTopup(0)
+            page.lookupRequested()
+            api.walletLoaded(money(70000))
+            answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(20000)}, 200) // đọc trước khi tiền về
+            api.walletLoaded(money(70000))
+            compare(findChild(page, "topupDialog").received, 50000)
+            findChild(page, "topupDialog").close()
         }
 
         function test_serverUnreachableKeepsSession() {
