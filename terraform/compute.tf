@@ -26,6 +26,13 @@ resource "aws_instance" "app" {
   key_name               = aws_key_pair.app.key_name
   user_data              = file("${path.module}/cloud-init.sh")
 
+  # Data source "aws_ami" lấy bản Ubuntu mới nhất, nên mỗi khi Canonical phát hành AMI mới thì
+  # `terraform apply` sẽ PHÁ và tạo lại instance production (mất DB, mất Docker). Ghim AMI và
+  # user_data đã dùng lúc tạo; muốn đổi máy thì bỏ dòng ignore_changes một cách chủ ý.
+  lifecycle {
+    ignore_changes = [ami, user_data]
+  }
+
   tags = {
     Name = "pc-cloud-sgp"
   }

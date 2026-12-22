@@ -1,6 +1,7 @@
 // Cấu hình thanh toán (docs/payments-plan.md). undefined = công tắc tắt: không nạp, không thuê trả tiền.
 export interface PaymentSettings {
-  // Phí nền tảng, đơn vị phần vạn (2000 = 20%), để tính bằng số nguyên.
+  // Phí nền tảng, đơn vị phần vạn (2000 = 20%), để tính bằng số nguyên. Chỉ là giá trị seed cho bảng
+  // fee_rates lần đầu bật thanh toán (src/billing/fee-rates.ts); sau đó tỷ lệ thật nằm trong bảng.
   feeBps: number;
   // Tài khoản ngân hàng nhận tiền nạp. bank: mã ngân hàng của VietQR (vd MBBank).
   bank: string;
@@ -17,11 +18,15 @@ export interface PaymentSettings {
 
 type Env = Record<string, string | undefined>;
 
-// Đọc từ biến môi trường. Không có giá trị mặc định cho phí: thiếu là lỗi, không phải 0%.
+// Phí nền tảng khi không điền PC_CLOUD_PLATFORM_FEE_PERCENT (người dùng chốt 2026-12-22): 1%.
+export const DEFAULT_FEE_BPS = 100;
+
+// Đọc từ biến môi trường. Phí bỏ trống dùng mặc định; điền sai dạng là lỗi, không phải 0%.
 export function paymentsFromEnv(env: Env): PaymentSettings | undefined {
   if (env.PC_CLOUD_PAYMENTS !== '1') return undefined;
+  const feePercent = env.PC_CLOUD_PLATFORM_FEE_PERCENT?.trim() ?? '';
   return {
-    feeBps: percentToBps(env.PC_CLOUD_PLATFORM_FEE_PERCENT ?? ''),
+    feeBps: feePercent === '' ? DEFAULT_FEE_BPS : percentToBps(feePercent),
     bank: env.PC_CLOUD_BANK?.trim() ?? '',
     account: env.PC_CLOUD_BANK_ACCOUNT?.trim() ?? '',
     accountName: env.PC_CLOUD_BANK_ACCOUNT_NAME?.trim() ?? '',
@@ -31,8 +36,8 @@ export function paymentsFromEnv(env: Env): PaymentSettings | undefined {
   };
 }
 
-// "20" → 2000, "12.5" → 1250. Tối đa 2 chữ số thập phân; sai dạng trả NaN để validatePayments báo lỗi.
-function percentToBps(text: string): number {
+// "20" → 2000, "12.5" → 1250. Tối đa 2 chữ số thập phân; sai dạng trả NaN để nơi gọi báo lỗi.
+export function percentToBps(text: string): number {
   const match = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(text.trim());
   return match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : Number.NaN;
 }

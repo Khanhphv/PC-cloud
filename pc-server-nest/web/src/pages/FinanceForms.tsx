@@ -2,7 +2,7 @@ import { Autocomplete, Button, Group, Modal, NumberInput, SegmentedControl, Stac
 import { FormEvent, ReactNode, useState } from 'react';
 import { api, ApiError } from '../api';
 import { formatVnd, requestId, validDiscordId } from '../lib/format';
-import { manualError, reasonError } from '../lib/money';
+import { formatPercent, manualError, normalizePercent, percentError, reasonError } from '../lib/money';
 import { Callout, Notice, pasteAmount, useAction, usePoll } from '../ui';
 import type { Users } from './admin-types';
 
@@ -55,17 +55,19 @@ export interface MoneyAction {
 // rồi mở lại vẫn dùng mã cũ, nên làm lại đúng thao tác đó thì server chỉ ghi một lần.
 const unresolved = new Map<string, string>();
 
-async function sendEntry(path: string, amount: number, reason: string) {
+async function sendOnce(path: string, body: Record<string, unknown>) {
   const request = unresolved.get(path) ?? requestId();
   unresolved.set(path, request);
   try {
-    await api(path, 'POST', { request, amount, reason });
+    await api(path, 'POST', { request, ...body });
   } catch (cause) {
     if (!isUnclear(cause)) unresolved.delete(path);
     throw cause;
   }
   unresolved.delete(path);
 }
+
+const sendEntry = (path: string, amount: number, reason: string) => sendOnce(path, { amount, reason });
 
 // Mọi thao tác ghi sổ cái: số tiền + lý do.
 export function MoneyForm({ form, onClose, onDone }: { form: MoneyAction; onClose: () => void; onDone: (text: string) => void }) {
@@ -145,7 +147,7 @@ export function IgnoreForm({ row, onClose, onDone }: { row: BankRow; onClose: ()
 
 export interface AdminRental {
   id: number; attempt: string; name: string; renter: string; owner: string; status: string; price: number; minutes: number; hold: number; used_minutes: number;
-  charged: number; fee: number; earning: number; refunded: number; created_ms: number; started_ms: number; ended_ms: number; end_reason: string; flagged: number;
+  charged: number; fee: number; fee_bps: number; earning: number; refunded: number; created_ms: number; started_ms: number; ended_ms: number; end_reason: string; flagged: number;
 }
 
 export function refundForm(rental: AdminRental): MoneyAction {
@@ -155,4 +157,34 @@ export function refundForm(rental: AdminRental): MoneyAction {
     intro: <>{rental.name}: đã trừ {formatVnd(rental.charged)}{rental.refunded > 0 && `, đã hoàn ${formatVnd(rental.refunded)}`}. Phần chủ máy nhận sẽ giảm theo cùng tỷ lệ.</>,
     reasonHint: 'Người thuê và chủ máy đều đọc được', amount: left, max: left,
   };
+}
+
+const feePath = '/admin/finance/fees/platform';
+
+// Đổi tỷ lệ phí nền tảng. Chỉ áp dụng cho phiên giữ máy từ lúc đổi; phiên đang chạy và đã chốt giữ
+// tỷ lệ đã chụp của chúng (server không đọc lại bảng phí khi chốt hay hoàn).
+export function FeeForm({ current, onClose, onDone }: { current: number | null; onClose: () => void; onDone: (text: string) => void }) {
+  const [percent, setPercent] = useState('');
+  const [reason, setReason] = useState('');
+  const [retrying] = useState(() => unresolved.has(feePath));
+  const badPercent = percentError(percent);
+  const badReason = reasonError(reason);
+  // Hiện lại con số sắp áp dụng để gõ nhầm "25" thay vì "2,5" còn kịp thấy trước khi bấm.
+  const next = badPercent ? undefined : formatPercent(Math.round(Number(normalizePercent(percent)) * 100));
+  return (
+    <FormModal title="Đổi phí nền tảng" action={next ? `Đổi phí thành ${next}` : 'Đổi phí'} valid={!badPercent && !badReason}
+      success={`Đã đổi phí nền tảng thành ${next}`} onClose={onClose} onDone={onDone}
+      submit={() => sendOnce(feePath, { percent: normalizePercent(percent), reason: reason.trim() })}>
+      <Text fz={13} component="div">
+        {current === null ? 'Chưa có tỷ lệ phí nào: phiên trả tiền chưa giữ máy được tới khi đặt.'
+          : <>Đang áp dụng <b>{formatPercent(current)}</b> trên tiền thuê, phần còn lại là của chủ máy.</>}
+        {' '}Tỷ lệ mới chỉ tính cho phiên giữ máy từ giờ; phiên đang chạy giữ nguyên tỷ lệ lúc giữ máy.
+      </Text>
+      {retrying && <Callout tone="yellow">Lần gửi trước chưa rõ đã ghi hay chưa. Gửi lại <b>đúng tỷ lệ đó</b>: đã ghi rồi thì server không ghi thêm, gửi tỷ lệ khác thì server từ chối.</Callout>}
+      <TextInput label="Phí mới (%)" description="Từ 0 đến 100, tối đa 2 số lẻ, ví dụ 1 hoặc 2,5" data-autofocus inputMode="decimal" maxLength={6}
+        value={percent} onChange={(event) => setPercent(event.currentTarget.value)} error={percent ? badPercent : undefined} />
+      <TextInput label="Lý do" description="Chỉ quản trị đọc được; chủ máy chỉ thấy tỷ lệ mới" maxLength={200} value={reason}
+        onChange={(event) => setReason(event.currentTarget.value)} error={reason ? badReason : undefined} />
+    </FormModal>
+  );
 }

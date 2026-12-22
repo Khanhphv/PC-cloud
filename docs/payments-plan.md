@@ -10,7 +10,7 @@ Pilot hiện chỉ có lượt thử miễn phí; `pilot_pcs.price` chỉ để 
 - Giữ tiền trước theo thời lượng khách chọn; kết thúc sớm chỉ trừ số phút đã dùng.
 - Ví nạp trước, không rút, không chuyển cho người khác.
 - Nhận biết chuyển khoản qua SePay.
-- Ghi doanh thu chủ máy + phí nền tảng theo tỷ lệ cấu hình; quản trị chuyển khoản tay rồi đánh dấu đã trả.
+- Ghi doanh thu chủ máy + phí nền tảng theo tỷ lệ trong bảng `fee_rates` (trước 2026-12-22: theo cấu hình); quản trị chuyển khoản tay rồi đánh dấu đã trả.
 - **Có khu web cho người thuê** (`/app/me`): số dư, nạp tiền, lịch sử nạp, lịch sử thuê. Thay một phần quyết định 2026-12-18 "người thuê chỉ dùng app": chọn máy và chơi vẫn chỉ ở app.
 - Làm **từng task một**, dừng chờ người dùng bảo làm tiếp.
 
@@ -21,7 +21,7 @@ Pilot hiện chỉ có lượt thử miễn phí; `pilot_pcs.price` chỉ để 
 ## Thiết kế
 
 ### Công tắc
-`PC_CLOUD_PAYMENTS=1`, mặc định tắt, vì merge vào `main` là lên production. Bật mà thiếu cấu hình SePay, tài khoản nhận hoặc tỷ lệ phí thì `Settings` báo lỗi lúc khởi động. Không đặt sẵn tỷ lệ phí: người dùng phải điền.
+`PC_CLOUD_PAYMENTS=1`, mặc định tắt, vì merge vào `main` là lên production. Bật mà thiếu cấu hình SePay hoặc tài khoản nhận thì `Settings` báo lỗi lúc khởi động. Tỷ lệ phí bỏ trống = **1%** (chốt 2026-12-22, `DEFAULT_FEE_BPS`); điền sai dạng vẫn là lỗi. **Từ 2026-12-22 tỷ lệ phí nằm trong bảng `fee_rates`** (người dùng yêu cầu: phí lưu bảng, mọi phiên theo snapshot): biến env chỉ được chép khi bật mà bảng còn trống, sau đó quản trị đổi trên web và env bị bỏ qua.
 
 ### Dữ liệu (module mới `src/billing/`, bảng tạo bằng `CREATE TABLE IF NOT EXISTS`)
 Tiền là **số nguyên VND**. Tài khoản khóa theo **Discord ID**, không theo mã `renter` (`revokeRenter` xóa mã này, mời lại sinh mã mới).
@@ -29,7 +29,8 @@ Tiền là **số nguyên VND**. Tài khoản khóa theo **Discord ID**, không 
 | Bảng | Vai trò |
 |---|---|
 | `ledger` | Sổ cái chỉ thêm: `book` (`renter`/`owner`), `account`, `kind` (`topup`, `charge`, `refund`, `adjust`, `earning`, `payout`), `amount` có dấu, `ref`, `by`, `note`, `created_ms`. `UNIQUE(book,kind,ref)` chống ghi trùng; trigger chặn UPDATE/DELETE |
-| `rentals` | Mỗi lần thuê trả tiền, khóa `attempt`: người thuê, chủ máy, PC, **giá và tỷ lệ phí chụp lúc giữ máy**, phút, tiền giữ, `started_ms`, trạng thái `held`/`settled`/`released`, tiền trừ, phí, phần chủ máy |
+| `rentals` | Mỗi lần thuê trả tiền, khóa `attempt`: người thuê, chủ máy, PC, **giá và tỷ lệ phí chụp lúc giữ máy** (`fee_bps` + `fee_id` trỏ dòng `fee_rates`), phút, tiền giữ, `started_ms`, trạng thái `held`/`settled`/`released`, tiền trừ, phí, phần chủ máy |
+| `fee_rates` | Tỷ lệ phí theo loại (`kind`, hiện chỉ `platform`), phần vạn, chỉ thêm (trigger chặn sửa/xóa): dòng mới nhất là tỷ lệ hiện hành, mỗi lần đổi một dòng có người làm, lý do, mã `request` chống ghi hai lần. Dòng `created_by='env'` là seed lúc bật thanh toán. `Rentals.hold()` chụp vào `rentals`; `settle()`/`refund()` không đọc bảng này (`src/billing/fee-rates.ts`) |
 | `wallet_codes` | Mã nạp cố định của mỗi người: `PCC` + 8 ký tự |
 | `bank_transactions` | Giao dịch SePay: `credited`/`unmatched`/`review`/`ignored` |
 
@@ -62,9 +63,10 @@ Danh sách trả `{items, next}`, 50 dòng một trang; trang sau gọi `?before
 | Người thuê | `renter/wallet`, `renter/entries` (nạp, hoàn, điều chỉnh), `renter/rentals` (trang đầu có thêm `free`: lượt miễn phí). Nạp tiền dùng chung `/api/v1/payments/topup` |
 | Chủ máy | `host/revenue`: còn được trả, đã kiếm, tháng này, đã nhận, từng bút toán. Không có danh tính người thuê |
 | Quản trị, xem | `admin/finance`, `admin/finance/bank?pending=1`, `admin/finance/rentals?flagged=1`, `admin/finance/rentals/:attempt`, `admin/finance/accounts/:book/:discord` |
-| Quản trị, ghi | `bank/:id/credit` `{discord}`, `bank/:id/ignore` `{reason}`, `accounts/:book/:discord/adjust`, `accounts/owner/:discord/payout`, `rentals/:attempt/refund`, `rentals/:attempt/reviewed` |
+| Quản trị, ghi | `bank/:id/credit` `{discord}`, `bank/:id/ignore` `{reason}`, `accounts/:book/:discord/adjust`, `accounts/owner/:discord/payout`, `rentals/:attempt/refund`, `rentals/:attempt/reviewed`, `fees/platform` `{request, percent, reason}` |
+| Quản trị, phí | `admin/finance/fees`: tỷ lệ hiện hành + lịch sử (phân trang). `admin/finance` và `host/revenue` trả thêm `fee_bps` hiện hành (chủ máy không thấy lịch sử, lý do) |
 
-- `adjust`, `payout`, `refund` nhận `{request, amount, reason}`. `request` là mã web sinh **một lần khi mở form** (16–80 ký tự), gửi lại không ghi thêm. Lý do của hoàn tiền và điều chỉnh ví **hiện cho người thuê**, lý do trả tiền và điều chỉnh công nợ hiện cho chủ máy: form phải ghi rõ.
+- `adjust`, `payout`, `refund` nhận `{request, amount, reason}`; `fees/platform` nhận `{request, percent, reason}` (cùng mã mà khác tỷ lệ → 409). `request` là mã web sinh **một lần khi mở form** (16–80 ký tự), gửi lại không ghi thêm. Lý do của hoàn tiền và điều chỉnh ví **hiện cho người thuê**, lý do trả tiền và điều chỉnh công nợ hiện cho chủ máy: form phải ghi rõ.
 - Hoàn tiền sau khi đã trả chủ máy thì công nợ âm, trừ dần vào các phiên sau.
 
 ### Thuê trả tiền
@@ -165,7 +167,7 @@ Xong hết thì review độc lập bằng subagent Opus, trọng tâm là cộn
 
 ## Việc của người dùng (làm song song)
 1. Tạo tài khoản SePay, nối ngân hàng, đặt mã thanh toán tiền tố `PCC` + 8 ký tự chữ và số, webhook ký HMAC (khóa ≥ 16 ký tự), kiểu nội dung `application/json`, địa chỉ `https://<tên miền server>:8443/api/v1/payments/sepay`. Tự điền khóa vào `.env` trên EC2.
-2. Chốt tỷ lệ phí nền tảng.
+2. ~~Chốt tỷ lệ phí nền tảng.~~ Đã chốt 2026-12-22: mặc định 1%.
 3. Chọn chỗ chứa backup ngoài EC2.
 4. Trước khi mở rộng: hỏi luật sư/kế toán về ví trả trước (Nghị định 52/2024) và thuế khi trả tiền cho chủ máy; quyết định license GPL-3.0 của app.
 

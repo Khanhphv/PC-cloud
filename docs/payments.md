@@ -22,8 +22,8 @@ Bật khi đủ cả 5 điều:
 
    | Biến | Ý nghĩa |
    |---|---|
-   | `PC_CLOUD_PAYMENTS=1` | Bật. Thiếu biến nào dưới đây thì server không khởi động và báo tên biến thiếu |
-   | `PC_CLOUD_PLATFORM_FEE_PERCENT` | Phí nền tảng, ví dụ `20`. Chụp lại lúc khách thuê, đổi sau không ảnh hưởng phiên cũ |
+   | `PC_CLOUD_PAYMENTS=1` | Bật. Thiếu biến nào dưới đây (trừ phí) thì server không khởi động và báo tên biến thiếu |
+   | `PC_CLOUD_PLATFORM_FEE_PERCENT` | Phí nền tảng, **bỏ trống = `1`** (1%). **Chỉ được chép vào bảng `fee_rates` khi bật mà bảng còn trống**; đã có dòng (kể cả do quản trị đặt trên web trước khi bật) thì biến này bị bỏ qua. Đổi phí ở web (mục Việc thường làm) |
    | `PC_CLOUD_BANK`, `PC_CLOUD_BANK_ACCOUNT`, `PC_CLOUD_BANK_ACCOUNT_NAME` | Tài khoản nhận tiền, hiện cho khách chuyển khoản |
    | `SEPAY_WEBHOOK_SECRET`, `SEPAY_API_TOKEN` | Khóa tạo ở bước 1 |
    | `SEPAY_POLL_SECONDS` | Chu kỳ đối soát, mặc định `600`. SePay không gọi được cổng 8443 thì đặt `30` |
@@ -36,7 +36,7 @@ Bật khi đủ cả 5 điều:
    ~/pc-cloud-deploy/current/apply-env.sh check
    ```
 
-   Phải thấy "Cấu hình hợp lệ", đúng số tài khoản và đúng phần trăm phí. Báo `Cannot find module` nghĩa là bản đang chạy cũ hơn phần thanh toán: chờ tự deploy bản mới xong đã.
+   Phải thấy "Cấu hình hợp lệ" và đúng số tài khoản. Phần trăm phí in ra chỉ là giá trị chép vào bảng lần đầu bật. Báo `Cannot find module` nghĩa là bản đang chạy cũ hơn phần thanh toán: chờ tự deploy bản mới xong đã.
 
 4. **Chạy lại container để nhận `.env` mới.** Lệnh này kiểm tra lại, sao lưu DB, rồi chạy lại đúng bản đang chạy:
 
@@ -47,6 +47,8 @@ Bật khi đủ cả 5 điều:
    Hỏng sau khi chạy lại (kể cả web qua HTTPS không vào được) thì script tự dùng lại `.env` của lần chạy tốt gần nhất. Bản bạn vừa sửa nằm ở `.env.failed` cạnh đó. Nếu log ghi "Lỗi không do .env" thì bản vừa sửa được trả lại chỗ cũ: sửa lỗi kia (thường là Caddy) rồi chạy lại lệnh trên.
 
 5. **Thử bằng tiền thật, số nhỏ:** nạp 10.000 đ từ web `/app/me`. Tiền phải vào ví trong khoảng 1 phút. Vào chậm hơn, đúng lúc đối soát, nghĩa là webhook không tới: xem mục Sự cố.
+
+**Quay về bản trước khi có bảng `fee_rates`** (`deploy.sh` rollback): bản cũ lấy phí từ `PC_CLOUD_PLATFORM_FEE_PERCENT`, không đọc bảng. Trước khi quay lại, đặt biến này bằng tỷ lệ đang áp dụng trên web; phiên giữ máy trong lúc chạy bản cũ sẽ có `fee_id` trống.
 
 **Tắt:** đặt `PC_CLOUD_PAYMENTS=0` rồi chạy lại bước 3 và 4. Số dư và sổ tiền giữ nguyên, bật lại là dùng tiếp. Nên tắt khi không còn phiên trả tiền nào đang chạy.
 
@@ -61,6 +63,7 @@ Tất cả ở web `/app/admin/finance`. Hoàn tiền còn làm được ở khu
 | Xem phiên bị đánh dấu | Có khoảng trên 10 phút không nhận được tín hiệu nào (PC hoặc server mất mạng), hoặc PC chưa xác nhận hạn phiên. Số phút tính cho khách có thể thấp hơn thực tế |
 | Hoàn tiền phiên | PC lỗi giữa chừng. Phần của chủ máy tự trừ theo đúng tỷ lệ |
 | Trả chủ máy | Chuyển khoản tay **trước**, rồi ghi nhận đúng số đã chuyển. Hệ thống không tự chuyển tiền |
+| Đổi phí nền tảng | Mục **Phí nền tảng** của trang Tài chính: nhập % mới và lý do (chỉ quản trị đọc). Chỉ áp dụng cho phiên giữ máy từ lúc đổi; phiên đang chạy và đã chốt giữ tỷ lệ đã chụp của chúng, kể cả khi hoàn tiền. Lịch sử đổi không xóa được; chủ máy chỉ thấy tỷ lệ hiện tại |
 
 Sổ tiền chỉ ghi thêm, không sửa hay xóa được. Ghi nhầm thì ghi thêm một dòng điều chỉnh ngược lại, kèm lý do.
 

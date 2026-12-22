@@ -5,6 +5,7 @@ import { AttemptEvents } from '../pilot/attempt-events';
 import { PilotError } from '../pilot/transaction';
 import { Settings } from '../settings';
 import { encoderBase, encoderIdle, lastEncoding } from './encoder-signal';
+import { FeeRates } from './fee-rates';
 import { Ledger } from './ledger';
 
 export type EndReason = 'cancel' | 'end' | 'stop' | 'revoke' | 'expired' | 'lost';
@@ -32,7 +33,10 @@ export const rentalCost = (price: number, minutes: number) => Math.ceil(price * 
 export class Rentals {
   private readonly db: DatabaseSync;
 
-  constructor(database: Database, private readonly settings: Settings, private readonly ledger: Ledger, private readonly events: AttemptEvents) {
+  constructor(
+    database: Database, private readonly settings: Settings, private readonly ledger: Ledger, private readonly events: AttemptEvents,
+    private readonly fees: FeeRates,
+  ) {
     this.db = database.connection;
   }
 
@@ -67,10 +71,13 @@ export class Rentals {
     return { agent, discord, minutes, hold, ...offer };
   }
 
+  // Chụp tỷ lệ phí hiện hành vào dòng thuê: về sau chốt tiền và hoàn tiền chỉ đọc fee_bps ở đây, không đọc
+  // lại bảng phí, nên quản trị đổi phí giữa chừng không đổi số tiền của phiên này.
   hold(attempt: string, quote: Quote, until: number, now = Date.now()) {
-    this.db.prepare(`INSERT INTO rentals(attempt,agent,renter,owner,price,fee_bps,minutes,hold,enc_base,until_ms,created_ms,status)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,'held')`).run(attempt, quote.agent, quote.discord, quote.owner, quote.price,
-      this.settings.payments!.feeBps, quote.minutes, quote.hold, quote.encoderBase, until, now);
+    const fee = this.fees.require('platform');
+    this.db.prepare(`INSERT INTO rentals(attempt,agent,renter,owner,price,fee_bps,fee_id,minutes,hold,enc_base,until_ms,created_ms,status)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'held')`).run(attempt, quote.agent, quote.discord, quote.owner, quote.price,
+      fee.bps, fee.id, quote.minutes, quote.hold, quote.encoderBase, until, now);
   }
 
   // Có hình đầu: bắt đầu tính giờ.

@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, TestContext } from 'node:test';
+import { FeeRates } from '../src/billing/fee-rates';
 import { Ledger, LedgerEntry } from '../src/billing/ledger';
 import { paymentsFromEnv } from '../src/billing/payment-settings';
 import { Wallet, walletCodePattern } from '../src/billing/wallet';
 import { Database } from '../src/database';
+import { billingSchema } from '../src/schema';
 import { transaction } from '../src/pilot/transaction';
 import { Settings } from '../src/settings';
 
@@ -145,14 +147,103 @@ test('payments stay off by default and refuse to start half configured', () => {
 
   const start = (change: Record<string, string>) => new Settings('test-api', ':memory:', '', {}, false, { payments: paymentsFromEnv({ ...env, ...change }) });
   assert.equal(start({}).payments!.feeBps, 2_000);
-  for (const [percent, bps] of [['0', 0], ['12.5', 1_250], ['7.05', 705], ['100', 10_000]] as const) {
+  // Không điền phí thì dùng mặc định 1%, không phải lỗi và không phải 0%.
+  assert.equal(start({ PC_CLOUD_PLATFORM_FEE_PERCENT: '' }).payments!.feeBps, 100);
+  assert.equal(start({ PC_CLOUD_PLATFORM_FEE_PERCENT: '  ' }).payments!.feeBps, 100);
+  assert.equal(paymentsFromEnv({ ...env, PC_CLOUD_PLATFORM_FEE_PERCENT: undefined })!.feeBps, 100);
+  for (const [percent, bps] of [['0', 0], ['1', 100], ['12.5', 1_250], ['7.05', 705], ['100', 10_000]] as const) {
     assert.equal(start({ PC_CLOUD_PLATFORM_FEE_PERCENT: percent }).payments!.feeBps, bps);
   }
-  for (const percent of ['', 'abc', '-1', '100.01', '12.345', '1e1']) {
+  for (const percent of ['abc', '-1', '100.01', '12.345', '1e1']) {
     assert.throws(() => start({ PC_CLOUD_PLATFORM_FEE_PERCENT: percent }), /PC_CLOUD_PLATFORM_FEE_PERCENT/, percent);
   }
   assert.throws(() => start({ SEPAY_WEBHOOK_SECRET: 'quá-ngắn' }), /SEPAY_WEBHOOK_SECRET must be at least 16/);
   for (const name of ['PC_CLOUD_BANK', 'PC_CLOUD_BANK_ACCOUNT', 'PC_CLOUD_BANK_ACCOUNT_NAME', 'SEPAY_WEBHOOK_SECRET', 'SEPAY_API_TOKEN']) {
     assert.throws(() => start({ [name]: ' ' }), (error: Error) => error.message.includes(name) && !error.message.includes('bi-mat'), name);
   }
+});
+
+test('the fee table is seeded from the environment once, then the environment is ignored', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-fee-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'x.db');
+  const open = (change: Record<string, string> = {}) => {
+    const settings = new Settings('test-api', path, '', {}, false, { payments: paymentsFromEnv({ ...env, ...change }) });
+    const database = new Database(settings);
+    t.after(() => { if (database.connection.isOpen) database.onApplicationShutdown(); });
+    const fees = new FeeRates(database, settings);
+    fees.onModuleInit();
+    return { fees, db: database.connection };
+  };
+  // Thanh toán tắt: không chép gì, và không có phí thì không được giữ máy.
+  const off = open({ PC_CLOUD_PAYMENTS: '0' });
+  assert.equal(off.fees.current('platform'), undefined);
+  assert.throws(() => off.fees.require('platform'), { status: 500 });
+  off.db.close();
+
+  const first = open();
+  const seeded = first.fees.current('platform')!;
+  assert.deepEqual([seeded.bps, seeded.by], [2_000, 'env']);
+  first.fees.onModuleInit();
+  assert.equal(first.db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 1, 'khởi động lại không chép thêm');
+  first.db.close();
+
+  // Đổi .env sang 5% sau khi đã có bảng: bỏ qua, tỷ lệ thật vẫn là dòng trong bảng.
+  const second = open({ PC_CLOUD_PLATFORM_FEE_PERCENT: '5' });
+  assert.equal(second.fees.current('platform')!.bps, 2_000);
+  assert.equal(second.fees.require('platform').id, seeded.id);
+  assert.equal(second.db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 1);
+  second.db.close();
+
+  // Quản trị đặt phí trên web khi thanh toán còn tắt, rồi mới bật: giữ tỷ lệ đã đặt, không chép đè từ cấu hình.
+  const other = join(dir, 'y.db');
+  const paused = new Database(new Settings('test-api', other));
+  new FeeRates(paused, new Settings('test-api', other)).set('platform', { request: 'dat-truoc-0000000001', bps: 50, reason: 'đặt trước khi bật', by: '100' });
+  paused.onApplicationShutdown();
+  const enabled = new Database(new Settings('test-api', other, '', {}, false, { payments: paymentsFromEnv(env) }));
+  t.after(() => { if (enabled.connection.isOpen) enabled.onApplicationShutdown(); });
+  const fees = new FeeRates(enabled, new Settings('test-api', other, '', {}, false, { payments: paymentsFromEnv(env) }));
+  fees.onModuleInit();
+  assert.deepEqual([fees.current('platform')!.bps, enabled.connection.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n], [50, 1]);
+});
+
+test('a database from before the fee table opens with the old rentals untouched and a nullable fee_id', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-fee-old-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'x.db');
+  // Schema cũ: rentals chưa có fee_id (bản gốc trong schema.ts vẫn không có cột này, database.ts mới thêm).
+  const old = new DatabaseSync(path);
+  old.exec(billingSchema.replace(/CREATE TABLE IF NOT EXISTS fee_rates[\s\S]*?\n`?$/m, ''));
+  assert.equal(old.prepare("SELECT count(*) AS n FROM pragma_table_info('rentals') WHERE name='fee_id'").get()!.n, 0);
+  old.prepare(`INSERT INTO rentals(attempt,agent,renter,owner,price,fee_bps,minutes,hold,created_ms,until_ms,enc_base,status)
+    VALUES('cu','host-1','300','200',12000,2000,60,12000,1,1,0,'held')`).run();
+  old.close();
+
+  const { db } = billing(t, path);
+  const row = db.prepare('SELECT fee_bps,fee_id,status FROM rentals WHERE attempt=?').get('cu')!;
+  assert.deepEqual([row.fee_bps, row.fee_id, row.status], [2_000, null, 'held'], 'phiên cũ giữ nguyên tỷ lệ đã chụp, fee_id trống');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 0, 'không bật thanh toán thì không seed');
+});
+
+test('changing a fee appends a row with who and why, once per request, and the table cannot be edited', (t) => {
+  const { database, db } = billing(t);
+  const settings = new Settings('test-api', ':memory:', '', {}, false, { payments: paymentsFromEnv(env) });
+  const fees = new FeeRates(database, settings);
+  fees.onModuleInit();
+  const change = { request: 'req-0123456789abcdef', bps: 150, reason: 'giảm cho tháng khai trương', by: '100' };
+  assert.equal(fees.set('platform', change), true);
+  assert.equal(fees.set('platform', change), false, 'gửi lại cùng mã thì không ghi thêm');
+  // Cùng mã mà khác tỷ lệ: lần trước đã ghi 1,5% rồi, báo lỗi thật để web không hiện "đã đổi" trong khi phí vẫn 1,5%.
+  assert.throws(() => fees.set('platform', { ...change, bps: 300 }), { status: 409 });
+  const now = fees.current('platform')!;
+  assert.deepEqual([now.bps, now.by, now.note], [150, '100', 'giảm cho tháng khai trương']);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 2);
+
+  for (const bad of [{ bps: -1 }, { bps: 10_001 }, { bps: 1.5 }, { bps: Number.NaN }, { reason: 'ab' }, { reason: 'x'.repeat(201) }, { request: 'ngan' }, { request: 'có dấu cách 0123456789' }]) {
+    assert.throws(() => fees.set('platform', { ...change, request: 'req-' + Math.random().toString(16).slice(2).padEnd(16, '0'), ...bad }), { status: 400 }, JSON.stringify(bad));
+  }
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fee_rates').get()!.n, 2, 'đầu vào sai không để lại dòng');
+  assert.throws(() => db.prepare('UPDATE fee_rates SET bps=0').run(), /append-only/);
+  assert.throws(() => db.prepare('DELETE FROM fee_rates').run(), /append-only/);
+  assert.throws(() => db.prepare("INSERT INTO fee_rates(kind,bps,created_ms) VALUES('topup',100,1)").run(), /CHECK/);
 });

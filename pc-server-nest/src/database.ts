@@ -28,6 +28,9 @@ export class Database implements OnApplicationShutdown {
         // metrics.encoding: xem src/billing/encoder-signal.ts. Dòng cũ để trống, nghĩa là không biết.
         const metricColumns = new Set(this.connection.prepare('PRAGMA table_info(metrics)').all().map((column) => column.name));
         if (!metricColumns.has('encoding')) this.connection.exec('ALTER TABLE metrics ADD COLUMN encoding INTEGER');
+        // rentals.fee_id: dòng fee_rates đã chụp lúc giữ máy (src/billing/fee-rates.ts). Phiên trước khi có bảng: NULL.
+        const rentalColumns = new Set(this.connection.prepare('PRAGMA table_info(rentals)').all().map((column) => column.name));
+        if (!rentalColumns.has('fee_id')) this.connection.exec('ALTER TABLE rentals ADD COLUMN fee_id INTEGER');
         // Giá thuê là số nguyên VND; trước đây form nhận cả số lẻ.
         this.connection.exec('UPDATE pilot_pcs SET price=round(price) WHERE price<>round(price)');
         this.connection.exec('COMMIT');

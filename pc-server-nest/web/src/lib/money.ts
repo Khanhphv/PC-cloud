@@ -67,6 +67,27 @@ export function formatSigned(amount: number): string {
   return amount > 0 ? '+' + formatVnd(amount) : formatVnd(amount);
 }
 
+// ---- Phí nền tảng ----
+
+// Phần vạn → "2,5%". Hiện số lẻ chỉ khi có.
+export function formatPercent(bps: number): string {
+  const whole = Math.floor(bps / 100);
+  const rest = bps % 100;
+  return rest ? `${whole},${String(rest).padStart(2, '0').replace(/0$/, '')}%` : `${whole}%`;
+}
+
+// Ô nhập phần trăm phí: cùng luật với server (0-100, tối đa 2 số lẻ). Nhận cả dấu phẩy; normalizePercent
+// đổi về dấu chấm trước khi gửi.
+export function normalizePercent(text: string): string {
+  return text.trim().replace(',', '.');
+}
+
+export function percentError(text: string): string | undefined {
+  const value = normalizePercent(text);
+  const match = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match || Number(value) > 100) return 'Từ 0 đến 100, tối đa 2 số lẻ';
+}
+
 // ---- Phiên thuê ----
 
 export interface RentalRow {
