@@ -8,7 +8,7 @@ Cập nhật lần cuối: 2026-12-22 (phase thanh toán, P1–P5 xong trên nh�
 
 Pilot thuê thử (lộ trình bước 5) + chuyển server sang **`pc-server-nest`** (bước 6, `docs/web-plan.md`). Code đã đủ ở cả 2 phía: pilot C/P/A/W trên Go, T1–T10 (pilot + web 3 vai trò, SPA `/app/`) trên Nest, tray Go/Win32 cho chủ máy. **Chưa có gì chạy thật đầu-cuối**: production EC2 đã chạy Nest (mục dưới), nhưng host Windows chưa cài agent/tray bản mới và Sunshine bản vá (đã build) chưa thử trên host thật.
 
-**Đang code: thanh toán** (`docs/payments-plan.md`, nhánh `feat/payments`, làm liền P5–P7, mỗi task có subagent review rồi sửa; không push, không merge khi chưa hỏi). P1 (sổ cái, ví), P2 (webhook SePay, đối soát, QR), P3 (giữ tiền, chốt tiền, tự kết thúc khi khách đã thoát) và P4 (API web 3 vai trò) xong phần server; mới test với SePay và agent giả, chưa push. Tiếp theo P5 giao diện web. Người dùng cần: tài khoản SePay, tỷ lệ phí, chỗ backup ngoài EC2. Chỉ bật trên production khi đã có một phiên thuê thật chạy trọn và backup ngoài EC2.
+**Đang code: thanh toán** (`docs/payments-plan.md`, nhánh `feat/payments`, làm liền P5–P7, mỗi task có subagent review rồi sửa; không push, không merge khi chưa hỏi). P1 (sổ cái, ví), P2 (webhook SePay, đối soát, QR), P3 (giữ tiền, chốt tiền, tự kết thúc khi khách đã thoát), P4 (API web 3 vai trò), P5 (web) đã xong và đã review; mới test với SePay và agent giả, chưa push. Đang làm P6 trong app. Người dùng cần: tài khoản SePay, tỷ lệ phí, chỗ backup ngoài EC2. Chỉ bật trên production khi đã có một phiên thuê thật chạy trọn và backup ngoài EC2.
 
 ## Production EC2 thực tế (kiểm tra 2026-12-17)
 

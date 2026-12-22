@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS rentals(
 CREATE INDEX IF NOT EXISTS idx_rentals_renter ON rentals(renter,id);
 CREATE INDEX IF NOT EXISTS idx_rentals_owner ON rentals(owner,id);
 CREATE INDEX IF NOT EXISTS idx_rentals_held ON rentals(id) WHERE status='held';
+CREATE INDEX IF NOT EXISTS idx_rentals_flagged ON rentals(id) WHERE flagged=1;
 `;
 
 export const pairingSchemaV1 = `

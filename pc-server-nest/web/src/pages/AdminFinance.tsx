@@ -23,7 +23,7 @@ const tabs = [
 ];
 
 export function FinancePage() {
-  const { data, error, refresh } = usePoll(() => api<FinanceSummary>('/admin/finance'), 15_000);
+  const { data, error, refresh } = usePoll(() => api<FinanceSummary>('/admin/finance'), 60_000);
   const [tab, setTab] = useState('bank');
   const [open, setOpen] = useState<Open>();
   const [message, setMessage] = useState<{ ok: boolean; text: string }>();
@@ -79,7 +79,7 @@ function adjustForm(book: Book, discord: string): MoneyAction {
   const renter = book === 'renter';
   return {
     path: `/admin/finance/accounts/${book}/${discord}/adjust`, title: renter ? 'Điều chỉnh ví người thuê' : 'Điều chỉnh tiền chủ máy', action: 'Ghi điều chỉnh',
-    success: 'Đã ghi điều chỉnh', negative: true, reasonHint: renter ? 'Người thuê đọc được' : 'Chủ máy đọc được',
+    success: 'Đã ghi điều chỉnh', signed: true, reasonHint: renter ? 'Người thuê đọc được' : 'Chủ máy đọc được',
     intro: <>{renter ? 'Người thuê' : 'Chủ máy'} <code>{discord}</code>. Hoàn tiền một phiên thì dùng nút Hoàn tiền ở phiên đó, để phần chủ máy cũng được tính lại.</>,
   };
 }
@@ -87,8 +87,8 @@ function adjustForm(book: Book, discord: string): MoneyAction {
 function payoutForm(owner: OwnerRow): MoneyAction {
   return {
     path: `/admin/finance/accounts/owner/${owner.discord_id}/payout`, title: 'Ghi đã trả chủ máy', action: 'Ghi đã trả', success: 'Đã ghi khoản trả',
-    intro: <>Chỉ ghi sổ, không tự chuyển tiền: hãy chuyển khoản cho chủ máy <code>{owner.discord_id}</code> trước.</>,
-    reasonLabel: 'Mã giao dịch ngân hàng', reasonHint: 'Chủ máy đọc được để đối chiếu', amount: owner.owed, max: owner.owed,
+    intro: <>Chỉ ghi sổ, không tự chuyển tiền: hãy chuyển khoản cho chủ máy <code>{owner.discord_id}</code> trước rồi nhập đúng số đã chuyển. Đang nợ {formatVnd(owner.owed)}.</>,
+    reasonLabel: 'Mã giao dịch ngân hàng', reasonHint: 'Chủ máy đọc được để đối chiếu', max: owner.owed,
   };
 }
 

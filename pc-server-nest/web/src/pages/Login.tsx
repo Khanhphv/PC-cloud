@@ -105,7 +105,7 @@ function ChooseRole() {
 
 export function LoginPage({ signedIn, noRoles }: { signedIn: boolean; noRoles: boolean }) {
   const [passwordOpen, setPasswordOpen] = useState(false);
-  const { payments } = useInfo();
+  const payments = useInfo()?.payments;
   if (noRoles) return <ChooseRole />;
   return (
     <Split title="Đăng nhập" description="Người thuê và chủ máy dùng tài khoản Discord. Chủ máy đăng nhập đúng tài khoản đã kích hoạt PC trên khay hệ thống.">

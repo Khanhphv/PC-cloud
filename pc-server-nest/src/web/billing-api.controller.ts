@@ -62,6 +62,12 @@ export class BillingApiController {
     return this.read(request, response, () => ({ ...this.queries.summary(), wallets_list: this.queries.wallets(), owners_list: this.queries.owners() }));
   }
 
+  // Số đếm trên menu, mọi trang quản trị hỏi 30 giây một lần: không tính lại cả sổ cái.
+  @Get('admin/finance/pending')
+  pending(@Req() request: Request, @Res() response: ServerResponse) {
+    return this.read(request, response, () => ({ count: this.queries.pending() }));
+  }
+
   @Get('admin/finance/bank')
   bank(@Req() request: Request, @Res() response: ServerResponse, @Query() query: Record<string, unknown>) {
     return this.read(request, response, () => this.queries.bank(query.pending === '1', cursor(query.before)));

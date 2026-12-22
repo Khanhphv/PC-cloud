@@ -2,7 +2,7 @@ import { Button, Group } from '@mantine/core';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from './api';
 import { mergeFirst, mergeOlder, PageOf } from './lib/money';
-import { Column, DataTable, ErrorText } from './ui';
+import { Column, DataTable, ErrorText, useLatest } from './ui';
 
 // Danh sách server trả theo trang ({items, next}): tự làm mới trang đầu, bấm "Xem thêm" để nối trang cũ.
 // first: phản hồi đầy đủ của trang đầu, cho API trả kèm số tổng. version: đổi giá trị thì tải lại từ đầu.
@@ -10,20 +10,22 @@ export function usePaged<T extends { id: number }, R extends PageOf<T> = PageOf<
   const [state, setState] = useState<{ path: string; first: R; list: PageOf<T> }>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const isLatest = useLatest();
   const wanted = useRef(path);
   wanted.current = path;
 
   // reset: bỏ các trang cũ đã mở, dùng sau thao tác làm dòng biến mất khỏi danh sách.
   const refresh = useCallback(async (reset = false) => {
+    const current = isLatest();
     try {
       const first = await api<R>(path);
-      if (wanted.current !== path) return; // đã đổi bộ lọc trong lúc chờ
+      if (wanted.current !== path || !current()) return; // đã đổi bộ lọc, hoặc có phản hồi mới hơn
       setState((old) => ({ path, first, list: mergeFirst(reset || old?.path !== path ? undefined : old.list, first) }));
       setError('');
     } catch (cause) {
-      if (wanted.current === path) setError(cause instanceof ApiError ? cause.message : 'Không tải được dữ liệu');
+      if (wanted.current === path && current()) setError(cause instanceof ApiError ? cause.message : 'Không tải được dữ liệu');
     }
-  }, [path]);
+  }, [path, isLatest]);
   useEffect(() => {
     void refresh(true);
     const timer = setInterval(() => void refresh(), intervalMs);

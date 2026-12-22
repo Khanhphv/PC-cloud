@@ -6,7 +6,6 @@ import { useInfo } from './info';
 import { Role, shortId } from './lib/format';
 import { needsAttention } from './lib/pcs';
 import { canStop } from './lib/sessions';
-import type { FinanceSummary } from './pages/AdminFinance';
 import type { Fleet, Session } from './pages/admin-types';
 import { Pill, Tone, usePoll } from './ui';
 
@@ -51,7 +50,7 @@ function follow(event: MouseEvent<HTMLElement>, href: string, done?: () => void)
 
 export function Shell({ me, path, children }: { me: Me; path: string; children: ReactNode }) {
   const [opened, setOpened] = useState(false);
-  const { payments } = useInfo();
+  const payments = !!useInfo()?.payments;
   const visible = areas.filter((area) => me.roles.includes(area.role));
   const current = visible.find((area) => path.startsWith(area.path)) ?? visible[0];
   const close = () => setOpened(false);
@@ -80,7 +79,7 @@ export function Shell({ me, path, children }: { me: Me; path: string; children: 
       <AppShell.Navbar p="sm" bg="#faf8f4" aria-label="Điều hướng">
         <AppShell.Section grow style={{ overflowY: 'auto' }}>
           {current?.role === 'admin' ? <AdminNav path={path} onNavigate={close} />
-            : current && <NavGroup heading={current.heading} path={path} onNavigate={close} items={current.role === 'owner' ? hostNav(payments) : renterNav(payments)} />}
+            : current && <NavGroup heading={current.heading} path={path} onNavigate={close} items={current.role === 'owner' ? hostNav : renterNav(payments)} />}
         </AppShell.Section>
         {visible.length > 1 && (
           <AppShell.Section className="nav-switch">
@@ -97,9 +96,10 @@ export function Shell({ me, path, children }: { me: Me; path: string; children: 
   );
 }
 
-const hostNav = (payments: boolean): NavItem[] => [
+// Doanh thu luôn có mặt: tắt thanh toán thì chủ máy vẫn phải xem được số tiền chưa trả.
+const hostNav: NavItem[] = [
   { href: '/app/host', label: 'PC của tôi', icon: 'screen' },
-  ...(payments ? [{ href: '/app/host/revenue', label: 'Doanh thu', icon: 'wallet' } as const] : []),
+  { href: '/app/host/revenue', label: 'Doanh thu', icon: 'wallet' },
 ];
 const renterNav = (payments: boolean): NavItem[] => [
   payments ? { href: '/app/me', label: 'Ví và lịch sử', icon: 'wallet' } : { href: '/app/me', label: 'Lịch sử thuê', icon: 'clock' },
@@ -107,19 +107,19 @@ const renterNav = (payments: boolean): NavItem[] => [
 
 // Tách component để chỉ gọi API quản trị khi đang ở khu quản trị.
 function AdminNav({ path, onNavigate }: { path: string; onNavigate: () => void }) {
-  const { data } = usePoll(async () => {
-    const [sessions, fleet, finance] = await Promise.all([api<Session[]>('/admin/sessions'), api<Fleet>('/admin/pcs'), api<FinanceSummary>('/admin/finance')]);
-    return { sessions: sessions.filter(canStop).length, fleet: fleet.pcs.filter(needsAttention).length, finance: finance.bank_pending + finance.flagged };
-  }, 30_000);
+  // Mỗi số một lời gọi: một API lỗi thì các số khác vẫn cập nhật.
+  const sessions = usePoll(async () => (await api<Session[]>('/admin/sessions')).filter(canStop).length, 30_000).data;
+  const fleet = usePoll(async () => (await api<Fleet>('/admin/pcs')).pcs.filter(needsAttention).length, 30_000).data;
+  const finance = usePoll(async () => (await api<{ count: number }>('/admin/finance/pending')).count, 30_000).data;
   return (
     <>
       <NavGroup heading="Quản trị" path={path} onNavigate={onNavigate} items={[
         { href: '/app/admin/overview', label: 'Tổng quan', icon: 'home' },
-        { href: '/app/admin/sessions', label: 'Phiên', icon: 'clock', count: data?.sessions, tone: 'blue' },
-        { href: '/app/admin/fleet', label: 'Đội máy', icon: 'screen', count: data?.fleet, tone: 'yellow' },
+        { href: '/app/admin/sessions', label: 'Phiên', icon: 'clock', count: sessions, tone: 'blue' },
+        { href: '/app/admin/fleet', label: 'Đội máy', icon: 'screen', count: fleet, tone: 'yellow' },
         { href: '/app/admin/grants', label: 'Lượt thử', icon: 'ticket' },
         { href: '/app/admin/users', label: 'Người dùng', icon: 'users' },
-        { href: '/app/admin/finance', label: 'Tài chính', icon: 'wallet', count: data?.finance, tone: 'yellow' },
+        { href: '/app/admin/finance', label: 'Tài chính', icon: 'wallet', count: finance, tone: 'yellow' },
       ]} />
       <NavGroup heading="Công cụ server" path={path} onNavigate={onNavigate} items={adminTools} />
     </>

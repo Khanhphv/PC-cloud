@@ -38,7 +38,7 @@ const manual = (amount: number, reason = 'lý do test') => ({ request: randomUUI
 test('money routes check the role on every request and never take the account from the renter or owner', async (t) => {
   const s = await finance(t);
   const attempt = await s.charged();
-  const reads = ['', '/bank', '/rentals', '/rentals/' + attempt, '/accounts/renter/' + renterId];
+  const reads = ['', '/pending', '/bank', '/rentals', '/rentals/' + attempt, '/accounts/renter/' + renterId];
   const writes = ['/bank/1/credit', '/bank/1/ignore', `/accounts/renter/${renterId}/adjust`, `/accounts/owner/${ownerId}/payout`,
     `/rentals/${attempt}/refund`, `/rentals/${attempt}/reviewed`];
   for (const user of [s.me, s.owner]) {
@@ -195,9 +195,11 @@ test('flagged rentals are listed until an admin reviews them, and old data stays
   const attempt = await s.charged();
   s.db().prepare('UPDATE rentals SET flagged=1').run();
   assert.equal((await s.admin('/admin/finance')).body.flagged, 1);
+  assert.deepEqual((await s.admin('/admin/finance/pending')).body, { count: 1 });
   assert.equal((await s.admin('/admin/finance/rentals?flagged=1')).body.items[0].attempt, attempt);
   assert.equal((await s.admin(`/admin/finance/rentals/${attempt}/reviewed`, {})).status, 200);
   assert.deepEqual((await s.admin('/admin/finance/rentals?flagged=1')).body.items, []);
+  assert.deepEqual((await s.admin('/admin/finance/pending')).body, { count: 0 });
   assert.equal((await s.admin('/admin/finance/rentals')).body.items.length, 1);
   const events = s.db().prepare("SELECT detail FROM attempt_events WHERE attempt=? AND kind='reviewed'").all(attempt);
   assert.deepEqual(events.map((e) => e.detail), ['đã xem: ' + adminId]);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  bankStatus, endReason, formatSigned, freeStart, freeStatus, lastEntry, manualError, mergeFirst, mergeOlder, reasonError, received,
+  bankStatus, endReason, formatSigned, freeStart, freeStatus, lastEntry, manualError, mergeFirst, mergeOlder, pastedAmount, reasonError, received,
   rentalMinutes, rentalMoney, rentalStatus, topupError,
 } from '../web/src/lib/money';
 
@@ -17,7 +17,17 @@ test('refreshing the first page keeps older pages without losing or repeating ro
   assert.deepEqual([ids(list), list.next], [[10, 9, 8, 7, 6, 5, 4], 4]);
   assert.equal(mergeOlder(list, 7, { items: rows(6, 5, 4), next: 4 }), list, 'bấm Xem thêm hai lần không nhân đôi dòng');
   assert.deepEqual(mergeFirst(list, { items: rows(10), next: null }), { items: rows(10), next: null }, 'danh sách ngắn lại thì bỏ dòng cũ');
+  assert.deepEqual(mergeFirst(list, { items: rows(30, 29, 28), next: 28 }), { items: rows(30, 29, 28), next: 28 },
+    'hơn một trang dòng mới: tải lại từ đầu, không để hổng dòng 11-27');
   assert.deepEqual(mergeFirst(list, { items: [], next: null }), { items: [], next: null });
+});
+
+test('pasted amounts read both separators as thousands', () => {
+  for (const text of ['500000', '500.000', '500,000', '500,000 VND', ' 500.000 đ', '+500,000', '500000.00', '500,000.00', '500 000'])
+    assert.equal(pastedAmount(text), 500_000, text);
+  assert.equal(pastedAmount('1,500,000'), 1_500_000);
+  assert.equal(pastedAmount('-500,000'), -500_000);
+  for (const text of ['', 'abc', '1,5', '50,00,000', '1.500,000', '500.000 đ và 20.000 đ', '99999999999999999999']) assert.equal(pastedAmount(text), undefined, text);
 });
 
 test('top-up amount limits and detecting money that has just arrived', () => {
@@ -34,9 +44,10 @@ test('top-up amount limits and detecting money that has just arrived', () => {
 });
 
 test('rental rows say what was charged and why the session ended', () => {
-  const held = { status: 'held', started_ms: 0, end_reason: '', minutes: 60, used_minutes: 0, hold: 12_000, charged: 0, refunded: 0 };
+  const held = { status: 'held', started_ms: 0, ended_ms: 0, end_reason: '', minutes: 60, used_minutes: 0, hold: 12_000, charged: 0, refunded: 0 };
   assert.equal(rentalStatus(held).label, 'Đang giữ máy');
   assert.equal(rentalStatus({ ...held, started_ms: 1 }).label, 'Đang chơi');
+  assert.equal(rentalStatus({ ...held, started_ms: 1, ended_ms: 2 }).label, 'Đang chốt tiền');
   assert.deepEqual(rentalMoney(held), { text: '12.000\u00a0đ', note: 'đang giữ, chưa trừ' });
   assert.equal(rentalMinutes(held), 'đặt 60 phút');
   const settled = { ...held, status: 'settled', started_ms: 1, end_reason: 'end', used_minutes: 20, charged: 4_000, refunded: 1_000 };
@@ -72,9 +83,8 @@ test('admin money forms check the same limits as the server', () => {
   assert.ok(manualError(0));
   assert.ok(manualError(1.5));
   assert.ok(manualError(-5_000));
-  assert.equal(manualError(-5_000, { negative: true }), undefined);
-  assert.ok(manualError(-100_000_001, { negative: true }));
-  assert.match(manualError(4_001, { max: 4_000 })!, /4\.000/);
+  assert.ok(manualError(100_000_001));
+  assert.match(manualError(4_001, 4_000)!, /4\.000/);
   assert.ok(reasonError('  a  '));
   assert.ok(reasonError('x'.repeat(201)));
   assert.equal(reasonError('hoàn do lag'), undefined);

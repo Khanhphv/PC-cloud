@@ -12,6 +12,8 @@ export interface PageOf<T> { items: T[]; next: number | null }
 export function mergeFirst<T extends { id: number }>(seen: PageOf<T> | undefined, first: PageOf<T>): PageOf<T> {
   const last = first.items.at(-1);
   if (!seen || first.next === null || !last) return first;
+  // Hơn một trang dòng mới (vd máy vừa ngủ dậy): giữa hai phần có chỗ chưa tải, ghép vào là mất dòng.
+  if (!seen.items.length || last.id > seen.items[0].id) return first;
   const older = seen.items.filter((item) => item.id < last.id);
   return older.length ? { items: [...first.items, ...older], next: seen.next } : first;
 }
@@ -20,6 +22,17 @@ export function mergeFirst<T extends { id: number }>(seen: PageOf<T> | undefined
 export function mergeOlder<T extends { id: number }>(seen: PageOf<T>, before: number, page: PageOf<T>): PageOf<T> {
   if (seen.next !== before) return seen; // đã tải trang này rồi hoặc danh sách vừa làm lại từ đầu
   return { items: [...seen.items, ...page.items.filter((item) => item.id < before)], next: page.next };
+}
+
+// ---- Nhập tiền ----
+
+// Số tiền dán từ nơi khác: "500,000 VND", "+1.500.000đ", "50000.00". Tiền luôn là số nguyên nên dấu chấm
+// và phẩy chỉ là dấu ngăn hàng nghìn, trừ đuôi ".00". Không đọc chắc được thì undefined.
+export function pastedAmount(text: string): number | undefined {
+  const value = text.replace(/\s|đ|₫|vnđ|vnd/gi, '').replace(/[.,]0{1,2}$/, '');
+  if (!/^[+-]?(\d+|\d{1,3}(\.\d{3})+|\d{1,3}(,\d{3})+)$/.test(value)) return undefined;
+  const amount = Number(value.replace(/[.,]/g, ''));
+  return Number.isSafeInteger(amount) ? amount : undefined;
 }
 
 // ---- Nạp tiền ----
@@ -57,10 +70,12 @@ export function formatSigned(amount: number): string {
 // ---- Phiên thuê ----
 
 export interface RentalRow {
-  status: string; minutes: number; used_minutes: number; hold: number; charged: number; refunded: number; started_ms: number; end_reason: string;
+  status: string; minutes: number; used_minutes: number; hold: number; charged: number; refunded: number; started_ms: number; ended_ms: number; end_reason: string;
 }
 
-export function rentalStatus(rental: Pick<RentalRow, 'status' | 'started_ms'>): { tone: MoneyTone; label: string } {
+export function rentalStatus(rental: Pick<RentalRow, 'status' | 'started_ms' | 'ended_ms'>): { tone: MoneyTone; label: string } {
+  // Phiên đã dừng, server còn chờ máy xác nhận rồi mới trừ tiền.
+  if (rental.status === 'held' && rental.ended_ms) return { tone: 'gray', label: 'Đang chốt tiền' };
   if (rental.status === 'held') return rental.started_ms ? { tone: 'blue', label: 'Đang chơi' } : { tone: 'gray', label: 'Đang giữ máy' };
   return rental.status === 'settled' ? { tone: 'gray', label: 'Đã kết thúc' } : { tone: 'gray', label: 'Không trừ tiền' };
 }
@@ -115,12 +130,11 @@ export function bankStatus(status: string): { tone: MoneyTone; label: string } {
 export const maxManual = 100_000_000;
 
 // Khớp với kiểm tra ở src/billing/finance-admin.ts.
-export function manualError(amount: string | number, options: { negative?: boolean; max?: number } = {}): string | undefined {
-  const { negative = false, max = maxManual } = options;
+export function manualError(amount: string | number, max = maxManual): string | undefined {
   const value = Number(amount);
   if (amount === '' || !Number.isSafeInteger(value) || value === 0) return 'Nhập số tiền';
-  if (value < 0 && !negative) return 'Số tiền phải lớn hơn 0';
-  if (Math.abs(value) > max) return 'Tối đa ' + formatVnd(max);
+  if (value < 0) return 'Số tiền phải lớn hơn 0';
+  if (value > max) return 'Tối đa ' + formatVnd(max);
 }
 
 export function reasonError(reason: string): string | undefined {

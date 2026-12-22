@@ -53,7 +53,7 @@ const questions = (openSignup: boolean, payments: boolean): Array<[string, React
 export function LandingPage() {
   const client = useVersion('client');
   const agent = useVersion('agent');
-  const { open_signup: openSignup, payments } = useInfo();
+  const { open_signup: openSignup, payments } = useInfo() ?? { open_signup: false, payments: false };
   useEffect(() => { document.title = 'PC Cloud · Thuê PC chơi game từ xa'; }, []);
   return (
     <div className="landing">

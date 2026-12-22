@@ -2,7 +2,6 @@ import { Button, Group, Paper, SegmentedControl, Stack, Text, Title } from '@man
 import { useState } from 'react';
 import { api } from '../api';
 import { Icon } from '../icons';
-import { useInfo } from '../info';
 import { formatShort, formatTime, formatVnd } from '../lib/format';
 import {
   endReason, entryLabel, FreeRow, freeStart, freeStatus, formatSigned, MoneyTone, PageOf, rentalMinutes, rentalMoney, RentalRow, rentalStatus,
@@ -14,15 +13,15 @@ import { TopupModal } from './RenterTopup';
 
 export interface Wallet { enabled: boolean; balance: number; held: number; available: number }
 export interface WalletEntry { id: number; kind: string; amount: number; at: number; reason: string; bank: string; reference: string; name: string }
-interface Rental extends RentalRow { id: number; attempt: string; name: string; price: number; created_ms: number; ended_ms: number }
+interface Rental extends RentalRow { id: number; attempt: string; name: string; price: number; created_ms: number }
 interface Free extends FreeRow { attempt: string; name: string }
 
 // Khu người thuê: tiền và lịch sử. Chọn máy và chơi vẫn chỉ ở app.
 export function RenterPage({ owner }: { owner: boolean }) {
-  const { payments } = useInfo();
   const wallet = usePoll(() => api<Wallet>('/renter/wallet'), 15_000);
   const [tab, setTab] = useState('rentals');
   const [topup, setTopup] = useState(false);
+  const payments = !!wallet.data?.enabled;
   // Tắt thanh toán mà ví còn tiền thì vẫn phải cho người thuê thấy tiền của mình.
   const showMoney = payments || !!wallet.data?.balance || !!wallet.data?.held;
   return (

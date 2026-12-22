@@ -15,7 +15,8 @@ export function RevenuePage() {
   const money = (value: number | undefined) => value === undefined ? undefined : formatVnd(value);
   return (
     <Page title="Doanh thu" description="Tiền thuê máy sau khi trừ phí nền tảng. Quản trị chuyển khoản cho bạn rồi ghi vào đây.">
-      {total && !total.enabled && <Callout tone="gray">PC Cloud chưa thu tiền thuê. Lượt chơi miễn phí không tạo doanh thu.</Callout>}
+      {total && !total.enabled && <Callout tone="gray">{total.earned || total.owed || total.paid ? 'Đang tạm ngừng thu tiền thuê. Số tiền chưa trả cho bạn vẫn được giữ nguyên.'
+        : 'PC Cloud chưa thu tiền thuê. Lượt chơi miễn phí không tạo doanh thu.'}</Callout>}
       <div className="stats">
         <Stat label="Chưa trả cho bạn" value={money(total?.owed)} />
         <Stat label="Tháng này" value={money(total?.earned_month)} />
@@ -27,7 +28,7 @@ export function RevenuePage() {
         { id: 'kind', header: 'Loại', cell: (e) => <><b>{e.kind === 'refund' ? 'Hoàn tiền cho khách' : entryLabel(e.kind)}</b>{e.name && <div className="sub">{e.name}</div>}</> },
         { id: 'detail', header: 'Chi tiết', cell: (e) => e.kind === 'earning'
           ? `${e.used_minutes} phút · khách trả ${formatVnd(e.charged)}, phí ${formatVnd(e.fee)}` : e.reason || '—' },
-        { id: 'amount', header: 'Bạn nhận', cell: (e) => <b>{formatSigned(e.amount)}</b> },
+        { id: 'amount', header: 'Số tiền', cell: (e) => <b>{e.kind === 'payout' ? 'Bạn đã nhận ' + formatVnd(-e.amount) : formatSigned(e.amount)}</b> },
       ]} />
       <Text c="dimmed" fz={13}>Tiền tính theo số phút khách đã dùng, từ lúc lên hình. Thấy sai thì gửi quản trị tên máy và thời gian.</Text>
     </Page>

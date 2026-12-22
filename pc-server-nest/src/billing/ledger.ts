@@ -55,7 +55,7 @@ export class Ledger {
     const existing = this.db.prepare('SELECT account,amount FROM ledger WHERE book=? AND kind=? AND ref=?')
       .get(entry.book, entry.kind, entry.ref);
     if (existing?.account !== entry.account || Number(existing.amount) !== entry.amount) {
-      throw new PilotError(409, 'Mã giao dịch đã dùng cho một bút toán khác');
+      throw new PilotError(409, 'Mã này đã ghi sổ với số tiền khác. Xem lại sổ cái trước khi ghi thêm');
     }
     return false;
   }

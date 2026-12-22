@@ -1,9 +1,10 @@
 import {
   ActionIcon, Button, Checkbox, CloseButton, CopyButton, Drawer, Group, Modal, NumberInput, Pagination, Paper, Stack, Table, Text, TextInput, Title, UnstyledButton,
 } from '@mantine/core';
-import { Key, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ClipboardEvent, Key, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from './api';
 import { Icon, IconName } from './icons';
+import { pastedAmount } from './lib/money';
 import { compareValues, filterRows, sortRows } from './lib/table';
 
 // Tải dữ liệu và tự làm mới theo chu kỳ (trạng thái máy/phiên đổi liên tục).
@@ -12,20 +13,46 @@ export function usePoll<T>(load: () => Promise<T>, intervalMs = 10_000) {
   const [error, setError] = useState('');
   const loader = useRef(load);
   loader.current = load;
+  const isLatest = useLatest();
   const refresh = useCallback(async () => {
+    const current = isLatest();
     try {
-      setData(await loader.current());
+      const next = await loader.current();
+      if (!current()) return;
+      setData(next);
       setError('');
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Không tải được dữ liệu');
+      if (current()) setError(cause instanceof ApiError ? cause.message : 'Không tải được dữ liệu');
     }
-  }, []);
+  }, [isLatest]);
   useEffect(() => {
     void refresh();
     const timer = setInterval(() => void refresh(), intervalMs);
     return () => clearInterval(timer);
   }, [refresh, intervalMs]);
   return { data, error, refresh };
+}
+
+// Bỏ phản hồi về muộn: gọi lúc gửi, hàm trả về cho biết phản hồi này có cũ hơn cái đã nhận không.
+export function useLatest() {
+  const issued = useRef(0);
+  const applied = useRef(0);
+  return useCallback(() => {
+    const id = ++issued.current;
+    return () => {
+      if (id < applied.current) return false;
+      applied.current = id;
+      return true;
+    };
+  }, []);
+}
+
+// Dán số tiền vào NumberInput: ô này hiểu "500,000" là 500 phẩy 000.
+export function pasteAmount(set: (value: string | number) => void) {
+  return (event: ClipboardEvent<HTMLInputElement>) => {
+    event.preventDefault();
+    set(pastedAmount(event.clipboardData.getData('text')) ?? '');
+  };
 }
 
 // Chạy 1 thao tác (lưu, mời, ngắt...) và hiện kết quả.
@@ -45,7 +72,7 @@ export function useAction() {
       setBusy(false);
     }
   }, []);
-  return { busy, message, run, clear: () => setMessage(undefined) };
+  return { busy, message, run, clear: () => setMessage(undefined), notify: (text: string) => setMessage({ ok: true, text }) };
 }
 
 const dangerColor = '#c4261b';
@@ -181,7 +208,7 @@ export function InlineNumber({ label, value, min, max, width = 110, disabled, on
   };
   return (
     <NumberInput aria-label={label} size="xs" w={width} hideControls allowDecimal={false} allowNegative={false} thousandSeparator="." decimalSeparator=","
-      clampBehavior="none" disabled={disabled} error={invalid} value={draft ?? value} onChange={setDraft} onBlur={commit}
+      clampBehavior="none" disabled={disabled} error={invalid} value={draft ?? value} onChange={setDraft} onPaste={pasteAmount(setDraft)} onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur();
         if (event.key === 'Escape') setDraft(undefined);
@@ -317,9 +344,12 @@ function comparator<T>(column: Column<T> | undefined): ((a: T, b: T) => number) 
 }
 
 // Khung phụ bên phải (vd timeline 1 phiên): màn rộng nằm cạnh bảng, màn hẹp trượt ra đè lên.
-export function SidePanel({ title, wide, onClose, children }: { title: string; wide: boolean; onClose: () => void; children: ReactNode }) {
+// covered: đang có hộp thoại mở phía trên, để Esc và focus cho hộp thoại đó.
+export function SidePanel({ title, wide, covered = false, onClose, children }: {
+  title: string; wide: boolean; covered?: boolean; onClose: () => void; children: ReactNode;
+}) {
   if (!wide) {
-    return <Drawer opened onClose={onClose} position="right" size="md" title={<b>{title}</b>} closeButtonProps={{ 'aria-label': 'Đóng' }}>{children}</Drawer>;
+    return <Drawer opened onClose={onClose} closeOnEscape={!covered} trapFocus={!covered} position="right" size="md" title={<b>{title}</b>} closeButtonProps={{ 'aria-label': 'Đóng' }}>{children}</Drawer>;
   }
   return (
     <Paper withBorder radius="lg" p="md" component="aside" className="side-panel" aria-label={title}>

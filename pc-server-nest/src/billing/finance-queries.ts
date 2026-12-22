@@ -82,6 +82,12 @@ export class FinanceQueries {
     };
   }
 
+  // Số việc chờ quản trị: giao dịch chưa rõ và phiên cần xem.
+  pending(): number {
+    return Number(this.db.prepare(`SELECT (SELECT count(*) FROM bank_transactions WHERE status IN ('unmatched','review'))
+      + (SELECT count(*) FROM rentals WHERE flagged=1) AS count`).get()!.count);
+  }
+
   bank(pendingOnly: boolean, before: number): Page {
     return this.page(`SELECT id,account,reference,amount,content,bank,paid_at,status,reason,coalesce(discord,'') AS discord,
         handled_by,handled_ms,created_ms FROM bank_transactions

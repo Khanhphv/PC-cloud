@@ -1,12 +1,24 @@
-import { Button, Group, Modal, NumberInput, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Autocomplete, Button, Group, Modal, NumberInput, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
 import { FormEvent, ReactNode, useState } from 'react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { formatVnd, requestId, validDiscordId } from '../lib/format';
 import { manualError, reasonError } from '../lib/money';
-import { Notice, useAction, usePoll } from '../ui';
+import { Callout, Notice, pasteAmount, useAction, usePoll } from '../ui';
 import type { Users } from './admin-types';
 
-// Khung form chung: chạy xong thì đóng, lỗi thì giữ nguyên nội dung đã nhập để sửa.
+// Không nhận được trả lời của server thì có thể đã ghi rồi: phải nói rõ, đừng báo "thất bại".
+const isUnclear = (cause: unknown) => !(cause instanceof ApiError) || cause.status >= 500;
+
+async function sendMoney(submit: () => Promise<unknown>) {
+  try {
+    await submit();
+  } catch (cause) {
+    throw isUnclear(cause) ? new ApiError(0, 'Mất kết nối, chưa rõ đã ghi hay chưa. Bấm gửi lại: server không ghi hai lần cho cùng một thao tác.') : cause;
+  }
+}
+
+// Khung form chung: chạy xong thì đóng, lỗi thì giữ nguyên nội dung đã nhập để sửa. Đang gửi thì không
+// đóng được, để người làm luôn thấy kết quả.
 function FormModal({ title, action, danger, valid, submit, success, onClose, onDone, children }: {
   title: string; action: string; danger?: boolean; valid: boolean; submit: () => Promise<unknown>; success: string;
   onClose: () => void; onDone: (text: string) => void; children: ReactNode;
@@ -14,16 +26,16 @@ function FormModal({ title, action, danger, valid, submit, success, onClose, onD
   const { busy, message, run, clear } = useAction();
   const send = async (event: FormEvent) => {
     event.preventDefault();
-    if (valid && !busy && await run(submit, success)) onDone(success);
+    if (valid && !busy && await run(() => sendMoney(submit), success)) onDone(success);
   };
   return (
-    <Modal opened onClose={onClose} centered title={<b>{title}</b>} closeButtonProps={{ 'aria-label': 'Đóng' }}>
+    <Modal opened onClose={() => { if (!busy) onClose(); }} centered title={<b>{title}</b>} closeButtonProps={{ 'aria-label': 'Đóng', disabled: busy }}>
       <form onSubmit={(event) => void send(event)}>
         <Stack gap="sm">
           {children}
           <Notice message={message} onDismiss={clear} />
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" onClick={onClose}>Huỷ</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>Huỷ</Button>
             <Button type="submit" color={danger ? '#c4261b' : undefined} loading={busy} disabled={!valid}>{action}</Button>
           </Group>
         </Stack>
@@ -36,24 +48,49 @@ export interface MoneyAction {
   path: string; title: string; action: string; intro: ReactNode; success: string;
   // Ai đọc được lý do: ghi rõ để quản trị không viết điều nội bộ vào đó.
   reasonLabel?: string; reasonHint: string;
-  amount?: number; negative?: boolean; max?: number;
+  amount?: number; signed?: boolean; max?: number;
 }
 
-// Mọi thao tác ghi sổ cái: số tiền + lý do. Mã yêu cầu sinh một lần khi mở form, bấm hai lần hoặc gửi
-// lại sau khi mất mạng thì server chỉ ghi một lần.
+// Mã yêu cầu của các thao tác chưa rõ kết quả, theo đường dẫn (gồm loại thao tác và tài khoản). Đóng form
+// rồi mở lại vẫn dùng mã cũ, nên làm lại đúng thao tác đó thì server chỉ ghi một lần.
+const unresolved = new Map<string, string>();
+
+async function sendEntry(path: string, amount: number, reason: string) {
+  const request = unresolved.get(path) ?? requestId();
+  unresolved.set(path, request);
+  try {
+    await api(path, 'POST', { request, amount, reason });
+  } catch (cause) {
+    if (!isUnclear(cause)) unresolved.delete(path);
+    throw cause;
+  }
+  unresolved.delete(path);
+}
+
+// Mọi thao tác ghi sổ cái: số tiền + lý do.
 export function MoneyForm({ form, onClose, onDone }: { form: MoneyAction; onClose: () => void; onDone: (text: string) => void }) {
   const [amount, setAmount] = useState<string | number>(form.amount ?? '');
   const [reason, setReason] = useState('');
-  const [request] = useState(() => requestId());
-  const amountError = manualError(amount, form);
+  const [minus, setMinus] = useState(false);
+  const [retrying] = useState(() => unresolved.has(form.path));
+  // Ô nhập không nhận dấu trừ: dán số âm mà lặng lẽ bỏ dấu thì trừ thành cộng.
+  const paste = pasteAmount((value) => {
+    const negative = Number(value) < 0;
+    if (negative && form.signed) setMinus(true);
+    setAmount(!negative ? value : form.signed ? -Number(value) : '');
+  });
+  const amountError = manualError(amount, form.max);
   const badReason = reasonError(reason);
   return (
     <FormModal title={form.title} action={form.action} valid={!amountError && !badReason} success={form.success} onClose={onClose} onDone={onDone}
-      submit={() => api(form.path, 'POST', { request, amount: Number(amount), reason: reason.trim() })}>
+      submit={() => sendEntry(form.path, minus ? -Number(amount) : Number(amount), reason.trim())}>
       <Text fz={13} component="div">{form.intro}</Text>
-      <NumberInput label="Số tiền (đ)" data-autofocus hideControls allowDecimal={false} allowNegative={!!form.negative} thousandSeparator="." decimalSeparator=","
-        description={form.negative ? 'Số âm để trừ' : form.max !== undefined ? 'Tối đa ' + formatVnd(form.max) : undefined}
-        value={amount} onChange={setAmount} error={amount === '' ? undefined : amountError} />
+      {retrying && <Callout tone="yellow">Lần gửi trước chưa rõ đã ghi hay chưa. Gửi lại đúng số tiền đó: nếu đã ghi rồi thì server không ghi thêm.</Callout>}
+      {form.signed && <SegmentedControl aria-label="Cộng hay trừ" value={minus ? 'minus' : 'plus'} onChange={(value) => setMinus(value === 'minus')}
+        data={[{ value: 'plus', label: 'Cộng tiền' }, { value: 'minus', label: 'Trừ tiền' }]} />}
+      <NumberInput label="Số tiền (đ)" data-autofocus hideControls allowDecimal={false} allowNegative={false} thousandSeparator="." decimalSeparator=","
+        description={form.max !== undefined ? 'Tối đa ' + formatVnd(form.max) : undefined}
+        value={amount} onChange={setAmount} onPaste={paste} error={amount === '' ? undefined : amountError} />
       <TextInput label={form.reasonLabel ?? 'Lý do'} description={form.reasonHint} maxLength={200} value={reason}
         onChange={(event) => setReason(event.currentTarget.value)} error={reason ? badReason : undefined} />
     </FormModal>
@@ -75,18 +112,18 @@ function TransferInfo({ row }: { row: BankRow }) {
 
 export function CreditForm({ row, onClose, onDone }: { row: BankRow; onClose: () => void; onDone: (text: string) => void }) {
   const users = usePoll(() => api<Users>('/admin/users'), 60_000);
-  const [discord, setDiscord] = useState<string | null>(row.discord || null);
-  const [query, setQuery] = useState(row.discord);
-  const known = users.data?.renters.map((renter) => renter.discord_id) ?? [];
-  // Người đã bị thu hồi quyền vẫn còn ví: cho dán Discord ID không có trong danh sách, server kiểm lại.
-  const typed = query.trim();
-  const data = validDiscordId(typed) && !known.includes(typed) ? [typed, ...known] : known;
+  // Gửi đúng chữ đang hiện trong ô. Người đã bị thu hồi quyền không có trong gợi ý nhưng vẫn còn ví:
+  // dán Discord ID được, server kiểm lại.
+  const [typed, setTyped] = useState(row.discord);
+  const discord = typed.trim();
+  const valid = validDiscordId(discord);
   return (
-    <FormModal title="Cộng giao dịch vào ví" action="Cộng vào ví" valid={!!discord} success="Đã cộng tiền vào ví" onClose={onClose} onDone={onDone}
+    <FormModal title="Cộng giao dịch vào ví" action="Cộng vào ví" valid={valid} success={`Đã cộng ${formatVnd(row.amount)} vào ví ${discord}`} onClose={onClose} onDone={onDone}
       submit={() => api(`/admin/finance/bank/${row.id}/credit`, 'POST', { discord })}>
       <TransferInfo row={row} />
-      <Select label="Người thuê (Discord ID)" placeholder="Chọn hoặc dán Discord ID" searchable data={data} value={discord} onChange={setDiscord}
-        searchValue={query} onSearchChange={setQuery} nothingFoundMessage="Không có" />
+      <Autocomplete label="Người thuê (Discord ID)" placeholder="Chọn hoặc dán Discord ID" data-autofocus value={typed} onChange={setTyped}
+        data={[...new Set(users.data?.renters.map((renter) => renter.discord_id))]} error={discord && !valid ? 'Discord ID chỉ gồm chữ số' : undefined} />
+      {valid && <Text fz={13} aria-live="polite">Cộng <b>{formatVnd(row.amount)}</b> cho <code>{discord}</code></Text>}
       <Text c="dimmed" fz={13}>Kiểm tra kỹ người nhận: cộng rồi thì không chuyển sang người khác được, chỉ trừ lại bằng điều chỉnh ví.</Text>
     </FormModal>
   );

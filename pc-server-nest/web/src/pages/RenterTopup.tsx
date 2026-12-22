@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { formatVnd } from '../lib/format';
 import { lastEntry, PageOf, received, topupError } from '../lib/money';
-import { Callout, CopyId, ErrorText, usePoll } from '../ui';
+import { Callout, CopyId, ErrorText, pasteAmount, usePoll } from '../ui';
 import type { WalletEntry } from './Renter';
 
 interface Topup { bank: string; account: string; account_name: string; code: string; min: number; max: number }
@@ -16,6 +16,8 @@ async function loadTopup(): Promise<Topup> {
   if (!response.ok) throw new ApiError(response.status, response.status === 404 ? 'Đang tạm ngừng nạp tiền' : await response.text());
   return await response.json() as Topup;
 }
+
+const focusOnMount = (element: HTMLElement | null) => element?.focus();
 
 export function TopupModal({ onClose, onReceived }: { onClose: () => void; onReceived: () => void }) {
   const info = usePoll(loadTopup, 300_000);
@@ -47,14 +49,16 @@ export function TopupModal({ onClose, onReceived }: { onClose: () => void; onRec
                     onClick={() => setAmount(value)}>{formatVnd(value)}</Button>
                 ))}
               </Group>
-              <NumberInput label="Số tiền (đ)" data-autofocus hideControls allowDecimal={false} allowNegative={false} thousandSeparator="." decimalSeparator=","
-                value={amount} onChange={setAmount} error={error} />
+              <NumberInput label="Số tiền (đ)" autoFocus hideControls allowDecimal={false} allowNegative={false} thousandSeparator="." decimalSeparator=","
+                value={amount} onChange={setAmount} onPaste={pasteAmount(setAmount)} error={error} />
               <Text c="dimmed" fz={13}>Tiền trong ví chỉ dùng để thuê máy, không rút ra được.</Text>
               <Group justify="flex-end"><Button type="submit" disabled={!!error}>Tạo mã QR</Button></Group>
             </Stack>
           </form>
         ) : (
           <>
+            {/* Form vừa biến mất: đưa focus tới nội dung mới để bàn phím và trình đọc màn hình theo kịp. */}
+            <Text fw={600} tabIndex={-1} ref={focusOnMount}>Quét mã hoặc chuyển khoản {formatVnd(chosen)}</Text>
             {badQr ? <Callout tone="yellow">Chưa tải được ảnh QR. Bạn vẫn chuyển khoản được theo thông tin bên dưới.</Callout> : (
               <img className="topup-qr" src={`/api/v1/payments/topup/qr?amount=${chosen}`} alt={`Mã QR chuyển ${formatVnd(chosen)}`} onError={() => setBadQr(true)} />
             )}
