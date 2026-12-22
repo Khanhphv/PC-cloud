@@ -149,7 +149,7 @@ export function Pill({ tone, dot = true, children }: { tone: Tone; dot?: boolean
 }
 
 // Ô số liệu đầu trang: chỉ tô màu trạng thái khi có ít nhất 1.
-export function Stat({ label, value, total, hint, tone }: { label: string; value: number | undefined; total?: number; hint?: string; tone?: Tone }) {
+export function Stat({ label, value, total, hint, tone }: { label: string; value: number | string | undefined; total?: number; hint?: string; tone?: Tone }) {
   return (
     <div className={tone && value ? `stat tone-${tone}` : 'stat'}>
       <span>{label}</span><b>{value ?? '–'}{total !== undefined && <small> / {total}</small>}</b>{hint && <em>{hint}</em>}

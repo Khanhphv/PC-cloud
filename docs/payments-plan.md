@@ -1,6 +1,6 @@
 # Kế hoạch: Thanh toán (ví nạp VietQR, thuê trả tiền, doanh thu chủ máy)
 
-> Trạng thái: **P1, P2 (2026-12-21) và P3, P4 (2026-12-22) xong**, P5–P7 chưa làm. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
+> Trạng thái: **P1, P2 (2026-12-21) và P3–P5 (2026-12-22) xong**, P6–P7 chưa làm. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
 
 ## Context
 

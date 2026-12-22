@@ -2,9 +2,11 @@ import { AppShell, Burger, Group, Menu, NavLink, UnstyledButton } from '@mantine
 import { MouseEvent, ReactNode, useEffect, useState } from 'react';
 import { api, logout } from './api';
 import { Brand, Icon, IconName } from './icons';
+import { useInfo } from './info';
 import { Role, shortId } from './lib/format';
 import { needsAttention } from './lib/pcs';
 import { canStop } from './lib/sessions';
+import type { FinanceSummary } from './pages/AdminFinance';
 import type { Fleet, Session } from './pages/admin-types';
 import { Pill, Tone, usePoll } from './ui';
 
@@ -22,6 +24,7 @@ interface NavItem { href: string; label: string; icon: IconName; count?: number;
 const areas: Array<{ path: string; role: Role; label: string; heading: string }> = [
   { path: '/app/admin', role: 'admin', label: 'Quản trị', heading: 'Quản trị' },
   { path: '/app/host', role: 'owner', label: 'PC của tôi', heading: 'Chủ máy' },
+  { path: '/app/me', role: 'renter', label: 'Thuê máy', heading: 'Người thuê' },
 ];
 
 // Trang render từ server (không thuộc SPA): mở bằng điều hướng thường.
@@ -48,6 +51,7 @@ function follow(event: MouseEvent<HTMLElement>, href: string, done?: () => void)
 
 export function Shell({ me, path, children }: { me: Me; path: string; children: ReactNode }) {
   const [opened, setOpened] = useState(false);
+  const { payments } = useInfo();
   const visible = areas.filter((area) => me.roles.includes(area.role));
   const current = visible.find((area) => path.startsWith(area.path)) ?? visible[0];
   const close = () => setOpened(false);
@@ -75,10 +79,8 @@ export function Shell({ me, path, children }: { me: Me; path: string; children: 
       </AppShell.Header>
       <AppShell.Navbar p="sm" bg="#faf8f4" aria-label="Điều hướng">
         <AppShell.Section grow style={{ overflowY: 'auto' }}>
-          {current?.role === 'admin' ? <AdminNav path={path} onNavigate={close} /> : current && (
-            <NavGroup heading={current.heading} path={path} onNavigate={close}
-              items={[{ href: current.path, label: current.label, icon: current.role === 'owner' ? 'screen' : 'clock' }]} />
-          )}
+          {current?.role === 'admin' ? <AdminNav path={path} onNavigate={close} />
+            : current && <NavGroup heading={current.heading} path={path} onNavigate={close} items={current.role === 'owner' ? hostNav(payments) : renterNav(payments)} />}
         </AppShell.Section>
         {visible.length > 1 && (
           <AppShell.Section className="nav-switch">
@@ -95,11 +97,19 @@ export function Shell({ me, path, children }: { me: Me; path: string; children: 
   );
 }
 
+const hostNav = (payments: boolean): NavItem[] => [
+  { href: '/app/host', label: 'PC của tôi', icon: 'screen' },
+  ...(payments ? [{ href: '/app/host/revenue', label: 'Doanh thu', icon: 'wallet' } as const] : []),
+];
+const renterNav = (payments: boolean): NavItem[] => [
+  payments ? { href: '/app/me', label: 'Ví và lịch sử', icon: 'wallet' } : { href: '/app/me', label: 'Lịch sử thuê', icon: 'clock' },
+];
+
 // Tách component để chỉ gọi API quản trị khi đang ở khu quản trị.
 function AdminNav({ path, onNavigate }: { path: string; onNavigate: () => void }) {
   const { data } = usePoll(async () => {
-    const [sessions, fleet] = await Promise.all([api<Session[]>('/admin/sessions'), api<Fleet>('/admin/pcs')]);
-    return { sessions: sessions.filter(canStop).length, fleet: fleet.pcs.filter(needsAttention).length };
+    const [sessions, fleet, finance] = await Promise.all([api<Session[]>('/admin/sessions'), api<Fleet>('/admin/pcs'), api<FinanceSummary>('/admin/finance')]);
+    return { sessions: sessions.filter(canStop).length, fleet: fleet.pcs.filter(needsAttention).length, finance: finance.bank_pending + finance.flagged };
   }, 30_000);
   return (
     <>
@@ -109,6 +119,7 @@ function AdminNav({ path, onNavigate }: { path: string; onNavigate: () => void }
         { href: '/app/admin/fleet', label: 'Đội máy', icon: 'screen', count: data?.fleet, tone: 'yellow' },
         { href: '/app/admin/grants', label: 'Lượt thử', icon: 'ticket' },
         { href: '/app/admin/users', label: 'Người dùng', icon: 'users' },
+        { href: '/app/admin/finance', label: 'Tài chính', icon: 'wallet', count: data?.finance, tone: 'yellow' },
       ]} />
       <NavGroup heading="Công cụ server" path={path} onNavigate={onNavigate} items={adminTools} />
     </>
@@ -116,11 +127,13 @@ function AdminNav({ path, onNavigate }: { path: string; onNavigate: () => void }
 }
 
 function NavGroup({ heading, items, path, onNavigate }: { heading: string; items: NavItem[]; path: string; onNavigate: () => void }) {
+  // Đường dẫn khớp dài nhất: /app/host/revenue không được tô sáng cả "PC của tôi".
+  const best = items.filter((item) => path.startsWith(item.href)).sort((a, b) => b.href.length - a.href.length)[0];
   return (
     <div className="nav-group">
       <div className="eyebrow">{heading}</div>
       {items.map((item) => {
-        const active = path.startsWith(item.href);
+        const active = item === best;
         return (
           <NavLink key={item.href} href={item.href} label={item.label} active={active} aria-current={active ? 'page' : undefined}
             leftSection={<Icon name={item.icon} />} onClick={(event) => follow(event, item.href, onNavigate)}

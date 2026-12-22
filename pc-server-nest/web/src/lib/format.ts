@@ -15,14 +15,15 @@ export function homePath(roles: Role[]): string {
 export function allowedSection(path: string, roles: Role[]): boolean {
   if (path.startsWith('/app/admin')) return roles.includes('admin');
   if (path.startsWith('/app/host')) return roles.includes('owner');
+  if (path.startsWith('/app/me')) return roles.includes('renter');
   return true;
 }
 
-export type AdminTab = 'overview' | 'sessions' | 'fleet' | 'grants' | 'users';
+export type AdminTab = 'overview' | 'sessions' | 'fleet' | 'grants' | 'users' | 'finance';
 
 // Mỗi mục quản trị có đường dẫn riêng (/app/admin/fleet...) để mở lại/gửi link được.
 export function adminTab(path: string): AdminTab | undefined {
-  const tab = /^\/app\/admin\/(overview|sessions|fleet|grants|users)\/?$/.exec(path)?.[1];
+  const tab = /^\/app\/admin\/(overview|sessions|fleet|grants|users|finance)\/?$/.exec(path)?.[1];
   return tab as AdminTab | undefined;
 }
 
@@ -42,8 +43,9 @@ export function shortId(id: string): string {
   return id.length > 10 ? `${id.slice(0, 4)}…${id.slice(-4)}` : id;
 }
 
+// Dấu cách không ngắt dòng để chữ "đ" luôn đi cùng số.
 export function formatVnd(value: number): string {
-  return new Intl.NumberFormat('vi-VN').format(Math.round(value)) + ' đ';
+  return new Intl.NumberFormat('vi-VN').format(Math.round(value)) + '\u00a0đ';
 }
 
 export function formatTime(ms: number): string {

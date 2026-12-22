@@ -32,10 +32,10 @@ export class WebApiController {
     private readonly settings: Settings,
   ) {}
 
-  // Công khai: trang giới thiệu cần biết đăng ký tự do có bật không để ghi đúng về lượt thử.
+  // Công khai: trang giới thiệu cần biết đăng ký tự do và thanh toán có bật không để ghi đúng về lượt thử và tiền.
   @Get('info')
   info(@Res() response: ServerResponse) {
-    return replyAsync(response, async () => ({ open_signup: this.settings.openSignup }));
+    return replyAsync(response, async () => ({ open_signup: this.settings.openSignup, payments: !!this.settings.payments }));
   }
 
   @Get('me')

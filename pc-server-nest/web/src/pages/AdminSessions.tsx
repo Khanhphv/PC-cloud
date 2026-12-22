@@ -1,15 +1,17 @@
 import { Button, Group, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { useState } from 'react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { Icon } from '../icons';
 import { formatTime, shortId } from '../lib/format';
+import { rentalMinutes, rentalMoney } from '../lib/money';
 import {
   canStop, firstFrame, formatElapsed, matchesSession, remaining, sessionCounts, SessionFilter, sessionStatus, sessionSteps,
 } from '../lib/sessions';
 import { filterRows } from '../lib/table';
 import { CopyId, DataTable, Empty, ErrorText, Notice, Page, Pill, SidePanel, Stat, useAction, useConfirm, usePoll } from '../ui';
 import type { AttemptEvent, Session } from './admin-types';
+import { AdminRental, MoneyForm, refundForm } from './FinanceForms';
 
 const filters: Array<{ value: SessionFilter; label: string }> = [
   { value: 'active', label: 'Đang hoạt động' }, { value: 'today', label: 'Hôm nay' },
@@ -83,6 +85,33 @@ export function SessionsPage() {
   );
 }
 
+// Phần tiền của phiên trả tiền; lượt miễn phí thì server trả 404 và không hiện gì.
+function RentalMoney({ attempt }: { attempt: string }) {
+  const { data, error, refresh } = usePoll(async () => {
+    try {
+      return await api<AdminRental>('/admin/finance/rentals/' + attempt);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 404) return null;
+      throw cause;
+    }
+  }, 15_000);
+  const [refunding, setRefunding] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+  if (!data) return <ErrorText>{error}</ErrorText>;
+  const { text, note } = rentalMoney(data);
+  return (
+    <div>
+      {refunding && <MoneyForm form={refundForm(data)} onClose={() => setRefunding(false)}
+        onDone={(done) => { setRefunding(false); setMessage({ ok: true, text: done }); void refresh(); }} />}
+      <Notice message={message} onDismiss={() => setMessage(undefined)} />
+      <Group justify="space-between">
+        <div><b>{text}</b> <span className="sub">{note}</span><div className="sub">{rentalMinutes(data)}{!!data.flagged && ' · cần xem ở trang Tài chính'}</div></div>
+        {data.charged > data.refunded && <Button size="xs" variant="default" onClick={() => setRefunding(true)}>Hoàn tiền</Button>}
+      </Group>
+    </div>
+  );
+}
+
 const sourceLabels: Record<string, string> = { server: 'Server', host: 'Host', client: 'Client', owner: 'Chủ máy', admin: 'Quản trị' };
 
 function Timeline({ session, busy, onStop }: { session: Session; busy: boolean; onStop: () => void }) {
@@ -104,6 +133,7 @@ function Timeline({ session, busy, onStop }: { session: Session; busy: boolean; 
           <li key={step.label} className={step.done ? 'done' : undefined} aria-current={step.current ? 'step' : undefined}>{step.label}</li>
         ))}
       </ol>
+      <RentalMoney attempt={attempt} />
       <ErrorText>{error}</ErrorText>
       {!data ? <Empty>Đang tải…</Empty> : data.length === 0 ? <Empty>Không còn sự kiện (chỉ giữ 90 ngày).</Empty> : (
         <>

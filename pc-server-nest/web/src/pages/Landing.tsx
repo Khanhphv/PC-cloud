@@ -1,10 +1,10 @@
 import { Button } from '@mantine/core';
 import { ReactNode, useEffect, useState } from 'react';
-import { api } from '../api';
 import { Brand, Icon } from '../icons';
+import { useInfo } from '../info';
 
 const releasesUrl = 'https://github.com/Khanhphv/pc-cloud/releases';
-const loginLabel = 'Đăng nhập chủ máy / quản trị';
+const loginLabel = 'Đăng nhập';
 
 // Phiên bản lấy từ danh mục bản phát hành đã kiểm chữ ký trên server; chưa có thì không hiện số.
 function useVersion(component: 'client' | 'agent') {
@@ -14,13 +14,6 @@ function useVersion(component: 'client' | 'agent') {
       .then((data) => setVersion(typeof data?.version === 'string' ? data.version : ''), () => undefined);
   }, [component]);
   return version;
-}
-
-// Câu về lượt thử phải đúng với cấu hình đăng ký tự do (PC_CLOUD_OPEN_SIGNUP) của server.
-function useOpenSignup() {
-  const [open, setOpen] = useState(false);
-  useEffect(() => { api<{ open_signup: boolean }>('/info').then((info) => setOpen(info.open_signup), () => undefined); }, []);
-  return open;
 }
 
 function Steps({ tone, items }: { tone: string; items: Array<[string, string]> }) {
@@ -44,12 +37,15 @@ function Download({ eyebrow, title, version, text, file, href, primary }: {
   );
 }
 
-const questions = (openSignup: boolean): Array<[string, ReactNode]> => [
+// Câu về tiền và lượt thử phải đúng với cấu hình server đang chạy.
+const questions = (openSignup: boolean, payments: boolean): Array<[string, ReactNode]> => [
   ['Máy tôi cần mạnh cỡ nào để thuê?', 'Chỉ cần Windows 10/11 x64 và mạng ổn định. Game chạy trên PC của chủ máy, máy bạn chỉ nhận hình. Máy có card đồ hoạ giải mã được video thì mượt hơn; app tự kiểm tra và báo cho bạn.'],
-  ['Nếu không lên hình thì có mất lượt không?', 'Không. Thời gian chỉ bắt đầu tính khi app nhận được hình đầu tiên. Sau khi đã lên hình thì hạn cố định: thoát ra rồi vào lại không được cộng thêm giờ.'],
+  [payments ? 'Nếu không lên hình thì có mất tiền không?' : 'Nếu không lên hình thì có mất lượt không?', 'Không. Thời gian chỉ bắt đầu tính khi app nhận được hình đầu tiên. Sau khi đã lên hình thì hạn cố định: thoát ra rồi vào lại không được cộng thêm giờ.'],
   ['Người thuê có xem được file của chủ máy không?', 'Có. Trong phiên, người thuê điều khiển chính màn hình Windows đang mở, nên xem được những gì tài khoản Windows đó mở được. PC Cloud chưa tự khoá hay xoá dữ liệu. Nếu cho thuê, hãy dùng tài khoản Windows riêng, không để file hay tài khoản cá nhân trên đó.'],
   ['Gỡ máy hoặc chuyển sang tài khoản khác thế nào?', 'Vào PC của tôi, mở chi tiết máy rồi chọn Gỡ máy (khi không có phiên thuê). Sau đó bấm biểu tượng PC Cloud ở khay hệ thống của PC, chọn Kích hoạt PC và đăng nhập Discord bằng tài khoản mới.'],
-  ['Có mất tiền không?', openSignup
+  ['Có mất tiền không?', payments
+    ? `Có. Bạn nạp tiền vào ví bằng chuyển khoản. Khi thuê, app giữ trước tiền cho thời lượng bạn chọn, kết thúc sớm thì chỉ trừ số phút đã dùng (làm tròn lên từng phút). Tiền trong ví chỉ dùng để thuê máy, không rút ra được.${openSignup ? ' Mỗi tài khoản Discord mới có 1 lượt thử miễn phí.' : ''}`
+    : openSignup
     ? 'Đang chạy thử, web chưa thu tiền. Mỗi tài khoản Discord mới có 1 lượt thử miễn phí.'
     : 'Đang chạy thử, web chưa thu tiền. Người thuê cần được quản trị mời và cấp lượt thử.'],
 ];
@@ -57,7 +53,7 @@ const questions = (openSignup: boolean): Array<[string, ReactNode]> => [
 export function LandingPage() {
   const client = useVersion('client');
   const agent = useVersion('agent');
-  const openSignup = useOpenSignup();
+  const { open_signup: openSignup, payments } = useInfo();
   useEffect(() => { document.title = 'PC Cloud · Thuê PC chơi game từ xa'; }, []);
   return (
     <div className="landing">
@@ -129,7 +125,7 @@ export function LandingPage() {
         </section>
         <section id="hoi-dap" className="landing-faq">
           <h2>Hỏi đáp</h2>
-          {questions(openSignup).map(([question, answer], i) => <details key={question} open={i === 0}><summary>{question}</summary><p>{answer}</p></details>)}
+          {questions(openSignup, payments).map(([question, answer], i) => <details key={question} open={i === 0}><summary>{question}</summary><p>{answer}</p></details>)}
         </section>
       </main>
       <footer className="landing-bar"><Brand /><span>Máy chủ điều phối đặt tại Singapore</span><a href="/app/">{loginLabel}</a></footer>

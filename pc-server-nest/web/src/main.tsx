@@ -13,8 +13,10 @@ import { api, ApiError } from './api';
 import { adminTab, allowedSection, canonicalPath, returnPath } from './lib/format';
 import { AdminPage } from './pages/Admin';
 import { HostPage } from './pages/Host';
+import { RevenuePage } from './pages/HostRevenue';
 import { LandingPage } from './pages/Landing';
-import { ForcePasswordPage, LoginPage, RenterPage } from './pages/Login';
+import { ForcePasswordPage, LoginPage } from './pages/Login';
+import { RenterPage } from './pages/Renter';
 import { Me, navigate, Shell } from './shell';
 import './styles.css';
 import { cssVariables, theme } from './theme';
@@ -53,14 +55,15 @@ function App() {
   if (me === null || path === '/app/login') return <LoginPage signedIn={!!me} noRoles={!!me && me.roles.length === 0} />;
   if (me.must_change) return <ForcePasswordPage />;
   if (target !== path) return null;
-  if (path.startsWith('/app/me')) return <RenterPage owner={me.roles.includes('owner')} />;
 
   const tab = adminTab(path);
   return (
     <Shell me={me} path={path}>
       {!allowedSection(path, me.roles) ? <Notice message={{ ok: false, text: 'Tài khoản không có quyền vào khu này.' }} />
         : tab ? <AdminPage tab={tab} local={me.kind === 'local'} />
+        : /^\/app\/host\/revenue\/?$/.test(path) ? <RevenuePage />
         : path.startsWith('/app/host') ? <HostPage />
+        : path.startsWith('/app/me') ? <RenterPage owner={me.roles.includes('owner')} />
         : <Notice message={{ ok: false, text: 'Không tìm thấy trang.' }} />}
     </Shell>
   );

@@ -734,7 +734,7 @@ test('SPA is served under /app with a strict CSP and asset paths cannot escape t
   assert.equal(landing.status, 200, 'trang giới thiệu, không chuyển sang đăng nhập');
   assert.match(await landing.text(), /id="root"/);
   assert.equal(landing.headers.get('content-security-policy'), page.headers.get('content-security-policy'));
-  assert.deepEqual(await (await fetch(url + '/api/web/info')).json(), { open_signup: false });
+  assert.deepEqual(await (await fetch(url + '/api/web/info')).json(), { open_signup: false, payments: false });
   const ownerLink = async (query: string) => (await fetch(url + '/owner' + query, { redirect: 'manual' })).headers.get('location');
   assert.equal(await ownerLink(''), '/app/host');
   assert.equal(await ownerLink('?pc=host-1&action=clean&next=https://evil.example'), '/app/host?pc=host-1&action=clean');
