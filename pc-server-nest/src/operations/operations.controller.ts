@@ -1,10 +1,11 @@
 import {
-  Body, Controller, Get, Headers, HttpCode, HttpException, Param, Post, Query, UnauthorizedException,
+  Body, Controller, Get, Headers, HttpCode, HttpException, Param, Post, Query, Req,
 } from '@nestjs/common';
+import type { IncomingMessage } from 'node:http';
 import { AgentSocket } from '../agent-socket';
 import { validPin } from '../hosts/pair-host.use-case';
 import { PilotHosts } from '../pilot/pilot-hosts';
-import { matchingToken } from '../request-security';
+import { requireApiToken } from '../request-security';
 import { Settings } from '../settings';
 import { VersionPolicy } from '../updates/version-policy';
 import { AgentQueries } from './agent-queries';
@@ -26,30 +27,30 @@ export class OperationsController {
   ) {}
 
   @Get('agents/:id')
-  agent(@Headers('authorization') auth: string, @Query('token') token: unknown, @Param('id') id: string) {
-    this.requireAdmin(auth, token);
+  agent(@Req() request: IncomingMessage, @Param('id') id: string) {
+    requireApiToken(request, this.settings);
     const result = this.agents.agent(id);
     if (result === undefined) throw new HttpException({ error: 'không có host này' }, 404);
     return result;
   }
 
   @Get('agents/:id/metrics')
-  metrics(@Headers('authorization') auth: string, @Query('token') token: unknown,
+  metrics(@Req() request: IncomingMessage,
     @Param('id') id: string, @Query('hours') hours: unknown) {
-    this.requireAdmin(auth, token);
+    requireApiToken(request, this.settings);
     return this.agents.metrics(id, positive(hours, 24));
   }
 
   @Get('agents/:id/network')
-  network(@Headers('authorization') auth: string, @Query('token') token: unknown,
+  network(@Req() request: IncomingMessage,
     @Param('id') id: string, @Query('limit') limit: unknown) {
-    this.requireAdmin(auth, token);
+    requireApiToken(request, this.settings);
     return this.agents.network(id, positive(limit, 50));
   }
 
   @Get('agents/:id/connect')
-  connect(@Headers('authorization') auth: string, @Query('token') token: unknown, @Param('id') id: string) {
-    this.requireAdmin(auth, token);
+  connect(@Req() request: IncomingMessage, @Param('id') id: string) {
+    requireApiToken(request, this.settings);
     const result = this.agents.connect(id);
     if (!result) throw new HttpException({ error: 'không có host này' }, 404);
     return result.private;
@@ -57,38 +58,38 @@ export class OperationsController {
 
   @Post('agents/:id/network-test')
   @HttpCode(200)
-  async networkTest(@Headers('authorization') auth: string, @Query('token') token: unknown, @Param('id') id: string) {
-    this.requireAdmin(auth, token);
+  async networkTest(@Req() request: IncomingMessage, @Param('id') id: string) {
+    requireApiToken(request, this.settings);
     await this.send(id, 'network.test');
     return { status: 'đã gửi lệnh test mạng' };
   }
 
   @Post('agents/:id/refresh')
   @HttpCode(200)
-  async refresh(@Headers('authorization') auth: string, @Query('token') token: unknown, @Param('id') id: string) {
-    this.requireAdmin(auth, token);
+  async refresh(@Req() request: IncomingMessage, @Param('id') id: string) {
+    requireApiToken(request, this.settings);
     await this.send(id, 'host.refresh');
     return { status: 'đã yêu cầu agent kiểm tra lại Sunshine' };
   }
 
   @Post('agents/:id/pair')
   @HttpCode(200)
-  async pair(@Headers('authorization') auth: string, @Query('token') token: unknown,
+  async pair(@Req() request: IncomingMessage,
     @Param('id') id: string, @Body() body: { pin?: unknown; name?: unknown }) {
-    this.requireAdmin(auth, token);
+    requireApiToken(request, this.settings);
     return this.relay(id, body);
   }
 
   @Get('report/idle-by-hour')
-  idle(@Headers('authorization') auth: string, @Query('token') token: unknown, @Query('agent') id: unknown,
+  idle(@Req() request: IncomingMessage, @Query('agent') id: unknown,
     @Query('idle_min') idle: unknown, @Query('days') days: unknown) {
-    this.requireAdmin(auth, token);
+    requireApiToken(request, this.settings);
     return this.agents.idle(typeof id === 'string' ? id : '', positive(idle, 5), positive(days, 14));
   }
 
   @Get('report/network')
-  networkReport(@Headers('authorization') auth: string, @Query('token') token: unknown) {
-    this.requireAdmin(auth, token);
+  networkReport(@Req() request: IncomingMessage) {
+    requireApiToken(request, this.settings);
     return this.agents.networks();
   }
 
@@ -122,13 +123,6 @@ export class OperationsController {
     if (!this.settings.options.legacyPublic) throw new HttpException('route unavailable', 404);
     const error = this.policy.check(version, agent);
     if (error) throw new HttpException(error.body, error.status);
-  }
-
-  private requireAdmin(authorization: string | undefined, token: unknown) {
-    if (!matchingToken(authorization, 'Bearer ' + this.settings.apiToken) &&
-        !matchingToken(typeof token === 'string' ? token : undefined, this.settings.apiToken)) {
-      throw new UnauthorizedException();
-    }
   }
 
   private async send(id: string, command: string) {

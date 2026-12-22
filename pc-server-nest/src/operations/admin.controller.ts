@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { AgentSocket } from '../agent-socket';
-import { isSecure, matchingToken } from '../request-security';
+import { isSecure, matchingToken, requireTokenTransport } from '../request-security';
 import { Settings } from '../settings';
 import { formatTimestamp, Telemetry } from '../telemetry';
 import { AdminSqlite } from './admin-sqlite';
@@ -176,6 +176,8 @@ export class AdminController {
     // Quản trị đã đăng nhập web (Discord hoặc tài khoản admin đã đổi mật khẩu đầu) vào được luôn, không cần Basic auth.
     const user = this.web.user(request);
     if (user?.roles.includes('admin') && !user.mustChange) return;
+    // Mật khẩu Basic chính là API_TOKEN: không hỏi (và không nhận) qua HTTP thường.
+    requireTokenTransport(request, this.settings);
     const match = request.headers.authorization?.match(/^Basic ([A-Za-z0-9+/]+=*)$/i);
     const supplied = match && Buffer.from(match[1], 'base64').toString('utf8');
     if (!matchingToken(supplied || undefined, 'admin:' + this.settings.apiToken)) {

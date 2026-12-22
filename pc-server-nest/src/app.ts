@@ -1,7 +1,8 @@
 import 'reflect-metadata';
 import {
-  Controller, DynamicModule, Get, Headers, Module, Query, UnauthorizedException,
+  Controller, DynamicModule, Get, Module, Req,
 } from '@nestjs/common';
+import type { IncomingMessage } from 'node:http';
 import { NestFactory } from '@nestjs/core';
 import { AgentSocket } from './agent-socket';
 import { AgentEnrollController } from './hosts/agent-enroll.controller';
@@ -34,7 +35,7 @@ import { HostsSqlite } from './hosts/hosts-sqlite';
 import { IssueHeadscaleKey } from './hosts/issue-headscale-key.use-case';
 import { probeSunshine } from './hosts/sunshine-tcp';
 import { UpdateHostStatus } from './hosts/update-host-status.use-case';
-import { matchingToken } from './request-security';
+import { requireApiToken } from './request-security';
 import { AdminController } from './operations/admin.controller';
 import { AdminSqlite } from './operations/admin-sqlite';
 import { RecentLogs } from './operations/recent-logs';
@@ -66,12 +67,8 @@ class AgentsController {
   ) {}
 
   @Get()
-  list(@Headers('authorization') authorization?: string, @Query('token') token?: unknown) {
-    if (!matchingToken(authorization, 'Bearer ' + this.settings.apiToken) &&
-        !matchingToken(typeof token === 'string' ? token : undefined, this.settings.apiToken)) {
-      throw new UnauthorizedException();
-    }
-
+  list(@Req() request: IncomingMessage) {
+    requireApiToken(request, this.settings);
     return this.telemetry.listAgents().map((agent) => ({
       ...agent,
       online: this.sockets.isOnline(agent.agent_id),

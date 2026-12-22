@@ -3,7 +3,8 @@ import {
   Param, Post, RawBodyRequest, Req, Res, ServiceUnavailableException,
 } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { fromTLSProxy, isSecure } from '../request-security';
+import { peerKey } from '../peer-limit';
+import { isSecure, peerAddress } from '../request-security';
 import { Settings } from '../settings';
 import { EnrollClientDevice } from './client-device.use-case';
 import { IssueHeadscaleKey } from './issue-headscale-key.use-case';
@@ -26,9 +27,7 @@ export class HostsController {
     @Headers('authorization') authorization?: string,
   ) {
     this.requireTLS(request);
-    const proxyPeer = request.headers['x-pc-cloud-peer'];
-    const peer = fromTLSProxy(request, this.settings.proxySecret) && typeof proxyPeer === 'string'
-      ? proxyPeer : request.socket.remoteAddress ?? '';
+    const peer = peerKey(peerAddress(request, this.settings.proxySecret));
     let result;
     try {
       result = this.enrollDevice.execute({ peer, body, bodySize: request.rawBody?.length ?? 0, authorization });

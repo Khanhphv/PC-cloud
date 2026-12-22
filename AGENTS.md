@@ -256,5 +256,5 @@ File log để debug: `C:\pc-agent\agent.log`, `sunshine-install.log`, `tailscal
 3. ⏳ Chạy thật trên PC Windows, sửa các điểm trong `docs/unverified-on-windows.md`
 4. Đo đường truyền trực tiếp khách ↔ host bằng UDP (RTT, jitter, bitrate tối đa). Đã bàn, tạm hoãn
 5. ⏳ Phiên thuê: khóa/mở máy, giới hạn thời gian, reset sau phiên — **pilot** (thuê thử có hạn, bàn giao máy) đã code xong, chờ nghiệm thu V02–V05 (`docs/pc-cloud-pilot-tasks.md`)
-6. ⏳ Backend NestJS (`pc-server-nest`) + web quản trị: tài khoản, ví, thanh toán VietQR, tính tiền theo phút — xem `docs/web-plan.md`
+6. ⏳ Backend NestJS (`pc-server-nest`) + web quản trị: tài khoản, ví, thanh toán VietQR, tính tiền theo phút — xem `docs/web-plan.md`, `docs/payments-plan.md`; vận hành `docs/payments.md`
 7. Mở rộng ra tiệm net: boot không ổ cứng (diskless), nhiều máy một IP, chia sẻ băng thông upload

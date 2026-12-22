@@ -1,6 +1,6 @@
 # Kế hoạch: Thanh toán (ví nạp VietQR, thuê trả tiền, doanh thu chủ máy)
 
-> Trạng thái: **P1, P2 (2026-12-21) và P3–P6 (2026-12-22) xong**, P7 chưa làm. App chưa build MSVC và chưa chạy trên Windows. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
+> Trạng thái: **P1, P2 (2026-12-21) và P3–P7 (2026-12-22) code xong**, chưa bật trên production. Vận hành: [`payments.md`](payments.md). App chưa build MSVC và chưa chạy trên Windows. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
 
 ## Context
 

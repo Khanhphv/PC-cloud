@@ -1,6 +1,6 @@
 import { Controller, Get, Logger, Post, Query, RawBodyRequest, Req, Res } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { PeerRateLimit } from '../hosts/agent-enroll.controller';
+import { PeerRateLimit } from '../peer-limit';
 import { deviceTokenHash } from '../hosts/client-device.use-case';
 import { PilotAccounts } from '../pilot/pilot-accounts';
 import { reply, replyAsync } from '../pilot/pilot-client.controller';

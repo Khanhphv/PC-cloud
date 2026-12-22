@@ -3,7 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PilotAccounts, sha256, webSessionSeconds } from '../pilot/pilot-accounts';
 import { replyAsync } from '../pilot/pilot-client.controller';
 import { PilotError } from '../pilot/transaction';
-import { fromTLSProxy, isSecure } from '../request-security';
+import { peerKey } from '../peer-limit';
+import { isSecure, peerAddress } from '../request-security';
 import { Settings } from '../settings';
 import { AdminAccounts } from './admin-accounts';
 import { readCookie, sameOrigin, sessionCookie, setCookie, WebAuth } from './web-auth';
@@ -31,7 +32,7 @@ export class AdminLoginController {
       if (!isSecure(request, this.settings.proxySecret)) throw new PilotError(403, 'HTTPS required');
       if (!sameOrigin(request)) throw new PilotError(403, 'cross-origin request');
       if ((request.rawBody?.length ?? 0) > 1024) throw new PilotError(413, 'request too large');
-      const identity = await this.admins.login(this.peer(request), field(body, 'username').trim(), field(body, 'password'));
+      const identity = await this.admins.login(peerKey(peerAddress(request, this.settings.proxySecret)), field(body, 'username').trim(), field(body, 'password'));
       // Đăng nhập lại thay phiên cũ của trình duyệt này (nếu có).
       const old = readCookie(request, sessionCookie);
       if (old) this.accounts.endWebSession(old);
@@ -51,12 +52,5 @@ export class AdminLoginController {
       await this.admins.changePassword(user.username, field(body, 'current'), field(body, 'next'), sha256(token));
       return { ok: true };
     });
-  }
-
-  // IP người gọi: Caddy gắn X-PC-Cloud-Peer (chỉ tin khi có bí mật proxy), không thì IP socket.
-  private peer(request: IncomingMessage): string {
-    const proxyPeer = request.headers['x-pc-cloud-peer'];
-    return fromTLSProxy(request, this.settings.proxySecret) && typeof proxyPeer === 'string'
-      ? proxyPeer : request.socket.remoteAddress ?? '';
   }
 }

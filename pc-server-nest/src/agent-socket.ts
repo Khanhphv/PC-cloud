@@ -10,7 +10,7 @@ import { Telemetry } from './telemetry';
 import type { HostHealth, LiveHost } from './hosts/host-directory.use-case';
 import type { PairCommand, PairRelay } from './hosts/pair-host.use-case';
 import { UpdateHostStatus } from './hosts/update-host-status.use-case';
-import { fromTLSProxy, isSecure } from './request-security';
+import { isSecure, peerAddress } from './request-security';
 import { agentIdPattern, AgentTokens } from './hosts/agent-tokens';
 import { PilotHosts } from './pilot/pilot-hosts';
 import { PilotLeases } from './pilot/pilot-leases';
@@ -160,10 +160,7 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
       this.connections.set(agentId, connection);
       previous?.status?.abort();
       previous?.socket.terminate();
-      const proxyPeer = request.headers['x-pc-cloud-peer'];
-      const remote = fromTLSProxy(request, this.settings.proxySecret) && typeof proxyPeer === 'string'
-        ? proxyPeer : request.socket.remoteAddress ?? '';
-      this.accept(agentId, connection, remote);
+      this.accept(agentId, connection, peerAddress(request, this.settings.proxySecret));
     });
   };
 

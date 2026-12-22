@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test autodeploy.sh / deploy.sh / backup.py, không cần Docker hay EC2 thật:
+# Test autodeploy.sh / deploy.sh / backup.sh / backup.py, không cần Docker hay EC2 thật:
 # docker/curl/sudo/python3 được thay bằng stub ghi lại lệnh và giả lập trạng thái.
 # Chạy: bash pc-server-nest/deploy/ec2/test/run.sh   (Linux, cần bash + flock; python3 cho test backup.py)
 # Biểu thức kiểm tra viết trong nháy đơn có chủ đích (expect eval lúc chạy).
@@ -263,6 +263,83 @@ EOF
   expect "khôi phục về đúng nội dung backup" '[ "$n" = 1 ]'
   "$real_python" "$src/backup.py" backup "$db" "$T/b.db" >/dev/null 2>&1; RC=$?
   expect "không ghi đè backup đã có" '[ $RC != 0 ]'
+fi
+
+echo "backup.sh: sao lưu hằng ngày + chép ra ngoài (rclone giả = một thư mục)"
+if [ -z "$real_python" ]; then
+  bad "cần python3 để test backup.sh"
+else
+  T=$(mktemp -d)
+  mkdir -p "$T/bin" "$T/deploy" "$T/data" "$T/remote" "$T/backups"
+  cp "$src"/{common.sh,backup.sh,backup.py} "$T/deploy/"
+  cat >"$T/bin/sudo" <<'EOS'
+#!/bin/bash
+[ "$1" = -n ] && shift
+exec "$@"
+EOS
+  cat >"$T/bin/rclone" <<'EOS'
+#!/bin/bash
+[ -f "$FAKE_REMOTE/.fail" ] && exit 1
+path() { echo "${1/#fake:/$FAKE_REMOTE/}"; }
+case $1 in
+  copy) cp -n "$2"/daily-*.db.gz "$(path "$3")/" ;;
+  copyto) cp "$(path "$2")" "$3" ;;
+  lsf) cd "$(path "$2")" && ls ;;
+esac
+EOS
+  chmod +x "$T/bin"/*
+  make_db() {
+    "$real_python" - "$1" <<'EOS'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1]); c.execute('PRAGMA journal_mode=WAL')
+for t in ('agents', 'ledger'):
+    c.execute(f'CREATE TABLE {t} (id INTEGER)')
+c.execute('INSERT INTO ledger VALUES (1)'); c.commit()
+EOS
+  }
+  make_db "$T/data/pcdata.db"
+  daily() {
+    OUT=$(env -u PC_DEPLOY_LOCK_HELD PATH="$T/bin:$(dirname "$real_python"):$PATH" FAKE_REMOTE="$T/remote" \
+      PC_DEPLOY_DIR="$T/deploy" PC_SERVER_DATA_DIR="$T/data" PC_DEPLOY_BACKUP_DIR="$T/backups" \
+      PC_BACKUP_MIN_FREE="${MIN_FREE:-0}" bash "$T/deploy/backup.sh" "$@" 2>&1); RC=$?
+  }
+  count() { find "$1" -maxdepth 1 -name 'daily-*.db.gz' | wc -l; }
+
+  daily
+  expect "chưa đặt chỗ chứa ngoài: vẫn sao lưu trên máy" '[ $RC = 0 ] && [ "$(count "$T/backups")" = 1 ] || { echo "$OUT"; false; }'
+  expect "và cảnh báo" '[[ $OUT == *"CẢNH BÁO"* ]]'
+  expect "file chỉ chủ đọc được" '[ "$(stat -c %a "$T"/backups/daily-*.db.gz)" = 600 ]'
+  expect "không để sót thư mục tạm" '[ -z "$(find "$T/backups" -name ".work-*")" ]'
+  daily verify
+  expect "verify khi chưa đặt chỗ chứa ngoài thì báo lỗi" '[ $RC != 0 ]'
+
+  echo 'PC_BACKUP_REMOTE=fake:' >"$T/deploy/backup.env"
+  echo 'PC_BACKUP_DAILY_KEEP=3' >>"$T/deploy/backup.env"
+  touch "$T/remote/.fail"
+  sleep 1
+  daily
+  expect "chép ra ngoài lỗi thì thoát khác 0 để systemd báo đỏ" '[ $RC != 0 ] && [[ $OUT == *"BACKUP LỖI"* ]]'
+  expect "bản trên máy vẫn còn" '[ "$(count "$T/backups")" = 2 ]'
+  rm "$T/remote/.fail"
+  for day in 01 02 03; do cp "$(find "$T/backups" -name 'daily-*' | head -n 1)" "$T/backups/daily-200001${day}T000000Z.db.gz"; done
+  touch "$T/backups/before-deploy-x.db"
+  sleep 1
+  daily
+  expect "lần sau chép bù bản đã lỗi" '[ $RC = 0 ] && [ "$(count "$T/remote")" = 3 ] || { echo "$OUT"; ls "$T/remote"; false; }'
+  expect "giữ đúng số bản mới nhất" '[ "$(count "$T/backups")" = 3 ] && [ ! -f "$T/backups/daily-20000103T000000Z.db.gz" ]'
+  expect "không xóa backup của deploy" '[ -f "$T/backups/before-deploy-x.db" ]'
+
+  daily verify
+  expect "verify đọc được bản ngoài, có bảng tiền" '[ $RC = 0 ] && [[ $OUT == *"ledger: 1"* ]] || { echo "$OUT"; false; }'
+  head -c 300 /dev/urandom | gzip >"$T/remote/daily-99990101T000000Z.db.gz"
+  daily verify
+  expect "verify phát hiện bản hỏng" '[ $RC != 0 ]'
+
+  before=$(count "$T/backups")
+  MIN_FREE=9000000000000000 daily
+  expect "ổ sắp đầy thì không sao lưu" '[ $RC != 0 ] && [ "$(count "$T/backups")" = "$before" ] && [[ $OUT == *"ổ đĩa"* ]]'
+  daily sai
+  expect "tham số lạ thoát 2" '[ $RC = 2 ]'
 fi
 
 echo

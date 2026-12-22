@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createApp } from '../src/app';
 import { AttemptEvents } from '../src/pilot/attempt-events';
-import { PeerRateLimit, peerKey } from '../src/hosts/agent-enroll.controller';
+import { PeerRateLimit, peerKey } from '../src/peer-limit';
 import { migrateGoDatabase } from '../src/migrate-go-db';
 import { resetFromCli } from '../src/reset-admin-password';
 import { pairingSchemaV1, pilotSchema } from '../src/schema';

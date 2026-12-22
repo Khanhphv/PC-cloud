@@ -1,0 +1,13 @@
+[Unit]
+Description=PC Cloud: sao lưu DB pc-server-nest và chép ra ngoài EC2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=HOME=@HOME@
+ExecStart=@DEPLOY_DIR@/backup.sh
+TimeoutStartSec=30min
+Nice=10
+IOSchedulingClass=idle

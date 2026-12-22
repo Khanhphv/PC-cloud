@@ -2,6 +2,7 @@
 
   backup.py backup  <db> <file-backup>   chép online bằng SQLite backup API, kiểm tra quick_check
   backup.py restore <file-backup> <db>   ghi đè nội dung DB (container phải đang dừng)
+  backup.py check   <file-backup>        kiểm tra đọc được và in số dòng, không sửa gì
 
 Dùng backup API thay vì cp vì DB chạy chế độ WAL: chép file thô có thể thiếu dữ liệu nằm
 trong -wal. Khôi phục giữ chủ sở hữu file DB để container (user 10001) còn ghi được.
@@ -18,6 +19,25 @@ def check(conn):
         raise SystemExit('Kiểm tra toàn vẹn SQLite lỗi')
 
 
+def summary(conn):
+    # Bảng tiền chỉ có từ bản có thanh toán; deploy.sh vẫn phải sao lưu được DB của bản cũ hơn.
+    names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'agents' not in names:
+        raise SystemExit('Không phải DB của pc-server')
+    for table in ('agents', 'clients', 'client_host_access', 'pair_attempts', 'ledger', 'rentals', 'bank_transactions'):
+        if table in names:
+            print(f"{table}: {conn.execute('SELECT count(*) FROM ' + table).fetchone()[0]}", flush=True)
+
+
+def verify(file):
+    if not file.is_file():
+        raise SystemExit('Thiếu file backup')
+    # immutable: không tạo -wal/-shm cạnh file backup.
+    with sqlite3.connect(file.as_uri() + '?mode=ro&immutable=1', uri=True) as conn:
+        check(conn)
+        summary(conn)
+
+
 def backup(source, destination):
     os.umask(0o077)
     if not source.is_file() or destination.exists():
@@ -26,9 +46,7 @@ def backup(source, destination):
         with sqlite3.connect(destination) as copy:
             original.backup(copy)
             check(copy)
-            for table in ('agents', 'clients', 'client_host_access', 'pair_attempts'):
-                count = copy.execute('SELECT count(*) FROM ' + table).fetchone()[0]
-                print(f'{table}: {count}', flush=True)
+            summary(copy)
     print(f'Đã sao lưu SQLite: {destination}', flush=True)
 
 
@@ -48,6 +66,8 @@ def restore(backup_file, target):
 
 
 def main(argv):
+    if len(argv) == 3 and argv[1] == 'check':
+        return verify(Path(argv[2]))
     if len(argv) != 4 or argv[1] not in ('backup', 'restore'):
         raise SystemExit(__doc__)
     action = backup if argv[1] == 'backup' else restore

@@ -5,6 +5,7 @@ import { Rentals } from '../billing/rentals';
 import { deviceIdPattern, deviceTokenHash } from '../hosts/client-device.use-case';
 import { HeadscaleHttp } from '../hosts/headscale-http';
 import { validPin } from '../hosts/pair-host.use-case';
+import { PeerRateLimit } from '../peer-limit';
 import { isSecure } from '../request-security';
 import { Settings } from '../settings';
 import { VersionPolicy } from '../updates/version-policy';
@@ -20,6 +21,9 @@ import { PilotError } from './transaction';
 // text/plain như http.Error vì client chỉ đọc mã trạng thái.
 @Controller('api/v1/pilot')
 export class PilotClientController {
+  // Mỗi lần đăng nhập là một lần server gọi ra Discord.
+  private readonly loginLimit = new PeerRateLimit(60);
+
   constructor(
     private readonly settings: Settings,
     private readonly discord: DiscordOAuth,
@@ -47,6 +51,7 @@ export class PilotClientController {
     await replyAsync(response, async () => {
       this.requireTLS(request);
       if (!this.discord.configured) throw new PilotError(503, 'Discord login unavailable');
+      this.loginLimit.require(request, response, this.settings.proxySecret);
       const { code, verifier } = body ?? {};
       if ((request.rawBody?.length ?? 0) > 4096 || typeof code !== 'string' || !code ||
           typeof verifier !== 'string' || !verifierPattern.test(verifier)) throw new PilotError(400, 'invalid request');

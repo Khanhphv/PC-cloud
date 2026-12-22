@@ -3,7 +3,7 @@
 Dựng **1 EC2 instance** (Ubuntu 22.04) chạy chung cả 2 docker-compose stack hiện có của dự án:
 `pc-server/docker-compose.yml` (server điều phối) và `pc-server/headscale/docker-compose.yml`
 (Headscale control-plane + derper DERP relay + Caddy). Lý do chạy chung 1 instance: quy mô 1
-operator, 2 stack không đụng cổng nhau (`8080` / `80`+`8443` / `443`+`3478/udp`).
+operator, 2 stack không đụng cổng nhau (`8080` / `80`+`8443` / `443`+`3478/udp`; `8080` chỉ dùng nội bộ, Caddy gọi vào, không mở ra Internet).
 
 **Terraform ở đây CHỈ dựng hạ tầng** (network, security group, EC2, Elastic IP, cài sẵn Docker
 qua `cloud-init.sh`). Terraform **KHÔNG** tự deploy app, không đụng `.env`/secrets, không trỏ DNS.
@@ -48,7 +48,7 @@ gắn vào instance đang chạy, tính phí nếu bỏ không dùng.
    |---|---|
    | `headscale.pc-cloud.vsharp.net` | Headscale (qua Caddy, cổng 8443) |
    | `derp.pc-cloud.vsharp.net` | derper (DERP relay, cổng 443) |
-   | `server.pc-cloud.vsharp.net` | `pc-server` (agent WebSocket + API, cổng 8080) |
+   | `server.pc-cloud.vsharp.net` | `pc-server-nest` (agent WebSocket + API + web, qua Caddy cổng 8443) |
 
 5. SSH vào instance (lệnh đầy đủ: `terraform output ssh_command`):
    ```bash

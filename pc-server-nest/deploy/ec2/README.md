@@ -27,7 +27,7 @@ docker image inspect -f '{{.Id}}' ghcr.io/khanhphv/pc-server-nest:main; docker i
 ~/pc-cloud-deploy/current/install.sh --enable                              # bật timer
 ```
 
-`deploy.sh` chỉ chạy khi đã có container `pc-server-nest` (để còn bản quay lại). Container cũ thuộc compose project khác (vd `pc-cloud-nest-main`) vẫn được thay — script dừng/xoá theo tên container. Cập nhật script về sau: scp lại rồi chạy `install.sh` (không cần `--env` nữa).
+`deploy.sh` chỉ chạy khi đã có container `pc-server-nest` (để còn bản quay lại). Container cũ thuộc compose project khác (vd `pc-cloud-nest-main`) vẫn được thay — script dừng/xoá theo tên container. Cập nhật script về sau: scp lại rồi chạy `install.sh` (không cần `--env` nữa); tự deploy chỉ thay image, **không** cập nhật các script này.
 
 ## Vận hành
 
@@ -44,6 +44,10 @@ Không `systemctl stop pc-server-autodeploy.service` khi đang deploy: service n
 
 Đang bật timer mà deploy tay một bản khác `:main` thì lần chạy sau timer sẽ đưa về `:main` — luôn dừng timer trước. Muốn chặn hẳn một commit đã merge lên production: revert trên `main`.
 
+## Backup hằng ngày
+
+`pc-server-backup.timer` gọi `backup.sh` lúc 19:30 UTC: chép DB bằng SQLite backup API trong khi server vẫn chạy, nén vào `~/pc-cloud-deploy/backups/daily-*.db.gz` (giữ 7 bản), rồi `rclone copy` lên `PC_BACKUP_REMOTE` trong `backup.env`. Chép lỗi thì service báo đỏ và lần sau chép bù. Ổ đĩa sắp đầy thì bỏ lượt backup, không làm đầy thêm. Cài đặt, kiểm tra và khôi phục: [`docs/payments.md`](../../../docs/payments.md) § Backup.
+
 ## Test
 
-`bash pc-server-nest/deploy/ec2/test/run.sh` (Linux, cần `flock`; có `python3` thì test luôn `backup.py`). Docker/curl/sudo được thay bằng stub. CI chạy trong job `pc-server-nest` của `pc-cloud-ci.yml`. Trên Windows: `docker run --rm -v "<repo>/pc-server-nest/deploy/ec2:/src:ro" python:3.12-slim bash /src/test/run.sh`.
+`bash pc-server-nest/deploy/ec2/test/run.sh` (Linux, cần `flock`; có `python3` thì test luôn `backup.py` và `backup.sh`). Docker/curl/sudo được thay bằng stub. CI chạy trong job `pc-server-nest` của `pc-cloud-ci.yml`. Trên Windows: `docker run --rm -v "<repo>/pc-server-nest/deploy/ec2:/src:ro" python:3.12-slim bash /src/test/run.sh`.

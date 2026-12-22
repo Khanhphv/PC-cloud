@@ -6,6 +6,7 @@ import { PilotAccounts, sha256, webSessionSeconds } from '../pilot/pilot-account
 import { PilotHosts } from '../pilot/pilot-hosts';
 import { send } from '../pilot/pilot-client.controller';
 import { PilotError } from '../pilot/transaction';
+import { PeerRateLimit } from '../peer-limit';
 import { isSecure } from '../request-security';
 import { Settings } from '../settings';
 import { connectCSP, connectPage } from './connect-page';
@@ -15,6 +16,9 @@ import { readCookie, sameOrigin, sessionCookie, setCookie, stateCookie } from '.
 // /pilot/login, /pilot/callback, /pilot/connect mà tray và cấu hình Discord đang dùng.
 @Controller()
 export class WebLoginController {
+  // Mỗi lần gọi ghi một dòng vào DB nên phải giới hạn; 60/phút dư cho nhiều người sau một NAT.
+  private readonly limit = new PeerRateLimit(60);
+
   constructor(
     private readonly settings: Settings,
     private readonly discord: DiscordOAuth,
@@ -132,8 +136,10 @@ export class WebLoginController {
     if (!redirect) return send(response, 503, 'Discord web login unavailable');
     let flow;
     try {
+      this.limit.require(request, response, this.settings.proxySecret);
       flow = this.accounts.startWebLogin(claim);
-    } catch {
+    } catch (error) {
+      if (error instanceof PilotError) return send(response, error.status, 'Đăng nhập quá nhiều lần. Đợi 1 phút rồi thử lại.');
       return send(response, 503, 'database unavailable');
     }
     setCookie(response, stateCookie, flow.state, 180);
