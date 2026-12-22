@@ -464,11 +464,11 @@ test('v1 discovery, relay, retry, Moonlight result, logs and grant revocation', 
   });
   assert.equal((await sendLogs(Array(501).fill('x'))).status, 413);
   assert.equal((await sendLogs(['<script>escape this</script>'])).status, 204);
-  const dashboard = await fetch(url + '/admin/logs/devices/client/' + device, {
-    headers: { ...proxy, Authorization: basic },
-  });
-  assert.match(dashboard.headers.get('content-security-policy') ?? '', /default-src 'none'/);
-  assert.match(await dashboard.text(), /&lt;script&gt;escape this&lt;\/script&gt;/);
+  assert.deepEqual(db.prepare('SELECT line FROM device_logs WHERE source=? AND device_id=?').all('client', device).map((row) => row.line), ['<script>escape this</script>']);
+  // Trang log thiết bị giờ nằm trong SPA (API JSON ở test/web-tools.test.ts); URL cũ chuyển hướng.
+  const dashboard = await fetch(url + '/admin/logs/devices/client/' + device, { redirect: 'manual' });
+  assert.equal(dashboard.status, 302);
+  assert.equal(dashboard.headers.get('location'), '/app/admin/device-logs?source=client&id=' + device);
   assert.equal((await grant('revoke', origin)).status, 303);
   assert.deepEqual(await list(), []);
   assert.equal((await relay()).status, 403);
@@ -514,9 +514,9 @@ test('signed release policy, offline queue and agent approval/confirmation', { t
   assert.deepEqual(await publicRelease.json(), { ...clientRelease, minimum: '' });
   assert.equal((await policy('client', '1.2.4')).status, 400);
   assert.equal((await policy('client', '1.2.3')).status, 204);
-  const updatePage = await fetch(url + '/admin/updates');
-  assert.equal(updatePage.status, 200);
-  assert.match(await updatePage.text(), /updates\.js/);
+  const updatePage = await fetch(url + '/admin/updates', { redirect: 'manual' });
+  assert.equal(updatePage.status, 302, 'trang cập nhật cũ chuyển sang SPA');
+  assert.equal(updatePage.headers.get('location'), '/app/admin/updates');
 
   const old = await connect(ws, 'update-agent');
   hello(old, '1.0.0');

@@ -14,7 +14,6 @@ RUN install -d -o node -g node /data
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist/src ./dist/src
 COPY --from=build /app/dist/web-app ./dist/web-app
-COPY assets ./assets
 USER node
 EXPOSE 8080
 CMD ["node", "dist/src/main.js"]

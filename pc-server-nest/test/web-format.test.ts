@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  adminTab, allowedSection, canonicalPath, returnPath, homePath, phaseLabel, readiness, requestId,
+  adminTab, allowedSection, canonicalPath, formatClock, returnPath, homePath, phaseLabel, readiness, requestId,
   shortId, validDiscordId,
 } from '../web/src/lib/format';
 import { compareValues, filterRows, sortRows } from '../web/src/lib/table';
@@ -48,6 +48,9 @@ test('admin pages have their own URL and short links resolve to one', () => {
   assert.equal(adminTab('/app/admin/users'), 'users');
   assert.equal(adminTab('/app/admin/overview'), 'overview');
   assert.equal(adminTab('/app/admin/finance'), 'finance');
+  assert.equal(formatClock(Date.UTC(2026, 11, 18, 9, 11, 5)), '16:11:05 18-12', 'dòng log có giây, giờ VN (ICU vi-VN dùng gạch ngang)');
+  assert.equal(adminTab('/app/admin/device-logs'), 'device-logs');
+  assert.equal(adminTab('/app/admin/updates/'), 'updates');
   assert.equal(adminTab('/app/admin/khac'), undefined);
   assert.equal(adminTab('/app/host'), undefined);
 });

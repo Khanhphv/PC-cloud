@@ -18,3 +18,12 @@ export interface Session {
   reserved_at: number; frame_at: number; ended_by: string;
 }
 export interface AttemptEvent { source: string; kind: string; detail: string; at_ms: number }
+
+// ---- Công cụ server (/api/web/admin/logs/*, /api/web/admin/updates) ----
+export type LogLevel = 'log' | 'warn' | 'error';
+export interface ServerLogEntry { seq: number; at_ms: number; level: LogLevel; text: string }
+export interface LogSource { source: 'agent' | 'client'; device_id: string; name: string; lines: number; last_seen: number; online: boolean }
+export interface DeviceLogLine { id: number; at: number; line: string }
+export interface ReleaseInfo { version: string; minimum: string; catalog_error?: boolean }
+export interface UpdateHost { id: string; hostname: string; version: string; can_update: boolean; online: boolean; target: string; status: string; detail: string }
+export interface UpdateStatus { client: ReleaseInfo; agent: ReleaseInfo; hosts: UpdateHost[] }

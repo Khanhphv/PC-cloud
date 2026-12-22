@@ -40,15 +40,28 @@ export class AdminSqlite {
     `).all();
   }
 
+  // Danh sách thiết bị đã gửi log, kèm tên người đọc được (hostname của agent, tên client).
   logSources() {
     return this.db.connection.prepare(`
-      SELECT source,device_id,count(*) AS lines,max(recv_at) AS last_seen
-      FROM device_logs GROUP BY source,device_id ORDER BY last_seen DESC
-    `).all();
+      SELECT d.source,d.device_id,coalesce(a.hostname,c.name,'') AS name,count(*) AS lines,max(d.recv_at) AS last_seen
+      FROM device_logs d LEFT JOIN agents a ON d.source='agent' AND a.agent_id=d.device_id
+        LEFT JOIN clients c ON d.source='client' AND c.client_id=d.device_id
+      GROUP BY d.source,d.device_id ORDER BY last_seen DESC
+    `).all() as Array<{ source: string; device_id: string; name: string; lines: number; last_seen: number }>;
   }
 
-  deviceLogs(source: string, id: string) {
-    return this.db.connection.prepare('SELECT line FROM device_logs WHERE source=? AND device_id=? ORDER BY id DESC LIMIT 5000')
-      .all(source, id);
+  // Một trang log của thiết bị, mới nhất trước; before: id của dòng cũ nhất đã có; q: lọc chứa chuỗi.
+  deviceLogPage(source: string, id: string, before?: number, q = '', limit = deviceLogPageSize): { items: DeviceLogLine[]; next: number | null } {
+    const pattern = '%' + q.slice(0, 200).replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+    const rows = this.db.connection.prepare(`
+      SELECT id,recv_at AS at,line FROM device_logs
+      WHERE source=? AND device_id=? AND id<? AND line LIKE ? ESCAPE '\\'
+      ORDER BY id DESC LIMIT ?
+    `).all(source, id, before ?? Number.MAX_SAFE_INTEGER, pattern, limit + 1) as unknown as DeviceLogLine[];
+    const items = rows.slice(0, limit);
+    return { items, next: rows.length > limit ? items[items.length - 1].id : null };
   }
 }
+
+export const deviceLogPageSize = 500;
+export interface DeviceLogLine { id: number; at: number; line: string }

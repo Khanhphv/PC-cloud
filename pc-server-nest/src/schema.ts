@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS device_logs (
   line TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_device_logs_lookup ON device_logs(source, device_id, id);
+-- Danh sách thiết bị (GROUP BY source, device_id + max(recv_at)) của trang Log thiết bị, không quét cả bảng.
+CREATE INDEX IF NOT EXISTS idx_device_logs_recent ON device_logs(source, device_id, recv_at);
 CREATE TABLE IF NOT EXISTS agent_updates (
   agent_id TEXT PRIMARY KEY, id INTEGER NOT NULL, version TEXT NOT NULL,
   artifact TEXT NOT NULL, immediate INTEGER NOT NULL, required INTEGER NOT NULL,

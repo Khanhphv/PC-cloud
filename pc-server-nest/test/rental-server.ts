@@ -24,11 +24,12 @@ export const otherId = '301000000000000000';
 export const ownerId = '200000000000000000';
 
 // Server thật có bật thanh toán, agent giả kết nối WebSocket, và các hàm tua thời gian của phiên thuê.
-export async function server(t: TestContext, options: { payments?: boolean; openSignup?: boolean; pcs?: string[]; money?: number } = {}) {
+// extra: thêm tuỳ chọn Settings (vd releaseCatalog/updateKey cho test cập nhật).
+export async function server(t: TestContext, options: { payments?: boolean; openSignup?: boolean; pcs?: string[]; money?: number; extra?: Record<string, unknown> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pc-rent-'));
-  const { payments = true, openSignup = false, pcs = ['host-1'], money = 100_000 } = options;
+  const { payments = true, openSignup = false, pcs = ['host-1'], money = 100_000, extra = {} } = options;
   const settings = new Settings('test-api', join(dir, 'x.db'), 'proxy', {}, false, {
-    openSignup,
+    openSignup, ...extra,
     ...(payments ? { payments: {
       feeBps: 2000, bank: 'MBBank', account: '0123456789', accountName: 'X', webhookSecret: 'khoa-webhook-0123456789', apiToken: 'x',
       pollSeconds: 3600, apiUrl: 'http://127.0.0.1:1', qrUrl: 'http://127.0.0.1:1',
