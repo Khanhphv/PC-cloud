@@ -10,6 +10,8 @@ import { AgentTokens } from './hosts/agent-tokens';
 import { Ledger } from './billing/ledger';
 import { BankTransactions } from './billing/bank-transactions';
 import { PaymentsController } from './billing/payments.controller';
+import { FinanceAdmin } from './billing/finance-admin';
+import { FinanceQueries } from './billing/finance-queries';
 import { RentalWatch } from './billing/rental-watch';
 import { Rentals } from './billing/rentals';
 import { SepayReconcile } from './billing/sepay-reconcile';
@@ -48,6 +50,7 @@ import { PilotHosts } from './pilot/pilot-hosts';
 import { PilotLeases } from './pilot/pilot-leases';
 import { PilotSessions } from './pilot/pilot-sessions';
 import { SpaController } from './web/spa.controller';
+import { BillingApiController } from './web/billing-api.controller';
 import { WebApiController } from './web/web-api.controller';
 import { AdminAccounts } from './web/admin-accounts';
 import { AdminLoginController } from './web/admin-login.controller';
@@ -80,12 +83,12 @@ class AgentsController {
   controllers: [
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
     PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, SpaController,
-    DownloadsController, PaymentsController,
+    DownloadsController, PaymentsController, BillingApiController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
     AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
-    Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, Rentals, RentalWatch, MetricsRetention,
+    Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, Rentals, RentalWatch, FinanceAdmin, FinanceQueries, MetricsRetention,
     {
       provide: ListClientHosts,
       inject: [HostsSqlite, AgentSocket],

@@ -19,7 +19,7 @@ export interface Quote { agent: string; discord: string; owner: string; price: n
 interface Rental {
   attempt: string; agent: string; renter: string; owner: string; price: number; fee_bps: number; minutes: number; hold: number;
   until_ms: number; started_ms: number; confirmed: number; ended_ms: number; end_reason: string;
-  alive_ms: number; used_until: number; holding: number; enc_base: number; status: string; used_minutes: number; charged: number;
+  alive_ms: number; used_until: number; holding: number; enc_base: number; status: string; used_minutes: number; charged: number; refunded: number;
 }
 
 export const rentalCost = (price: number, minutes: number) => Math.ceil(price * minutes / 60);
@@ -152,7 +152,7 @@ export class Rentals {
     if (!rental || rental.renter !== discord) return undefined;
     const { status, price, minutes, hold, charged } = rental;
     return {
-      agent: rental.agent, status, price, minutes, hold, charged, used_minutes: rental.used_minutes,
+      agent: rental.agent, status, price, minutes, hold, charged, refunded: rental.refunded, used_minutes: rental.used_minutes,
       started_at: rental.started_ms, ended_at: rental.ended_ms, end_reason: rental.end_reason,
     };
   }

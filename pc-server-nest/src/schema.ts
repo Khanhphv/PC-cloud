@@ -135,6 +135,8 @@ CREATE TABLE IF NOT EXISTS bank_transactions(
   webhook_id TEXT UNIQUE, api_id TEXT UNIQUE,
   status TEXT NOT NULL CHECK(status IN ('credited','unmatched','review','ignored')),
   reason TEXT NOT NULL DEFAULT '', discord TEXT,
+  ledger_ref TEXT UNIQUE, -- ref của bút toán topup khi đã cộng ví
+  handled_by TEXT NOT NULL DEFAULT '', handled_ms INTEGER NOT NULL DEFAULT 0, -- quản trị gán hoặc bỏ qua
   created_ms INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_bank_reference ON bank_transactions(account,reference);
@@ -159,9 +161,12 @@ CREATE TABLE IF NOT EXISTS rentals(
   status TEXT NOT NULL CHECK(status IN ('held','settled','released')),
   used_minutes INTEGER NOT NULL DEFAULT 0, charged INTEGER NOT NULL DEFAULT 0,
   fee INTEGER NOT NULL DEFAULT 0, earning INTEGER NOT NULL DEFAULT 0,
+  refunded INTEGER NOT NULL DEFAULT 0,   -- tổng đã hoàn cho người thuê, và phần chủ máy chịu
+  owner_refunded INTEGER NOT NULL DEFAULT 0,
   flagged INTEGER NOT NULL DEFAULT 0,    -- quản trị nên xem: host hoặc server mất mạng giữa phiên
   settled_ms INTEGER NOT NULL DEFAULT 0,
-  CHECK(charged=fee+earning AND charged BETWEEN 0 AND hold)
+  CHECK(charged=fee+earning AND charged BETWEEN 0 AND hold),
+  CHECK(refunded BETWEEN 0 AND charged AND owner_refunded BETWEEN 0 AND earning)
 );
 CREATE INDEX IF NOT EXISTS idx_rentals_renter ON rentals(renter,id);
 CREATE INDEX IF NOT EXISTS idx_rentals_owner ON rentals(owner,id);

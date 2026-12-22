@@ -1,6 +1,6 @@
 # Kế hoạch: Thanh toán (ví nạp VietQR, thuê trả tiền, doanh thu chủ máy)
 
-> Trạng thái: **P1, P2 (2026-12-21) và P3 (2026-12-22) xong**, P4–P7 chưa làm. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
+> Trạng thái: **P1, P2 (2026-12-21) và P3, P4 (2026-12-22) xong**, P5–P7 chưa làm. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
 
 ## Context
 
@@ -53,6 +53,19 @@ Tiền là **số nguyên VND**. Tài khoản khóa theo **Discord ID**, không 
 - Mỗi người chỉ đọc được dữ liệu của chính mình: tài khoản lấy từ phiên đăng nhập, không nhận tham số. Không hiện tên chủ máy hay nội dung chuyển khoản gốc.
 - Phân trang theo con trỏ `id`. Người vừa thuê vừa cho thuê chuyển khu bằng menu có sẵn trong `shell.tsx`.
 - Tắt công tắc: vẫn có lịch sử thuê, ẩn phần tiền.
+
+### API web (đã có từ P4, `src/web/billing-api.controller.ts`)
+Danh sách trả `{items, next}`, 50 dòng một trang; trang sau gọi `?before=<next>`.
+
+| Ai | Route (`/api/web/...`) |
+|---|---|
+| Người thuê | `renter/wallet`, `renter/entries` (nạp, hoàn, điều chỉnh), `renter/rentals` (trang đầu có thêm `free`: lượt miễn phí). Nạp tiền dùng chung `/api/v1/payments/topup` |
+| Chủ máy | `host/revenue`: còn được trả, đã kiếm, tháng này, đã nhận, từng bút toán. Không có danh tính người thuê |
+| Quản trị, xem | `admin/finance`, `admin/finance/bank?pending=1`, `admin/finance/rentals?flagged=1`, `admin/finance/rentals/:attempt`, `admin/finance/accounts/:book/:discord` |
+| Quản trị, ghi | `bank/:id/credit` `{discord}`, `bank/:id/ignore` `{reason}`, `accounts/:book/:discord/adjust`, `accounts/owner/:discord/payout`, `rentals/:attempt/refund`, `rentals/:attempt/reviewed` |
+
+- `adjust`, `payout`, `refund` nhận `{request, amount, reason}`. `request` là mã web sinh **một lần khi mở form** (16–80 ký tự), gửi lại không ghi thêm. Lý do của hoàn tiền và điều chỉnh ví **hiện cho người thuê**, lý do trả tiền và điều chỉnh công nợ hiện cho chủ máy: form phải ghi rõ.
+- Hoàn tiền sau khi đã trả chủ máy thì công nợ âm, trừ dần vào các phiên sau.
 
 ### Thuê trả tiền
 - `POST /api/v1/pilot/session/reserve?agent=&minutes=&price=`. Có `minutes` nghĩa là thuê trả tiền; không có thì là lượt thử như cũ. Thời lượng 30–480 phút, bội số 30.

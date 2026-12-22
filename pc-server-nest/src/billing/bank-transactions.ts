@@ -71,7 +71,7 @@ export class BankTransactions {
       // Lần báo trước thiếu mã tham chiếu nên chưa cộng, nguồn này có mã: giờ cộng được.
       if (reference && twin.reference === '' && twin.status === 'review' && !sameReference && discord) {
         this.db.prepare("UPDATE bank_transactions SET reference=?,status='credited',reason='',discord=? WHERE id=?").run(reference, discord, twin.id);
-        this.credit(discord, transfer);
+        this.credit(Number(twin.id), discord, transfer);
         return { result: 'credited', id: Number(twin.id) };
       }
       return { result: 'duplicate', id: Number(twin.id) };
@@ -88,11 +88,13 @@ export class BankTransactions {
     const { lastInsertRowid } = this.db.prepare(`INSERT INTO bank_transactions
       (account,reference,amount,content,bank,paid_at,${column},status,reason,discord,created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
       .run(account, reference, amount, content, transfer.bank, paidAt, transfer.externalId, result, reason, discord, Date.now());
-    if (discord && result === 'credited') this.credit(discord, transfer);
+    if (discord && result === 'credited') this.credit(Number(lastInsertRowid), discord, transfer);
     return { result, id: Number(lastInsertRowid) };
   }
 
-  private credit(discord: string, { account, reference, amount }: BankTransfer) {
-    this.ledger.append({ book: 'renter', account: discord, kind: 'topup', amount, ref: `sepay:${account}:${reference}` });
+  private credit(id: number, discord: string, { account, reference, amount }: BankTransfer) {
+    const ref = `sepay:${account}:${reference}`;
+    this.ledger.append({ book: 'renter', account: discord, kind: 'topup', amount, ref });
+    this.db.prepare('UPDATE bank_transactions SET ledger_ref=? WHERE id=?').run(ref, id);
   }
 }

@@ -4,6 +4,7 @@
 
 ## 2026-12-22
 
+- **P4 xong (Claude, `feat/payments`):** API web cho 3 vai trò: người thuê xem ví và lịch sử, chủ máy xem doanh thu, quản trị gán giao dịch, điều chỉnh, hoàn tiền, ghi nhận trả chủ máy. Hoàn tiền trừ phần chủ máy theo đúng tỷ lệ, công nợ được phép âm. Chưa có giao diện.
 - **P3 xong (Claude, `feat/payments`):** thuê trả tiền trên server: giữ tiền, chốt theo phút đã dùng, tự kết thúc khi khách đã thoát 10 phút, API cho app. Lượt thử miễn phí và app cũ không đổi. Tín hiệu `enc_sessions` chưa kiểm trên Windows thật; giới hạn đã biết ở `docs/payments-plan.md`.
 
 ## 2026-12-21
