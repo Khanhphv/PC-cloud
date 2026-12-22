@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1024" y2="1024">
+      <stop offset="0" stop-color="#2f7bff"/>
+      <stop offset="0.5" stop-color="#5a5cff"/>
+      <stop offset="1" stop-color="#9a3cff"/>
+    </linearGradient>
+    <radialGradient id="light" cx="0.25" cy="0.15" r="0.8">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cloud" gradientUnits="userSpaceOnUse" x1="200" y1="250" x2="860" y2="780">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dfe6ff"/>
+    </linearGradient>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="26"/>
+    </filter>
+  </defs>
+
+  <!-- nền kín khung: Discord tự bo góc/cắt tròn -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#light)"/>
+
+  <!-- bóng đổ dưới mây -->
+  <g fill="#1a1f6b" opacity="0.4" filter="url(#shadow)" transform="translate(0 26)">
+    <circle cx="330" cy="540" r="165"/>
+    <circle cx="545" cy="450" r="225"/>
+    <circle cx="735" cy="560" r="150"/>
+    <rect x="165" y="570" width="720" height="210" rx="98"/>
+  </g>
+
+  <!-- mây -->
+  <g fill="url(#cloud)">
+    <circle cx="330" cy="540" r="165"/>
+    <circle cx="545" cy="450" r="225"/>
+    <circle cx="735" cy="560" r="150"/>
+    <rect x="165" y="570" width="720" height="210" rx="98"/>
+  </g>
+
+  <!-- màn hình PC khoét xuyên mây (lộ nền) -->
+  <g fill="url(#bg)">
+    <rect x="372" y="482" width="360" height="232" rx="30"/>
+    <rect x="527" y="710" width="50" height="28"/>
+    <rect x="472" y="732" width="160" height="24" rx="12"/>
+  </g>
+
+  <!-- nút play -->
+  <path d="M506 540 L506 656 L612 598 Z" fill="#ffffff"/>
+</svg>
