@@ -32,6 +32,8 @@ Page {
     readonly property string view: {
         if (catalog === "signedOut" || catalog === "authenticating")
             return "welcome"
+        if (receiptAttempt !== "")
+            return "ended"
         if (session === "connecting" || session === "arming" || session === "committing")
             return "connect"
         if (session === "pending" || session === "disconnected")
@@ -43,6 +45,29 @@ Page {
     readonly property var order: sortedOrder(offers, sortKey)
     // Cam của web (theme.ts, signal.4), bậc sáng hơn cho chữ trên nền tối. Nút chính theo palette ở main.qml.
     readonly property color accent: "#ff7d47"
+
+    // ---- Thuê trả tiền ----
+    // Ví server gửi {balance, held, available}; null: server cũ hoặc đang tắt thanh toán.
+    property var wallet: null
+    // Phần tiền của phiên đang theo dõi; null: lượt miễn phí.
+    property var rental: null
+    // Lần giữ máy sắp gửi: 0 phút là lượt miễn phí. rentPrice là giá khách đã thấy khi bấm thuê.
+    property int rentMinutes: 0
+    property double rentPrice: 0
+    readonly property bool paying: rental !== null || rentMinutes > 0
+    readonly property bool holding: rental !== null && !!rental.holding
+    // Phiên trả tiền vừa dừng, đang hiện tiền đã trừ. receipt null hoặc status "held": server chưa chốt xong.
+    property string receiptAttempt: ""
+    property string receiptTitle: ""
+    property var receipt: null
+    property var topup: null
+    property string topupError: ""
+    property string qrSource: ""
+    property bool qrLoading: false
+    signal holdRequested()
+    signal walletRequested()
+    signal topupRequested()
+    signal qrRequested(double amount)
 
     property bool serverBacked: false
     property var offers: []
@@ -81,6 +106,60 @@ Page {
             return x === y ? a - b : x < y ? -1 : 1
         })
     }
+    function moneyText(amount) {
+        return qsTr("%1 đ").arg(Number(amount).toLocaleString(Qt.locale("vi_VN"), "f", 0))
+    }
+    // Khớp với rentalCost ở server.
+    function rentalCost(price, minutes) {
+        return Math.ceil(price * minutes / 60)
+    }
+    function durationText(minutes) {
+        var h = Math.floor(minutes / 60), m = minutes % 60
+        return h && m ? qsTr("%1 giờ %2 phút").arg(h).arg(m) : h ? qsTr("%1 giờ").arg(h) : qsTr("%1 phút").arg(m)
+    }
+    // Số tiền gõ hoặc dán: dấu chấm và phẩy chỉ để ngăn hàng nghìn. Không đọc chắc được thì 0.
+    function parseAmount(text) {
+        var value = text.replace(/\s|đ|vnd/gi, "")
+        return /^(\d+|\d{1,3}(\.\d{3})+|\d{1,3}(,\d{3})+)$/.test(value) ? Number(value.replace(/[.,]/g, "")) : 0
+    }
+    // Chưa lên hình thì khách không mất gì: lượt miễn phí còn nguyên, thuê trả tiền thì không trừ.
+    function nothingLost() {
+        return paying ? qsTr("Chưa lên hình nên không trừ tiền.") : qsTr("Chưa lên hình nên lượt của bạn vẫn còn.")
+    }
+    function reserveError(error) {
+        if (error === "price changed")
+            return qsTr("Giá của máy vừa đổi. Hãy xem lại giá rồi chọn lại.")
+        if (error === "another session is active")
+            return qsTr("Bạn đang có một phiên khác.")
+        if (error === "free trial still available on this PC")
+            return qsTr("Bạn còn lượt miễn phí ở máy này, hãy dùng lượt đó trước.")
+        if (error === "too many PCs awaiting cleanup")
+            return qsTr("Bạn vừa giữ 2 máy mà chưa chơi. Hãy đợi chủ máy dọn xong rồi thuê máy khác.")
+        return ""
+    }
+    function endedTitle(rental) {
+        switch (rental ? rental.end_reason : "expired") {
+        case "end": return qsTr("Đã kết thúc phiên")
+        case "stop": case "revoke": return qsTr("Quản trị đã ngắt phiên")
+        case "lost": return qsTr("Phiên đã tự kết thúc")
+        case "expired": return qsTr("Hết giờ thuê")
+        }
+        return qsTr("Phiên đã kết thúc")
+    }
+    function endedText(rental) {
+        if (!rental || rental.status === "held")
+            return qsTr("Đang chốt tiền…")
+        if (rental.status === "unknown")
+            return qsTr("Chưa đọc được số tiền đã trừ. Xem ở mục Thuê máy trên web PC Cloud.")
+        if (rental.status === "released")
+            return qsTr("Không trừ tiền. %1 đã về ví.").arg(moneyText(rental.hold))
+        var text = qsTr("Đã trừ %1 cho %2 phút.").arg(moneyText(rental.charged)).arg(rental.used_minutes)
+        if (rental.hold > rental.charged)
+            text += " " + qsTr("%1 chưa dùng đã về ví.").arg(moneyText(rental.hold - rental.charged))
+        if (rental.end_reason === "lost")
+            text += " " + qsTr("App mất liên lạc quá 10 phút nên phiên được đóng, tiền chỉ tính tới lúc bạn rời máy.")
+        return text
+    }
     function clockText(seconds) {
         function two(n) { return n < 10 ? "0" + n : String(n) }
         var h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60
@@ -97,7 +176,7 @@ Page {
     function canCancel(session, attempt) {
         return (session === "arming" || session === "connecting") && attempt !== ""
     }
-    function sessionDetails(deadline, minutes, attempt) {
+    function sessionDetails(deadline, minutes, attempt, rental) {
         function time(ms) { return Qt.formatTime(new Date(ms), "HH:mm") }
         var list = []
         if (deadline > 0) {
@@ -107,6 +186,11 @@ Page {
         }
         if (minutes > 0)
             list.push({label: qsTr("Thời lượng"), value: qsTr("%1 phút").arg(minutes)})
+        if (rental) {
+            list.push({label: qsTr("Giá"), value: priceText(rental.price)})
+            if (rental.status === "held")
+                list.push({label: qsTr("Đang giữ"), value: moneyText(rental.hold)})
+        }
         if (attempt)
             list.push({label: qsTr("Mã lần kết nối"), value: attempt.slice(0, 12)})
         return list
@@ -115,6 +199,12 @@ Page {
         clipboard.text = value
         clipboard.selectAll()
         clipboard.copy()
+    }
+    function offerOf(agent) {
+        for (var i = 0; i < offers.length; i++)
+            if (offers[i].agent === agent)
+                return offers[i]
+        return null
     }
     function offerName(agent) {
         for (var i = 0; i < offers.length; i++)
@@ -126,9 +216,11 @@ Page {
         return price > 0 ? qsTr("%1 đ/giờ").arg(Number(price).toLocaleString(Qt.locale("vi_VN"), "f", 0)) : qsTr("Miễn phí")
     }
     // 0 phút có nhiều lý do: chỉ nói "hết lượt" khi server báo đã dùng (hoặc server cũ không báo).
-    function trialText(minutes, trial) {
+    function trialText(minutes, trial, paid) {
         if (minutes > 0)
             return qsTr("Lượt thử %1 phút").arg(minutes)
+        if (paid)
+            return qsTr("Tính theo phút đã dùng")
         if (trial === "cleanup" || trial === "reserved")
             return qsTr("Lượt thử chờ dọn máy trước")
         return trial === "closed" || trial === "available" ? qsTr("Không có lượt ở máy này") : qsTr("Đã dùng hết lượt thử")
@@ -137,10 +229,21 @@ Page {
         return catalog === "ready" && index >= 0 && index < offers.length && offers[index].minutes > 0 &&
                (session === "none" || session === "expired")
     }
+    // Máy trước còn chờ dọn không cản thuê máy khác bằng tiền.
+    function canRent(offer) {
+        return catalog === "ready" && !!wallet && !!offer.paid && offer.price > 0 &&
+               ["none", "expired", "cleanup", "failed"].indexOf(session) >= 0
+    }
 
     function applyRemote(state, now) {
-        if (state.offers !== undefined)
+        if (state.offers !== undefined) {
             offers = state.offers
+            wallet = state.wallet || null
+        }
+        // Phiên trả tiền đang theo dõi vừa dừng (hết giờ, tự kết thúc, quản trị ngắt): hiện tiền đã trừ.
+        if (rental !== null && deadline > 0 && attempt === liveAttempt && attempt !== "" &&
+                (state.attempt !== attempt || ["active", "committing"].indexOf(state.status) < 0))
+            showReceipt(attempt, state.attempt === attempt && state.rental ? state.rental : null)
         if (state.trial !== undefined)
             trial = state.trial
         // Hết giờ thì giữ màn "Hết giờ thuê" tới khi người thuê bấm chọn máy khác, kể cả khi
@@ -155,6 +258,7 @@ Page {
             session = "none"
             attempt = ""
             liveAttempt = ""
+            rental = null
             deadline = 0
             available = false
             hasGrant = false
@@ -172,6 +276,7 @@ Page {
         pcName = state.agent
         minutes = state.minutes || 0
         attempt = state.attempt || ""
+        rental = state.rental || null
         if (["pending", "active", "arming", "committing"].indexOf(state.status) >= 0)
             liveAttempt = attempt
         deadline = state.deadline || 0
@@ -186,9 +291,17 @@ Page {
         return true
     }
 
+    function showReceipt(id, money) {
+        receiptAttempt = id
+        receiptTitle = pcTitle
+        receipt = money
+        liveAttempt = ""
+    }
     // Đóng màn "Hết giờ thuê" để về danh sách.
     function leaveEnded() {
         liveAttempt = ""
+        receiptAttempt = ""
+        receipt = null
         reload()
     }
     function confirmEnd() {
@@ -232,16 +345,50 @@ Page {
         pcName = offers[index].agent
         pcTitle = offers[index].name || pcName
         minutes = offers[index].minutes
+        rentMinutes = 0
+        startReserve()
+    }
+    function rentOffer(agent, duration) {
+        var offer = offerOf(agent)
+        if (!offer || !canRent(offer))
+            return
+        pcName = agent
+        pcTitle = offer.name || agent
+        minutes = duration
+        rentMinutes = duration
+        rentPrice = offer.price
+        startReserve()
+    }
+    function startReserve() {
         attempt = ""
+        rental = null
         deadline = 0
         session = "connecting"
         desktopRequested()
+    }
+    function openRent(agent) {
+        rentDialog.show(agent)
+    }
+    function openTopup(suggested) {
+        rentDialog.close()
+        topupDialog.show(suggested || 0)
     }
     function tick(now) {
         remaining = Math.max(0, Math.ceil((deadline - now) / 1000))
         if (remaining === 0) {
             session = "expired"
+            if (rental !== null && attempt !== "" && attempt === liveAttempt)
+                showReceipt(attempt, null)
         }
+    }
+    // Vừa rời stream. Nhớ hạn chốt lúc lên hình trước khi hỏi server, để server không trả lời thì vẫn
+    // còn màn phiên mà bấm Kết thúc hoặc chơi tiếp.
+    function streamClosed(end) {
+        if (end > 0) {
+            liveAttempt = attempt
+            streamEnded(end, Date.now())
+        }
+        reload()
     }
     function streamEnded(end, now) {
         if (end > 0) {
@@ -303,15 +450,23 @@ Page {
     PilotWelcome { app: pilot; anchors.fill: parent; visible: pilot.view === "welcome" }
     PilotOffers { app: pilot; anchors.fill: parent; visible: pilot.view === "offers" }
     PilotConnect { app: pilot; anchors.fill: parent; visible: pilot.view === "connect" }
+    PilotRent { id: rentDialog; app: pilot }
+    PilotWallet { id: topupDialog; app: pilot }
     PilotSession { app: pilot; anchors.fill: parent; visible: pilot.view === "session" || pilot.view === "ended" }
 
     Dialog {
         id: endDialog
         anchors.centerIn: parent
         modal: true
+        width: 440
         title: qsTr("Kết thúc phiên?")
         standardButtons: Dialog.Yes | Dialog.No
-        Label { text: qsTr("PC sẽ được trả ngay, thời gian còn lại không giữ được.") }
+        Label {
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: pilot.rental ? qsTr("PC sẽ được trả ngay. Bạn chỉ trả tiền cho số phút đã dùng, phần còn lại về ví.") :
+                                 qsTr("PC sẽ được trả ngay, thời gian còn lại không giữ được.")
+        }
         onAccepted: pilot.endRequested()
     }
 }

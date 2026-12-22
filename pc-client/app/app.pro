@@ -228,6 +228,7 @@ HEADERS += \
     backend/opensslutils.h \
     backend/computermanager.h \
     backend/pilotapi.h \
+    backend/pilotheartbeat.h \
     backend/pccloudclient.h \
     backend/pccloudendpoint.h \
     backend/pccloudtailscale.h \

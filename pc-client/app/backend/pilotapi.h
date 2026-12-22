@@ -6,6 +6,7 @@
 #include <QVariantMap>
 #include <memory>
 #include <atomic>
+#include "pilotheartbeat.h"
 
 class PilotApi : public QObject {
     Q_OBJECT
@@ -13,7 +14,19 @@ public:
     explicit PilotApi(QObject* parent = nullptr, QNetworkAccessManager* manager = nullptr);
     Q_INVOKABLE void loginDiscord();
     Q_INVOKABLE void cancelDiscord();
-    Q_INVOKABLE void request(QString action, QString token, QString attempt, QString agent = QString());
+    // minutes > 0 khi giữ máy trả tiền (action reserve).
+    Q_INVOKABLE void request(QString action, QString token, QString attempt, QString agent = QString(),
+                             int minutes = 0, double price = 0);
+    // Báo "Giữ máy": đã thoát stream nhưng vẫn muốn giữ PC (vẫn tính tiền).
+    Q_INVOKABLE void hold(QString token, QString attempt);
+    // Tiền đã trừ của một phiên trả tiền vừa dừng.
+    Q_INVOKABLE void loadReceipt(QString token, QString attempt);
+    Q_INVOKABLE void loadWallet(QString token);
+    Q_INVOKABLE void loadTopup(QString token);
+    Q_INVOKABLE void loadTopupQr(QString token, double amount);
+    // Phiên người thuê đã bấm Kết thúc mà chưa báo được server: nhớ qua lần mở app sau để gửi lại.
+    Q_INVOKABLE QString pendingEnd() const;
+    Q_INVOKABLE void setPendingEnd(QString attempt);
     // Nhớ đăng nhập (server giữ 30 ngày, trượt): token lưu DPAPI trong QSettings.
     Q_INVOKABLE QString savedLogin() const;
     Q_INVOKABLE void rememberLogin(QString token);
@@ -23,10 +36,17 @@ public:
     // SDL owns the UI thread during streaming. Submit the first frame on a worker.
     static void submitFrame(QString token, QString attempt,
                             std::shared_ptr<std::atomic<qint64>> result);
+    static void startHeartbeat(PilotHeartbeat& heartbeat, QString token, QString attempt);
 signals:
     void browserRequested(QUrl url);
     void discordFinished(QString token, QString error);
     void completed(QString action, QVariantMap state, int status);
+    void held(QString attempt, int status);
+    void receiptLoaded(QString attempt, QVariantMap rental, int status);
+    void walletLoaded(QVariantMap wallet);
+    void topupLoaded(QVariantMap topup, int status);
+    // source: data URL của ảnh, trống nếu không tải được.
+    void topupQrLoaded(double amount, QString source);
 private:
     void finishLogin(const QString& token, const QString& error);
     void acceptCallback();

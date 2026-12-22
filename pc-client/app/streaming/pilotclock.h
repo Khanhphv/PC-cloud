@@ -33,12 +33,13 @@ private:
 
 // Nhắc giờ thuê trong lúc stream (overlay chữ của stream). Chuỗi UTF-8 có dấu, overlay trạng thái dùng
 // font Be Vietnam Pro (overlaymanager.cpp). Hiện 10 giây khi còn 5 phút, hiện liên tục phút cuối,
-// và 5 giây khi người thuê bấm Ctrl+Alt+Shift+T.
+// và 5 giây khi người thuê bấm Ctrl+Alt+Shift+T. Mất đường tới PC Cloud thì báo 10 giây: hình đi thẳng
+// từ PC nên vẫn chơi tiếp được.
 class PilotReminder
 {
 public:
     // Gọi mỗi vòng lặp stream (ít nhất 1 lần/giây). Trả true khi chữ cần hiện đổi.
-    bool update(qint64 deadline, qint64 now, bool showRequested) {
+    bool update(qint64 deadline, qint64 now, bool showRequested, bool offline = false) {
         QByteArray next;
         if (deadline > 0) {
             const qint64 left = deadline > now ? (deadline - now + 999) / 1000 : 0;
@@ -46,10 +47,15 @@ public:
                 m_Warned = true;
                 m_ShowUntil = now + 10000;
             }
+            if (offline && !m_Offline)
+                m_OfflineUntil = now + 10000;
+            m_Offline = offline;
             if (showRequested)
                 m_ShowUntil = qMax(m_ShowUntil, now + 5000);
             if (left <= 60)
                 next = "Còn " + QByteArray::number(left) + " giây · hết giờ PC sẽ tự ngắt";
+            else if (offline && now < m_OfflineUntil)
+                next = "Mất kết nối tới PC Cloud · bạn vẫn chơi bình thường";
             else if (now < m_ShowUntil)
                 next = "Còn " + clock(left) + " · Ctrl+Alt+Shift+Q để thoát";
         }
@@ -70,6 +76,8 @@ public:
 
 private:
     bool m_Warned = false;
+    bool m_Offline = false;
+    qint64 m_OfflineUntil = 0;
     qint64 m_ShowUntil = 0;
     QByteArray m_Text;
 };

@@ -13,5 +13,5 @@ SOURCES += ../app/backend/pccloudclient.cpp ../app/backend/pccloudlogship.cpp
 DEFINES += PC_CLOUD_SERVER_URL=\\\"https://example.test\\\"
 DEFINES += PC_CLOUD_HEADSCALE_URL=\\\"https://headscale.example.test:8443\\\"
 
-HEADERS += ../app/backend/pilotapi.h
+HEADERS += ../app/backend/pilotapi.h ../app/backend/pilotheartbeat.h
 SOURCES += ../app/backend/pilotapi.cpp

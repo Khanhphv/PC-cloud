@@ -1,6 +1,6 @@
 # Kế hoạch: Thanh toán (ví nạp VietQR, thuê trả tiền, doanh thu chủ máy)
 
-> Trạng thái: **P1, P2 (2026-12-21) và P3–P5 (2026-12-22) xong**, P6–P7 chưa làm. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
+> Trạng thái: **P1, P2 (2026-12-21) và P3–P6 (2026-12-22) xong**, P7 chưa làm. App chưa build MSVC và chưa chạy trên Windows. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
 
 ## Context
 
@@ -133,7 +133,12 @@ Danh sách trả `{items, next}`, 50 dòng một trang; trang sau gọi `?before
   - Mỗi người chỉ được có 2 máy đã giữ rồi bỏ khi chưa lên hình mà chủ máy chưa dọn; máy thứ 3 trả 409 `too many PCs awaiting cleanup`. Để một ví nhỏ không khóa được cả đội máy.
   - Lịch sử lượt miễn phí chỉ có lần gần nhất ở mỗi máy, và mất khi thuê trả tiền chính máy đó.
   - Đồng hồ host chậm quá 2 phút thì không đọc được tín hiệu GPU mới, PC đó không thuê trả tiền được.
-- **App (P6):** nhịp báo phải chạy ở luồng nền như `PilotApi::submitFrame`, vì vòng lặp SDL chiếm luồng chính và Qt dừng xử lý trong lúc stream.
+- **App (P6, đã làm):**
+  - Nhịp 30 giây chạy ở luồng nền (`backend/pilotheartbeat.h`), vì vòng lặp SDL chiếm luồng chính và Qt dừng xử lý trong lúc stream. Hỏng 2 lần liên tiếp thì báo nhỏ 10 giây trên hình, không ngắt. Lượt miễn phí (409) và server cũ (404) thì tự thôi gửi.
+  - Thoát stream thì **màn phiên** chính là câu hỏi Kết thúc / Giữ máy / Chơi tiếp, không có hộp thoại riêng. Server không trả lời thì màn này vẫn còn và vẫn bấm Kết thúc được.
+  - Kết thúc được lưu xuống máy (`pccloud/pilotPendingEnd`) trước khi gửi, chỉ xóa khi server đã trả lời; app luôn gửi yêu cầu này trước khi hỏi trạng thái phiên.
+  - Phiên trả tiền dừng vì bất cứ lý do gì thì hiện biên nhận: phút đã dùng, tiền trừ, tiền về ví.
+  - Đang Giữ máy mà mất mạng lúc bấm Kết thúc thì tiền vẫn tính tới khi gửi được; app nói rõ điều này.
 - **Phải kiểm trên Windows thật trước khi bật:** Sunshine đang stream thì `enc_sessions` ≥ 1, thoát stream hoặc rút mạng khách thì về 0 sau bao lâu. Không đúng như vậy thì chỉ dựa vào nhịp của app để tính tiền, và tắt phần tự kết thúc.
 
 ## Các task

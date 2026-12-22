@@ -5,6 +5,7 @@
 ## 2026-12-22
 
 - **Review độc lập server P1–P4 (Opus) và đã sửa hết 7 mục:** số liệu GPU sai dạng từ một PC làm hỏng danh sách máy và kẹt tiền giữ (giờ tính lúc nhận, cột `metrics.encoding`); Giữ máy khi host chết không còn bị tính tiền; chủ máy đang quay màn hình thì không ngắt khách; lượt thử dùng được sau khi thuê trả tiền; tối đa 2 máy giữ-rồi-bỏ chưa dọn.
+- **P6 xong (Claude, `feat/payments`):** app có ví, nạp QR, chọn thời lượng, nhịp báo luồng nền, Giữ máy / Kết thúc (lưu lại khi mất mạng), biên nhận khi phiên dừng. Server cũ hoặc tắt thanh toán thì app như trước. Server thêm `rental.holding`. Chưa build MSVC.
 - **Review độc lập web P5 (Opus) và đã sửa hết 16 mục.** Nặng nhất: dán ID người B mà tiền vào ví người A (giờ gửi đúng chữ đang hiện). Còn lại: mất mạng rồi gửi lại không ghi tiền hai lần, dán "500,000" không còn thành 500 đ, ghi đã trả chủ máy phải tự nhập số đã chuyển, `/api/web/info` lỗi không còn bị coi là tắt thanh toán, chủ máy luôn có mục Doanh thu.
 - **P5 xong (Claude, `feat/payments`):** web có khu người thuê `/app/me` (ví, nạp QR, lịch sử), trang Tài chính của quản trị, trang Doanh thu của chủ máy, hoàn tiền trong khung phiên. Câu chữ và menu về tiền theo công tắc thanh toán (`/api/web/info` thêm `payments`).
 - **Người dùng đổi cách làm:** làm hết P5–P7 liền mạch, sau mỗi task một subagent review rồi sửa. Commit trên nhánh, chưa push, chưa merge.

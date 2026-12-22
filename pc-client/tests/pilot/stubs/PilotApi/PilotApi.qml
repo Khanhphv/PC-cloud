@@ -4,13 +4,30 @@ import ComputerManager 1.0
 QtObject {
     id: api
     property var requests: []
+    // Lời gọi phụ (ví, nạp tiền, giữ máy, biên nhận), tách khỏi requests để test cũ đọc last() như trước.
+    property var extras: []
     signal browserRequested(url url)
     signal discordFinished(string token, string error)
     signal completed(string action, var state, int status)
+    signal held(string attempt, int status)
+    signal receiptLoaded(string attempt, var rental, int status)
+    signal walletLoaded(var wallet)
+    signal topupLoaded(var topup, int status)
+    signal topupQrLoaded(double amount, string source)
     Component.onCompleted: ComputerManager.api = api
     function last() { return requests[requests.length - 1] }
-    function request(action, token, attempt, agent) { requests.push({action: action, attempt: attempt || "", agent: agent || ""}) }
-    function savedLogin() { return "" }
+    function count(name) { return extras.filter(function(call) { return call[0] === name }).length }
+    function request(action, token, attempt, agent, minutes, price) {
+        requests.push({action: action, attempt: attempt || "", agent: agent || "", minutes: minutes || 0, price: price || 0})
+    }
+    function hold(token, attempt) { extras.push(["hold", attempt]) }
+    function loadReceipt(token, attempt) { extras.push(["receipt", attempt]) }
+    function loadWallet(token) { extras.push(["wallet"]) }
+    function loadTopup(token) { extras.push(["topup"]) }
+    function loadTopupQr(token, amount) { extras.push(["qr", amount]) }
+    function pendingEnd() { return ComputerManager.pendingEnd }
+    function setPendingEnd(attempt) { ComputerManager.pendingEnd = attempt }
+    function savedLogin() { return ComputerManager.savedLogin }
     function rememberLogin(token) {}
     function forgetLogin() {}
     function logout(token) {}

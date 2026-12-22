@@ -8,6 +8,9 @@ Flickable {
     required property var app
     readonly property bool ended: app.view === "ended"
     readonly property bool running: app.deadline > 0
+    // Màn kết thúc của phiên trả tiền: hiện số tiền thay cho lời cảm ơn chung.
+    readonly property bool paidEnd: ended && app.receiptAttempt !== ""
+    readonly property bool paid: !ended && app.rental !== null
     readonly property bool wide: width >= 820
     contentHeight: body.height + 56
     clip: true
@@ -48,7 +51,7 @@ Flickable {
                     }
                     Label {
                         objectName: "sessionTitle"
-                        text: root.ended ? qsTr("Hết giờ thuê") : root.app.pcTitle
+                        text: root.paidEnd ? root.app.endedTitle(root.app.receipt) : root.ended ? qsTr("Hết giờ thuê") : root.app.pcTitle
                         font.pixelSize: 28
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
@@ -60,7 +63,11 @@ Flickable {
                         Layout.fillWidth: true
                     }
                     Label {
-                        text: root.ended ? qsTr("Cảm ơn bạn đã dùng PC Cloud! Phiên trên %1 đã đóng.").arg(root.app.pcTitle) :
+                        objectName: "sessionText"
+                        text: root.paidEnd ? root.app.receiptTitle + " · " + root.app.endedText(root.app.receipt) :
+                              root.ended ? qsTr("Cảm ơn bạn đã dùng PC Cloud! Phiên trên %1 đã đóng.").arg(root.app.pcTitle) :
+                              root.running && root.app.holding ? qsTr("Đang giữ máy và vẫn tính tiền theo phút. Không chơi nữa thì bấm Kết thúc phiên.") :
+                              root.running && root.paid ? qsTr("Không chơi nữa thì bấm Kết thúc phiên để dừng tính tiền ngay. Không chọn gì thì phiên tự kết thúc sau khoảng 10 phút, và chỉ tính tiền tới lúc bạn thoát stream.") :
                               root.running ? qsTr("Giờ vẫn chạy khi bạn thoát stream. Quay lại trước khi hết giờ để chơi tiếp.") :
                                              qsTr("PC đã sẵn sàng. Giờ thuê chỉ bắt đầu tính khi lên hình.")
                         color: "#c8c8c8"
@@ -93,6 +100,14 @@ Flickable {
                         highlighted: true
                         Layout.fillWidth: true
                         onClicked: root.app.reconnect(Date.now())
+                    }
+                    Button {
+                        objectName: "holdSession"
+                        visible: root.paid && root.running && !root.app.holding
+                        enabled: root.app.catalog === "ready"
+                        text: qsTr("Giữ máy (vẫn tính tiền)")
+                        Layout.fillWidth: true
+                        onClicked: root.app.holdRequested()
                     }
                     Button {
                         objectName: "endSession"
@@ -154,7 +169,8 @@ Flickable {
                     spacing: 10
                     Label { text: qsTr("Chi tiết phiên"); font.pixelSize: 16; font.weight: Font.DemiBold }
                     Repeater {
-                        model: root.app.sessionDetails(root.app.deadline, root.app.minutes, root.app.attempt)
+                        model: root.paidEnd ? root.app.sessionDetails(0, 0, root.app.receiptAttempt, root.app.receipt) :
+                                              root.app.sessionDetails(root.app.deadline, root.app.minutes, root.app.attempt, root.app.rental)
                         delegate: RowLayout {
                             required property var modelData
                             Layout.fillWidth: true
@@ -164,12 +180,13 @@ Flickable {
                     }
                     Button {
                         objectName: "copyAttempt"
-                        visible: root.app.attempt !== ""
+                        visible: copied !== ""
+                        readonly property string copied: root.paidEnd ? root.app.receiptAttempt : root.app.attempt
                         text: attemptCopied.running ? qsTr("Đã sao chép") : qsTr("Sao chép mã lần kết nối")
                         ToolTip.visible: hovered
                         ToolTip.text: qsTr("Gửi mã này cho quản trị khi cần hỗ trợ")
                         onClicked: {
-                            root.app.copyText(root.app.attempt)
+                            root.app.copyText(copied)
                             attemptCopied.restart()
                         }
                         Timer { id: attemptCopied; interval: 2000 }

@@ -156,6 +156,7 @@ export class Rentals {
     return {
       agent: rental.agent, status, price, minutes, hold, charged, refunded: rental.refunded, used_minutes: rental.used_minutes,
       started_at: rental.started_ms, ended_at: rental.ended_ms, end_reason: rental.end_reason,
+      holding: rental.holding === 1,
     };
   }
 

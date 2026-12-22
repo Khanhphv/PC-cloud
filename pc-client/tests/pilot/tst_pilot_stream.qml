@@ -188,6 +188,229 @@ Item {
             compare(page.catalog, "loading")
         }
 
+        // ---- Thuê trả tiền ----
+        readonly property var paidOffers: [{agent: "a", name: "Máy A", minutes: 0, price: 12000, paid: true, gpu: "RTX 5070", ram_mb: 32768, rtt_ms: 18}]
+        function money(available, held) { return {balance: available + (held || 0), held: held || 0, available: available} }
+        function rental(extra) {
+            return Object.assign({agent: "a", status: "held", price: 12000, minutes: 60, hold: 12000, charged: 0, refunded: 0,
+                                  used_minutes: 0, started_at: 1, ended_at: 0, end_reason: "", holding: false}, extra || {})
+        }
+        function paidList(available) {
+            page.reload()
+            answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(available)}, 200)
+        }
+        function playing(extra) {
+            return Object.assign({status: "active", agent: "a", name: "Máy A", minutes: 60, attempt: "id1", deadline: Date.now() + 3000000,
+                                  offers: [], trial: "used", wallet: money(8000, 12000), rental: rental()}, extra || {})
+        }
+        function openSession(extra) {
+            page.reload()
+            answer("", playing(extra), 200)
+            compare(page.view, "session")
+        }
+        // Hộp thoại nằm ở lớp phủ của cửa sổ, findChild(page) không thấy: tìm từ chính hộp thoại.
+        function inDialog(dialog, name) {
+            var item = findChild(findChild(page, dialog).contentItem.parent, name)
+            verify(item !== null, name)
+            return item
+        }
+
+        function test_oldServerOrPaymentsOffLooksTheSame() {
+            verify(!findChild(page, "walletBar").visible)
+            verify(findChild(page, "pilotPriceNote").visible)
+            compare(findChild(page, "play0").text, "Chơi ngay")
+            click("play0")
+            compare(api.last().minutes, 0, "lượt miễn phí không gửi thời lượng")
+        }
+
+        function test_rentChoosesDurationAndHoldsMoney() {
+            paidList(20000)
+            verify(findChild(page, "walletBar").visible)
+            verify(!findChild(page, "pilotPriceNote").visible)
+            compare(findChild(page, "play0").text, "Thuê máy")
+            click("play0")
+            var dialog = findChild(page, "rentDialog")
+            tryVerify(function() { return dialog.opened })
+            compare(dialog.cost, 12000)
+            verify(dialog.ready)
+            inDialog("rentDialog", "rent90").clicked()
+            compare(dialog.cost, 18000)
+            verify(dialog.ready)
+            inDialog("rentDialog", "rent120").clicked()
+            compare(dialog.missing, 4000)
+            verify(!inDialog("rentDialog", "confirmRent").enabled, "thiếu tiền thì không giữ máy")
+            // Giá đổi trong lúc hộp đang mở: tính lại theo giá mới.
+            page.lookupRequested()
+            answer("", {status: "empty", offers: [Object.assign({}, paidOffers[0], {price: 10000})], trial: "used", wallet: money(20000)}, 200)
+            compare(dialog.cost, 20000)
+            verify(dialog.ready)
+            inDialog("rentDialog", "confirmRent").clicked()
+            compare([api.last().action, api.last().agent, api.last().minutes, api.last().price], ["reserve", "a", 120, 10000])
+            compare(page.view, "connect")
+            answer("reserve", {status: "arming", agent: "a", name: "Máy A", minutes: 120, attempt: "id1", deadline: 0,
+                               rental: rental({minutes: 120, hold: 20000, started_at: 0})}, 200)
+            tryVerify(function() { return !dialog.visible })
+            click("cancelConnect")
+            answer("cancel", {status: "cleanup", agent: "a", name: "Máy A", attempt: "id1", deadline: 0,
+                              rental: rental({status: "released", started_at: 0, end_reason: "cancel"})}, 200)
+            compare(page.view, "offers")
+            verify(page.notice.indexOf("không trừ tiền") > 0, page.notice)
+        }
+
+        function test_rentRefusalsExplainWhy_data() {
+            return [
+                {tag: "thiếu tiền", status: 402, error: "insufficient balance", text: "Ví không đủ tiền"},
+                {tag: "giá đổi", status: 409, error: "price changed", text: "Giá của máy vừa đổi"},
+                {tag: "giữ rồi bỏ", status: 409, error: "too many PCs awaiting cleanup", text: "giữ 2 máy"}
+            ]
+        }
+        function test_rentRefusalsExplainWhy(data) {
+            paidList(20000)
+            page.rentOffer("a", 60)
+            answer("reserve", {error: data.error}, data.status)
+            answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(20000)}, 200)
+            compare(page.view, "offers")
+            verify(findChild(page, "offersNotice").text.indexOf(data.text) >= 0, page.notice)
+            verify(findChild(page, "play0").enabled)
+        }
+
+        function test_topupShowsArrivedMoney() {
+            paidList(5000)
+            page.openRent("a")
+            inDialog("rentDialog", "rentTopup").clicked()
+            var dialog = findChild(page, "topupDialog")
+            tryVerify(function() { return dialog.opened })
+            compare(api.count("topup"), 1)
+            verify(!inDialog("topupDialog", "showQr").enabled)
+            api.topupLoaded({bank: "MB", account: "0123", account_name: "PC CLOUD", code: "PCCABCDEFGH", min: 10000, max: 20000000}, 200)
+            compare(dialog.amount, 10000, "thiếu 7.000 đ nhưng mức nạp tối thiểu là 10.000 đ")
+            verify(dialog.valid)
+            inDialog("topupDialog", "topupAmount").text = "7000"
+            verify(!dialog.valid)
+            inDialog("topupDialog", "topupAmount").text = "50,000"
+            verify(dialog.valid)
+            inDialog("topupDialog", "showQr").clicked()
+            compare(api.extras[api.extras.length - 1], ["qr", 50000])
+            verify(page.qrLoading)
+            api.topupQrLoaded(20000, "data:cũ")
+            compare(page.qrSource, "", "ảnh của số tiền đã đổi thì bỏ")
+            api.topupQrLoaded(50000, "")
+            verify(!page.qrLoading, "không có ảnh thì vẫn chép tay được")
+            tryVerify(function() { return api.count("wallet") > 0 }, 6000)
+            api.walletLoaded(money(55000))
+            compare(dialog.received, 50000)
+            verify(inDialog("topupDialog", "topupReceived").visible)
+            api.walletLoaded(money(55000))
+            compare(dialog.received, 50000)
+            dialog.close()
+        }
+
+        function test_leavingStreamOffersHoldOrEnd() {
+            openSession()
+            verify(findChild(page, "sessionText").text.indexOf("tự kết thúc sau khoảng 10 phút") > 0)
+            click("holdSession")
+            compare(api.extras, [["hold", "id1"]])
+            api.held("id1", 0)
+            verify(page.notice.indexOf("Chưa báo được") === 0)
+            verify(findChild(page, "holdSession").visible, "server chưa nhận thì chưa coi là đang giữ")
+            api.held("id1", 200)
+            verify(!findChild(page, "holdSession").visible)
+            verify(findChild(page, "sessionText").text.indexOf("vẫn tính tiền") > 0)
+        }
+
+        function test_endShowsWhatWasCharged() {
+            openSession()
+            page.endRequested()
+            compare(ComputerManager.pendingEnd, "id1")
+            answer("end", {status: "expired", agent: "a", attempt: "id1", deadline: 1, rental: rental({end_reason: "end", ended_at: 2})}, 200)
+            compare(ComputerManager.pendingEnd, "")
+            compare(page.view, "ended")
+            compare(findChild(page, "sessionTitle").text, "Đã kết thúc phiên")
+            verify(findChild(page, "sessionText").text.indexOf("Đang chốt tiền") > 0)
+            answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(8000, 12000)}, 200)
+            compare(page.view, "ended", "danh sách tải xong không được che mất biên nhận")
+            tryVerify(function() { return api.count("receipt") > 0 })
+            api.receiptLoaded("id1", rental({status: "settled", charged: 4200, used_minutes: 21, end_reason: "end"}), 200)
+            verify(findChild(page, "sessionText").text.indexOf("Đã trừ 4.200 đ cho 21 phút") > 0)
+            compare(api.count("wallet"), 1)
+            click("leaveEnded")
+            answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(15800)}, 200)
+            compare(page.view, "offers")
+        }
+
+        function test_sessionClosedByServerShowsReceipt() {
+            openSession()
+            page.lookupRequested()
+            answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(15800)}, 200)
+            compare(page.view, "ended")
+            api.receiptLoaded("id1", rental({status: "settled", charged: 4200, used_minutes: 21, end_reason: "lost"}), 200)
+            compare(findChild(page, "sessionTitle").text, "Phiên đã tự kết thúc")
+            compare(findChild(page, "copyAttempt").copied, "id1")
+            page.leaveEnded()
+            answer("", {status: "expired", agent: "a", attempt: "id1", deadline: 1, offers: paidOffers, wallet: money(15800),
+                        rental: rental({status: "settled"})}, 200)
+            compare(page.view, "offers", "đã xem rồi thì không hiện lại")
+        }
+
+        function test_timeUpShowsReceipt() {
+            openSession()
+            page.tick(page.deadline)
+            compare(page.view, "ended")
+            compare(page.receiptAttempt, "id1")
+            api.receiptLoaded("id1", {}, 403)
+            compare(page.receipt.status, "unknown", "không đọc được thì nói rõ, không quay mãi")
+        }
+
+        function test_serverUnreachableKeepsSession() {
+            openSession()
+            root.pushed = []
+            page.streamClosed(page.deadline)
+            answer("", {}, 0)
+            compare(page.view, "session")
+            verify(findChild(page, "endSession").enabled, "mất mạng vẫn bấm Kết thúc được")
+            verify(page.notice.indexOf("Mất kết nối") === 0)
+            click("resumeSession")
+            answer("resume", {}, 503)
+            compare(page.view, "session")
+            // Lần thuê đầu: app chỉ biết hạn từ stream, chưa kịp hỏi server.
+            page.deadline = 0
+            page.session = "connecting"
+            page.streamClosed(Date.now() + 60000)
+            answer("", {}, 0)
+            compare(page.view, "session")
+        }
+
+        function test_endWhileOfflineIsSentLater() {
+            openSession()
+            page.endRequested()
+            answer("end", {}, 0)
+            compare(ComputerManager.pendingEnd, "id1")
+            compare(page.view, "offers")
+            verify(page.notice.indexOf("Tiền chỉ tính tới lúc bạn thoát stream") > 0, page.notice)
+            // Bấm Thử lại cũng gửi Kết thúc trước, không hiện lại phiên.
+            click("retryOffers")
+            compare([api.last().action, api.last().attempt], ["end", "id1"])
+            answer("end", {}, 503)
+            // Mở lại app: gửi tiếp.
+            ComputerManager.savedLogin = "token"
+            var reopened = createTemporaryObject(fixture, root)
+            var second = ComputerManager.api
+            compare([second.last().action, second.last().attempt], ["end", "id1"])
+            second.completed("end", {status: "expired", agent: "a", attempt: "id1", deadline: 1, name: "Máy A",
+                                     rental: rental({status: "settled", charged: 200, used_minutes: 1, end_reason: "end"})}, 200)
+            compare(ComputerManager.pendingEnd, "")
+            compare(second.last().action, "")
+            compare(reopened.view, "ended")
+        }
+
+        function test_endAlreadyClosedIsNotRetried() {
+            openSession()
+            page.endRequested()
+            answer("end", {error: "stale attempt"}, 409)
+            compare(ComputerManager.pendingEnd, "")
+            compare(page.view, "ended")
+        }
+
         function test_readinessShowsOnlyMeasuredValues() {
             page.logoutRequested()
             compare(page.view, "welcome")

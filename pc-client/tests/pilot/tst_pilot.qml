@@ -167,6 +167,30 @@ TestCase {
         verify(!page.canPlay(1), "đang có phiên thì không giữ PC khác")
     }
 
+    function test_rentalMoneyText() {
+        compare(page.rentalCost(12000, 90), 18000)
+        compare(page.rentalCost(10000, 50), 8334, "lẻ thì làm tròn lên như server")
+        compare(page.durationText(30), "30 phút")
+        compare(page.durationText(60), "1 giờ")
+        compare(page.durationText(90), "1 giờ 30 phút")
+        compare(page.moneyText(1234567), "1.234.567 đ")
+        compare(page.parseAmount("500000"), 500000)
+        compare(page.parseAmount("500,000 VND"), 500000)
+        compare(page.parseAmount("1.500.000 đ"), 1500000)
+        compare(page.parseAmount("1,5"), 0)
+        compare(page.parseAmount("-5000"), 0)
+        compare(page.parseAmount(""), 0)
+        compare(page.trialText(0, "used", true), "Tính theo phút đã dùng")
+        compare(page.trialText(10, "available", true), "Lượt thử 10 phút")
+        var settled = {status: "settled", hold: 12000, charged: 4200, used_minutes: 21, end_reason: "end"}
+        compare(page.endedText(settled), "Đã trừ 4.200 đ cho 21 phút. 7.800 đ chưa dùng đã về ví.")
+        compare(page.endedText({status: "settled", hold: 12000, charged: 12000, used_minutes: 60, end_reason: "expired"}), "Đã trừ 12.000 đ cho 60 phút.")
+        compare(page.endedText({status: "released", hold: 12000}), "Không trừ tiền. 12.000 đ đã về ví.")
+        compare(page.endedText({status: "held"}), "Đang chốt tiền…")
+        compare(page.endedText(null), "Đang chốt tiền…")
+        verify(page.endedText(Object.assign({}, settled, {end_reason: "lost"})).indexOf("chỉ tính tới lúc bạn rời máy") > 0)
+    }
+
     function test_sortOffers() {
         var list = [{rtt_ms: null, price: 2}, {rtt_ms: 40, price: 3}, {rtt_ms: 12, price: 3}, {price: 1}]
         compare(page.sortedOrder(list, "ping"), [2, 1, 0, 3])

@@ -162,6 +162,7 @@ signals:
 private:
     PilotClock m_PilotClock;
     PilotReminder m_PilotReminder;
+    PilotHeartbeat m_PilotHeartbeat;
     std::atomic_bool m_PilotShowTime{false};
     // Overlay trạng thái ghép nhắc giờ pilot + cảnh báo mạng (cảnh báo mạng đến từ thread của
     // moonlight-common-c): hai nguồn không tắt/ghi đè lẫn nhau.

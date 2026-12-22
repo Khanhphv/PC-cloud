@@ -13,6 +13,8 @@
 #include "autoupdatechecker.h"
 #include <QNetworkReply>
 #include <QTimer>
+#include <QElapsedTimer>
+#include <QThreadPool>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -112,6 +114,110 @@ private slots:
         QCOMPARE(network.operations.last(), QNetworkAccessManager::PostOperation);
         QCOMPARE(network.urls.last().query(), "attempt=id&agent=host");
         QCOMPARE(completed.takeFirst().at(2).toInt(), 410);
+        // Server cũ và lượt miễn phí: không được có thêm tham số tiền.
+        network.responses.insert(path + "/reserve", {409, "price changed\n"});
+        api.request("reserve", token, "", "host");
+        QTRY_COMPARE(completed.size(), 1);
+        QCOMPARE(network.urls.last().query(), "agent=host");
+        completed.clear();
+        api.request("reserve", token, "", "host", 90, 12000000);
+        QTRY_COMPARE(completed.size(), 1);
+        QCOMPARE(network.urls.last().query(), "agent=host&minutes=90&price=12000000");
+        QCOMPARE(completed.last().at(1).toMap().value("error").toString(), "price changed");
+    }
+
+    void pilotWalletAndTopup()
+    {
+        MockNetwork network;
+        PilotApi api(nullptr, &network);
+        const QString token(64, 'b');
+        QSignalSpy wallet(&api, &PilotApi::walletLoaded), topup(&api, &PilotApi::topupLoaded), qr(&api, &PilotApi::topupQrLoaded);
+        network.responses.insert("/api/v1/pilot/wallet", {200, R"({"balance":50000,"held":0,"available":50000})"});
+        api.loadWallet(token);
+        QTRY_COMPARE(wallet.size(), 1);
+        QCOMPARE(wallet.last().at(0).toMap().value("available").toInt(), 50000);
+        QCOMPARE(network.tokens.last(), "Bearer " + token.toLatin1());
+        // Tắt thanh toán hoặc mất mạng: giữ số cũ, không báo ví trống.
+        network.responses.insert("/api/v1/pilot/wallet", {404, "payments disabled"});
+        api.loadWallet(token);
+        QTest::qWait(20);
+        QCOMPARE(wallet.size(), 1);
+        network.responses.insert("/api/v1/payments/topup", {200, R"({"code":"PCCABCDEFGH","min":10000})"});
+        api.loadTopup(token);
+        QTRY_COMPARE(topup.size(), 1);
+        QCOMPARE(topup.last().at(0).toMap().value("code").toString(), "PCCABCDEFGH");
+        network.responses.insert("/api/v1/payments/topup/qr", {200, QByteArray("\x89PNG-data")});
+        api.loadTopupQr(token, 20000000);
+        QTRY_COMPARE(qr.size(), 1);
+        QCOMPARE(network.urls.last().query(), "amount=20000000");
+        QCOMPARE(qr.last().at(1).toString(), "data:image/png;base64," + QString::fromLatin1(QByteArray("\x89PNG-data").toBase64()));
+        network.responses.insert("/api/v1/payments/topup/qr", {200, "<html>"});
+        api.loadTopupQr(token, 50000);
+        QTRY_COMPARE(qr.size(), 2);
+        QCOMPARE(qr.last().at(1).toString(), QString());
+        QSignalSpy receipt(&api, &PilotApi::receiptLoaded);
+        network.responses.insert("/api/v1/pilot/session", {200, R"({"attempt":"id","rental":{"status":"settled","charged":4200}})"});
+        api.loadReceipt(token, "id");
+        QTRY_COMPARE(receipt.size(), 1);
+        QCOMPARE(network.urls.last().query(), "attempt=id");
+        QCOMPARE(receipt.last().at(1).toMap().value("charged").toInt(), 4200);
+        api.loadReceipt(token, "other");
+        QTRY_COMPARE(receipt.size(), 2);
+        QVERIFY2(receipt.last().at(1).toMap().isEmpty(), "trả lời về phiên khác thì không nhận nhầm tiền");
+        QSignalSpy held(&api, &PilotApi::held);
+        network.responses.insert("/api/v1/pilot/session/alive", {200, "{}"});
+        api.hold(token, "id");
+        QTRY_COMPARE(held.size(), 1);
+        QCOMPARE(network.urls.last().query(), "attempt=id&state=holding");
+        QCOMPARE(held.last().at(1).toInt(), 200);
+    }
+
+    void pilotHeartbeatKeepsGoingUntilTheSessionEnds()
+    {
+        std::atomic<int> status{200}, sent{0};
+        PilotHeartbeat beat;
+        QVERIFY(!beat.started());
+        const auto connect = [&] { return PilotHeartbeat::Send([&] { ++sent; return status.load(); }); };
+        beat.start(connect, 5, 5);
+        QVERIFY(beat.started());
+        QTRY_VERIFY(sent >= 3);
+        QVERIFY(!beat.offline());
+        status = 0;
+        QTRY_VERIFY(beat.offline());
+        status = 503;
+        QTest::qWait(20);
+        QVERIFY(beat.offline());
+        status = 200;
+        QTRY_VERIFY(!beat.offline());
+        // Server báo phiên đã dừng: thôi gửi, không coi là mất mạng.
+        status = 410;
+        QTest::qWait(30);
+        int before = sent;
+        QTest::qWait(30);
+        QCOMPARE(sent.load(), before);
+        QVERIFY(!beat.offline());
+        // Dừng lúc đang chờ nhịp sau thì không phải đợi hết chu kỳ.
+        status = 200;
+        beat.start(connect, 60000, 60000);
+        QTRY_COMPARE(sent.load(), before + 1);
+        QElapsedTimer timer;
+        timer.start();
+        beat.stop();
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(1000));
+        QVERIFY(timer.elapsed() < 1000);
+        QVERIFY(!beat.started());
+    }
+
+    void pendingEndSurvivesRestart()
+    {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("PcCloudEndTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        PilotApi().setPendingEnd("id1");
+        QCOMPARE(PilotApi().pendingEnd(), QString("id1"));
+        PilotApi().setPendingEnd("");
+        QCOMPARE(PilotApi().pendingEnd(), QString());
     }
 
     void pilotSelectsOnlyUnambiguousDesktop()
@@ -207,6 +313,19 @@ private slots:
         PilotReminder reconnect;
         QVERIFY(reconnect.update(end, end - 200000, false));
         QCOMPARE(reconnect.text(), QByteArray("Còn 3:20 · Ctrl+Alt+Shift+Q để thoát"));
+
+        const QByteArray lost("Mất kết nối tới PC Cloud · bạn vẫn chơi bình thường");
+        PilotReminder offline;
+        QVERIFY(offline.update(end, end - 600000, false, true));
+        QCOMPARE(offline.text(), lost);
+        QVERIFY(!offline.update(end, end - 595000, false, true));
+        QVERIFY(offline.update(end, end - 589000, false, true));
+        QVERIFY2(offline.text().isEmpty(), "chỉ báo 10 giây, không che màn hình mãi");
+        QVERIFY(!offline.update(end, end - 588000, false, false));
+        QVERIFY(offline.update(end, end - 587000, false, true));
+        QCOMPARE(offline.text(), lost);
+        QVERIFY(offline.update(end, end - 50000, false, true));
+        QVERIFY2(offline.text().startsWith("Còn 50 giây"), "phút cuối vẫn ưu tiên đếm giờ");
     }
     void headscaleLoginRequiresKeyForConfiguredOrigin();
     void headscaleReusesOnlySignedInProfileForConfiguredOrigin();
