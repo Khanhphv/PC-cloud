@@ -6,8 +6,10 @@
   "Lịch sử thay đổi" cuối file. Giữ Markdown đơn giản (heading, list, bảng) để Qt `Text.MarkdownText` render được.
   App chỉ so `Phiên bản` (không xem `Áp dụng từ`): bản mới lên server là app bắt đồng ý ngay, nên chỉ merge
   bản mới ĐÚNG ngày áp dụng và báo trước ít nhất 7 ngày qua Discord/web (mục 10 hứa vậy).
-  Comment HTML này bị server cắt bỏ trước khi phát. Những chỗ trong [NGOẶC VUÔNG] là thông tin pháp
-  nhân/liên hệ cần người vận hành điền trước khi công bố.
+  Comment HTML này bị server cắt bỏ trước khi phát.
+  Tạm bỏ khỏi văn bản vì chưa có thông tin (người dùng quyết 2026-12-23), có thì bổ sung rồi tăng phiên bản:
+  tên đơn vị vận hành, email hỗ trợ, link mời Discord (đoạn mở đầu); kỳ trả tiền chủ máy (mục 4.3).
+  Link mã nguồn ở mục 7 là nghĩa vụ GPL-3.0: repo chuyển sang riêng tư hoặc đổi chỗ thì phải sửa link.
 -->
 
 # Điều khoản sử dụng PC Cloud
@@ -18,7 +20,7 @@ PC Cloud là nền tảng cho thuê máy tính chơi game từ xa: **người th
 
 Bạn chấp nhận toàn bộ Điều khoản này khi đăng nhập hoặc tiếp tục dùng web `pc-gaming.cloud`, app PC Cloud, agent và biểu tượng khay hệ thống PC Cloud trên PC cho thuê (gọi chung là **Dịch vụ**). Không đồng ý thì xin đừng dùng Dịch vụ.
 
-Đơn vị vận hành: **[Tên cá nhân/pháp nhân vận hành]**, liên hệ qua **[email hỗ trợ]** hoặc máy chủ Discord **[link mời]** (gọi là **PC Cloud** hoặc **chúng tôi**).
+Trong văn bản này, **PC Cloud** hoặc **chúng tôi** là đơn vị vận hành Dịch vụ.
 
 ---
 
@@ -82,7 +84,7 @@ Bạn tự chịu trách nhiệm với tài khoản game, dữ liệu, giao dị
 
 ### 4.3 Doanh thu
 - Mỗi phiên trả tiền ghi cho bạn `tiền đã trừ của khách − phí nền tảng`. **Phí nền tảng** là tỷ lệ phần trăm hiện trên trang Doanh thu tại lúc khách giữ máy (hiện mặc định 1%); phí mới chỉ áp cho phiên giữ máy từ lúc đổi.
-- PC Cloud **chuyển khoản tay** cho bạn theo định kỳ **[hằng tháng / khi đủ 200.000 đ]** vào tài khoản ngân hàng bạn cung cấp, rồi ghi nhận trên trang Doanh thu. Hệ thống không tự chuyển tiền.
+- PC Cloud **chuyển khoản tay** cho bạn theo từng đợt vào tài khoản ngân hàng bạn cung cấp, rồi ghi nhận trên trang Doanh thu. Hệ thống không tự chuyển tiền.
 - Phiên bị hoàn tiền cho khách (lỗi PC, gian lận, khiếu nại được chấp nhận) thì phần của bạn bị trừ theo đúng tỷ lệ; đã trả rồi thì trừ dần vào các phiên sau.
 - Bạn tự kê khai và nộp thuế thu nhập (nếu có) theo pháp luật Việt Nam cho khoản tiền nhận được. Chúng tôi có thể yêu cầu thông tin định danh, mã số thuế trước khi trả tiền khi pháp luật đòi hỏi.
 
@@ -115,11 +117,11 @@ Những điều chúng tôi **không** làm:
 - Không bán hay chia sẻ dữ liệu cho bên thứ ba. Dữ liệu đi qua: Discord (đăng nhập), nhà cung cấp dịch vụ nhận thông báo giao dịch ngân hàng (SePay), AWS (máy chủ đặt tại Singapore), nơi lưu bản sao lưu dự phòng (riêng tư, chỉ quản trị truy cập).
 - Chủ máy không thấy danh tính người thuê; người thuê không thấy danh tính chủ máy. Quản trị thấy cả hai để xử lý khiếu nại.
 
-Bạn có quyền xem, yêu cầu sửa hoặc xóa dữ liệu cá nhân qua kênh liên hệ ở đầu văn bản. Dữ liệu sổ cái và giao dịch được giữ lại theo nghĩa vụ kế toán kể cả khi bạn xóa tài khoản.
+Bạn có quyền xem, yêu cầu sửa hoặc xóa dữ liệu cá nhân bằng cách liên hệ quản trị PC Cloud. Dữ liệu sổ cái và giao dịch được giữ lại theo nghĩa vụ kế toán kể cả khi bạn xóa tài khoản.
 
 ## 7. Phần mềm
 
-- App PC Cloud (client) được phát triển từ **Moonlight** (moonlight-qt, giấy phép GPL-3.0). Mã nguồn kèm các sửa đổi của chúng tôi có tại **[link kho mã nguồn]**. Agent, tray và máy chủ là phần mềm của PC Cloud; Sunshine trên PC là bản có vá của PC Cloud.
+- App PC Cloud (client) được phát triển từ **Moonlight** (moonlight-qt, giấy phép GPL-3.0). Mã nguồn kèm các sửa đổi của chúng tôi có tại [github.com/Khanhphv/PC-cloud](https://github.com/Khanhphv/PC-cloud). Agent, tray và máy chủ là phần mềm của PC Cloud; Sunshine trên PC là bản có vá của PC Cloud.
 - Agent trên PC cho thuê **tự cập nhật** bản đã ký số bởi PC Cloud; app PC Cloud tự kiểm tra và tải bản mới, cài khi bạn xác nhận. Bạn có thể gỡ bất cứ lúc nào; gỡ agent khi đang có phiên thuê bị xem như tắt máy giữa phiên (mục 4.2).
 - Bạn không được sửa, dịch ngược phần máy chủ, giả mạo agent/app hay dùng API của Dịch vụ ngoài những gì app chính thức làm, trừ phần mã nguồn mở theo giấy phép của nó.
 
@@ -142,7 +144,7 @@ Chúng tôi có thể sửa Điều khoản này. Bản mới hiện trên web v
 
 ## 11. Luật áp dụng và giải quyết tranh chấp
 
-Điều khoản này theo **pháp luật Việt Nam**. Có vướng mắc, liên hệ chúng tôi trước qua kênh ở đầu văn bản; chúng tôi trả lời trong 7 ngày làm việc. Không thỏa thuận được thì đưa ra tòa án có thẩm quyền tại Việt Nam.
+Điều khoản này theo **pháp luật Việt Nam**. Có vướng mắc, liên hệ quản trị PC Cloud trước; chúng tôi trả lời trong 7 ngày làm việc. Không thỏa thuận được thì đưa ra tòa án có thẩm quyền tại Việt Nam.
 
 ---
 
