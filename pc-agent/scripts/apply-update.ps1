@@ -22,6 +22,13 @@ if ($Schedule) {
     Start-ScheduledTask -TaskName $updateTask
     return
 }
+# Dung het moi ban dang chay roi moi mo lai. Trigger lap moi phut co the da mo agent (cu hoac moi) ngay
+# truoc do, khi ay Start-ScheduledTask bi IgnoreNew bo qua ma khong bao loi va ban cu chay tiep.
+function Restart-Agent {
+    Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 20 -and (Get-ScheduledTask -TaskName $task).State -eq 'Running'; $i++) { Start-Sleep -Milliseconds 500 }
+    Start-ScheduledTask -TaskName $task
+}
 $swapped = $false
 $confirmed = $false
 try {
@@ -31,7 +38,7 @@ try {
     [IO.File]::WriteAllText($pending, [string]$Job)
     [IO.File]::Replace($Stage, $exe, $backup)
     $swapped = $true
-    Start-ScheduledTask -TaskName $task
+    Restart-Agent
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
     while ([DateTime]::UtcNow -lt $deadline) {
         if ((Test-Path -LiteralPath $ready) -and ([IO.File]::ReadAllText($ready).Trim() -eq [string]$Job)) {
@@ -56,11 +63,11 @@ try {
             } catch { Start-Sleep -Seconds 1 }
         }
         if (!$restored) { throw 'Could not restore previous agent executable' }
-        # The one-minute restart trigger may have relaunched the rejected build before the swap.
-        Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+        Restart-Agent
         Remove-Item $rejected -Force -ErrorAction SilentlyContinue
+    } else {
+        Start-ScheduledTask -TaskName $task
     }
-    Start-ScheduledTask -TaskName $task
 } finally {
     Remove-Item $ready, $pending, $Stage, $PSCommandPath -Force -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $updateTask -Confirm:$false -ErrorAction SilentlyContinue

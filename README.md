@@ -42,7 +42,7 @@ Cần tài khoản Administrator trên máy và một tài khoản Discord. Khô
 
 Bộ cài tự tải agent và tray của đúng bản đó và kiểm SHA-256 trước khi cài. Sau đó nó:
 - Cài agent vào `C:\Program Files\PC Cloud Agent\`.
-- Tạo scheduled task `pc-agent` (quyền cao nhất) và `pc-cloud-tray` (quyền user), chạy khi đăng nhập Windows.
+- Tạo scheduled task `pc-agent` (quyền cao nhất) và `pc-cloud-tray` (quyền user), chạy khi đăng nhập Windows; `pc-agent` còn tự chạy lại trong khoảng 1 phút nếu bị crash.
 - Khởi động ngay cả hai. Agent tự cài Sunshine bản vá pilot; icon PC Cloud hiện ở khay hệ thống.
 
 Lỡ đóng trình duyệt: bấm icon PC Cloud ở khay → **Kích hoạt PC (đăng nhập Discord)**.
@@ -52,7 +52,7 @@ Lỡ đóng trình duyệt: bấm icon PC Cloud ở khay → **Kích hoạt PC (
 - **Đổi server:** tải `pc-agent-windows-x64.exe`, `pc-cloud-tray.exe`, `install-release.ps1` vào cùng thư mục, rồi trong PowerShell Admin chạy `powershell -ExecutionPolicy Bypass -File .\install-release.ps1 -Server wss://<server>/ws`.
 - **Log:** `C:\Program Files\PC Cloud Agent\agent.log`.
 - **Gỡ cài đặt:** Settings → Apps → **PC Cloud Agent** → Uninstall, rồi bấm **Gỡ máy** trên trang Chủ máy. Bộ gỡ dọn task, rule firewall và thư mục cài, và hỏi trước khi gỡ Sunshine, Tailscale. Đang có phiên thuê thì nó từ chối gỡ. Giữ lại Sunshine thì phải đặt lại mật khẩu trang quản trị bằng `sunshine.exe --creds <user> <mật khẩu>`, vì mật khẩu cũ do agent tạo và đã xóa. Log: `%TEMP%\pc-cloud-uninstall.log`.
-- **Agent bị tắt hoặc crash** thì Windows tự mở lại trong khoảng 1 phút. Muốn dừng hẳn: tắt task `pc-agent` trong Task Scheduler.
+- **Agent bị tắt hoặc crash** thì Windows tự mở lại trong khoảng 1 phút. Muốn dừng hẳn: tắt (Disable) task `pc-agent` trong Task Scheduler, bấm End thôi thì một phút sau nó chạy lại.
 
 ## Dành cho người phát triển
 

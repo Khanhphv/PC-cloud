@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRotateLog(t *testing.T) {
@@ -33,5 +34,20 @@ func TestRotateLog(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path + ".1"); string(b) != "12345" {
 		t.Fatalf("bản cũ phải là log vừa đổi tên, có %q", b)
+	}
+}
+
+func TestRecentStampSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stamp")
+	now := time.Now()
+	if recent(path, time.Hour, now) {
+		t.Fatal("chưa có mốc thì không phải vừa làm")
+	}
+	touch(path)
+	if !recent(path, time.Hour, now) || recent(path, time.Hour, now.Add(2*time.Hour)) {
+		t.Fatal("mốc phải còn hiệu lực trong đúng khoảng đã cho")
+	}
+	if recent(path, time.Hour, now.Add(-time.Hour)) {
+		t.Fatal("mốc ở tương lai phải bị bỏ qua")
 	}
 }

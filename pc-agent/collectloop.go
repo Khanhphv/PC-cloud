@@ -45,10 +45,14 @@ func metricsLoop(ctx context.Context, agentID string, ob *outbox, pings *pingSta
 	}
 }
 
+// startupNetTestGap: vừa đo mạng trong khoảng này thì bỏ lần đo lúc khởi động.
+const startupNetTestGap = 10 * time.Minute
+
 func netLoop(ctx context.Context, agentID string, ob *outbox, every time.Duration,
-	stunServers []string, doSpeedtest bool, trigger <-chan string) {
+	stunServers []string, doSpeedtest bool, trigger <-chan string, stamp string) {
 
 	run := func(reason string) {
+		touch(stamp)
 		log.Printf("test mạng (%s)...", reason)
 		nt := collect.RunNetworkTest(ctx, reason, stunServers, doSpeedtest)
 		log.Printf("mạng: ip=%s isp=%s nat=%s down=%.1f up=%.1f Mbps ping=%.1fms",
@@ -59,7 +63,10 @@ func netLoop(ctx context.Context, agentID string, ob *outbox, every time.Duratio
 	// lần đầu chạy sau 30s để máy ổn định
 	select {
 	case <-time.After(30 * time.Second):
-		run("startup")
+		// Agent crash liên tục được Windows mở lại mỗi phút: không để mỗi lần mở lại là một speedtest.
+		if !recent(stamp, startupNetTestGap, time.Now()) {
+			run("startup")
+		}
 	case <-ctx.Done():
 		return
 	}

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"time"
 )
 
 func exeDir() string {
@@ -131,3 +132,16 @@ func splitCSV(s string) []string {
 }
 
 func r1(f float64) float64 { return math.Round(f*10) / 10 }
+
+// touch ghi mốc "vừa làm" ra file để nhớ qua lần agent khởi động lại; recent hỏi mốc đó còn mới không.
+// Mốc ở tương lai (đồng hồ vừa bị chỉnh lùi) coi như không có.
+func touch(path string) { _ = os.WriteFile(path, nil, 0o644) }
+
+func recent(path string, within time.Duration, now time.Time) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	age := now.Sub(info.ModTime())
+	return age > -time.Minute && age < within
+}

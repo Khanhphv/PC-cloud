@@ -322,7 +322,7 @@ func pilotUpgradeAction(apiOK, gate, linked, digestPinned bool, tries int, last,
 func (m *Manager) upgradeIfUnpatched(ctx context.Context) error {
 	_, gate, _, ok := m.serverInfo(ctx)
 	switch pilotUpgradeAction(ok, gate, m.pilotLinked.Load(), m.cfg.SunshineMSI != DefaultSunshineMSI || validSHA256(m.cfg.SunshineSHA256),
-		m.pilotTries, m.upgradeAt, time.Now()) {
+		m.pilotTries, m.lastUpgrade(), time.Now()) {
 	case pilotNone:
 		if ok && gate {
 			m.pilotTries, m.pilotErr = 0, nil
@@ -335,7 +335,7 @@ func (m *Manager) upgradeIfUnpatched(ctx context.Context) error {
 	case pilotWait:
 		return fmt.Errorf("sẽ thử lại sau (lỗi lần trước: %v)", m.pilotErr)
 	}
-	m.upgradeAt = time.Now()
+	m.markUpgrade()
 	m.pilotTries++
 	log.Printf("sunshine: bản đang chạy không có cổng kiểm hạn pilot (PcCloudLeaseGate), cài đè bản vá %s (lần %d/%d)", PinnedSunshineVersion, m.pilotTries, maxPilotTries)
 	m.pilotErr = m.installSunshine(ctx)
@@ -357,10 +357,10 @@ func (m *Manager) upgradeIfUnpatched(ctx context.Context) error {
 // Không đọc được phiên bản thì bỏ qua (tránh cài lại vô hạn); lỗi thì chờ 1 giờ mới thử lại.
 func (m *Manager) upgradeIfOld(ctx context.Context, exe string) error {
 	v := fileVersion(exe)
-	if !isOldSunshine(v) || time.Since(m.upgradeAt) < time.Hour {
+	if !isOldSunshine(v) || time.Since(m.lastUpgrade()) < time.Hour {
 		return nil
 	}
-	m.upgradeAt = time.Now()
+	m.markUpgrade()
 	log.Printf("sunshine: phiên bản %s cũ hơn %s (lỗi pair Moonlight 401), cài đè bản %s", v, MinSunshineVersion, PinnedSunshineVersion)
 	if err := m.installSunshine(ctx); err != nil {
 		return err

@@ -28,6 +28,22 @@ try {
     $task = Get-ScheduledTask -TaskName $name
     if (@($task.Triggers).Count -ne 2) { throw "Cần 2 trigger, có $(@($task.Triggers).Count)" }
     if ($task.Settings.MultipleInstances -ne 'IgnoreNew') { throw 'Agent đang chạy thì trigger lặp phải bị bỏ qua' }
+
+    # Máy cài từ bản cũ chỉ có trigger đăng nhập: agent tự thêm trigger lặp, chạy lại thì không thêm nữa.
+    Set-ScheduledTask -TaskName $name -Trigger $task.Triggers[0] | Out-Null
+    $env:PC_AGENT_TASK = $name
+    $script = [IO.File]::ReadAllText((Resolve-Path (Join-Path $PSScriptRoot '../../pc-agent/scripts/restart-trigger.ps1')))
+    $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    foreach ($expected in 'added', '') {
+        $output = (& $shell -NoProfile -NonInteractive -Command $script | Out-String).Trim()
+        $task = Get-ScheduledTask -TaskName $name
+        if ($LASTEXITCODE -ne 0 -or $output -ne $expected -or @($task.Triggers).Count -ne 2) {
+            throw "restart-trigger.ps1: mã $LASTEXITCODE, in '$output' (cần '$expected'), $(@($task.Triggers).Count) trigger"
+        }
+    }
+    if ($task.Principal.RunLevel -ne 'Highest') { throw 'Thêm trigger làm mất quyền cao nhất của task' }
+    Write-Host 'ok  task cũ được thêm trigger lặp đúng một lần'
+
     Start-ScheduledTask -TaskName $name
     Wait-Runs 1 15
     $before = Get-RunCount
