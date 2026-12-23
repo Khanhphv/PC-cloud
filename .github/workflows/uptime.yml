@@ -1,6 +1,7 @@
 # Kiểm tra production từ ngoài EC2: EC2 sập thì nó không tự báo được. Sập thì mở một issue nhãn "uptime", chạy
 # lại thì đóng (.github/scripts/uptime.py). Muốn nhận thêm qua Discord: tạo webhook của kênh rồi lưu vào secret
-# UPTIME_DISCORD_WEBHOOK của repo. GitHub có thể chạy lịch trễ vài phút tới vài chục phút lúc cao điểm.
+# UPTIME_DISCORD_WEBHOOK của repo. GitHub có thể chạy lịch trễ hoặc bỏ lượt lúc cao điểm, và tự
+# tắt lịch khi repo 60 ngày không có commit.
 name: Uptime
 
 on:

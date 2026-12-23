@@ -4,6 +4,7 @@ Trạng thái nằm ở một GitHub Issue nhãn "uptime": đang mở = đang s�
 kiểm tra liên tục. Có biến DISCORD_WEBHOOK thì báo thêm vào Discord; không có thì chỉ có issue (GitHub gửi mail
 cho người theo dõi repo).
 """
+import http.client
 import json
 import os
 import subprocess
@@ -12,12 +13,16 @@ import time
 import urllib.error
 import urllib.request
 
+# Tên → (URL, mã HTTP khi khỏe). API web trả 401 khi chưa đăng nhập; mã khác là Caddy và server lệch khóa proxy.
 TARGETS = {
-    "Server (web, agent, app)": "https://server.pc-gaming.cloud/healthz",
-    "Trang giới thiệu": "https://pc-gaming.cloud/",
-    "Headscale": "https://headscale.pc-gaming.cloud/health",
-    "DERP": "https://derp.pc-gaming.cloud/derp/probe",
+    "Server": ("https://server.pc-gaming.cloud/healthz", 200),
+    "API web và app": ("https://server.pc-gaming.cloud/api/web/me", 401),
+    "Trang giới thiệu": ("https://pc-gaming.cloud/", 200),
+    "Headscale": ("https://headscale.pc-gaming.cloud/health", 200),
+    "DERP": ("https://derp.pc-gaming.cloud/derp/probe", 200),
 }
+# /healthz trả 503 kèm một trong các chữ này. Đưa vào tiêu đề để "ổ sắp đầy" rồi "sập hẳn" là hai lần báo khác nhau.
+PROBLEMS = {"disk": "ổ đĩa sắp đầy", "database": "không ghi được DB"}
 LABEL = "uptime"
 ATTEMPTS = 4  # cách nhau 30 giây: deploy khởi động lại server mất vài giây tới một phút, không phải là sập
 WAIT_SECONDS = 30
@@ -25,14 +30,22 @@ WAIT_SECONDS = 30
 HEADERS = {"User-Agent": "PC-Cloud-Uptime"}
 
 
-def probe(url):
-    """None nếu trả 200, ngược lại là lý do ngắn."""
+def probe(target):
+    """None nếu khỏe, ngược lại là lý do ngắn."""
+    url, expected = target
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=10) as response:
-            return None if response.status == 200 else f"HTTP {response.status}"
+            return None if response.status == expected else f"HTTP {response.status}"
     except urllib.error.HTTPError as error:
-        return f"HTTP {error.code}"
-    except (OSError, ValueError) as error:  # URLError, timeout, chứng chỉ hết hạn
+        # 404 ở /healthz: server đang chạy bản cũ chưa có đường dẫn này (vừa merge, hoặc deploy lỗi đã quay lại).
+        if error.code == expected or (error.code == 404 and url.endswith("/healthz")):
+            return None
+        try:
+            problem = error.read(50).decode("ascii", "replace").strip()
+        except (OSError, http.client.HTTPException):
+            problem = ""
+        return PROBLEMS.get(problem, f"HTTP {error.code}")
+    except (OSError, ValueError, http.client.HTTPException) as error:  # URLError, timeout, chứng chỉ hết hạn
         return str(getattr(error, "reason", error))[:200]
 
 
@@ -48,7 +61,7 @@ def find_down(targets, probe=probe, sleep=time.sleep):
 
 
 def title(down):
-    return "Sập: " + ", ".join(sorted(down))
+    return "Sự cố: " + ", ".join(f"{name} ({reason})" if reason in PROBLEMS.values() else name for name, reason in sorted(down.items()))
 
 
 def plan(down, issue):
@@ -67,22 +80,25 @@ def gh(*args):
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
-def open_issue():
-    issues = json.loads(gh("issue", "list", "--label", LABEL, "--state", "open", "--json", "number,title,author", "--limit", "20"))
+def open_issues():
+    # Không dùng `gh issue list --label`: lệnh đó đi qua chỉ mục tìm kiếm, cập nhật trễ nên có thể mở trùng.
+    issues = json.loads(gh("api", f"repos/{os.environ['GITHUB_REPOSITORY']}/issues?labels={LABEL}&state=open"))
     # Repo công khai: chỉ tin issue do chính workflow này mở.
-    return next((issue for issue in issues if issue["author"]["login"] in ("app/github-actions", "github-actions[bot]", "github-actions")), None)
+    return [issue for issue in issues if issue["user"]["login"] == "github-actions[bot]"]
 
 
-def apply(action, message, down, issue, run_url):
+def apply(action, message, down, issues, run_url):
     body = f"{message}\n\n{run_url}"
     if action == "open":
         gh("label", "create", LABEL, "--force", "--description", "Workflow uptime.yml tự mở khi production sập")
-        gh("issue", "create", "--label", LABEL, "--title", title(down), "--body", body)
+        # Giao cho chủ repo: người được giao luôn nhận thông báo, kể cả khi không Watch repo.
+        gh("issue", "create", "--assignee", os.environ["GITHUB_REPOSITORY_OWNER"], "--label", LABEL, "--title", title(down), "--body", body)
     elif action == "update":
-        gh("issue", "edit", str(issue["number"]), "--title", title(down))
-        gh("issue", "comment", str(issue["number"]), "--body", body)
+        gh("issue", "edit", str(issues[0]["number"]), "--title", title(down))
+        gh("issue", "comment", str(issues[0]["number"]), "--body", body)
     elif action == "close":
-        gh("issue", "close", str(issue["number"]), "--comment", body)
+        for issue in issues:
+            gh("issue", "close", str(issue["number"]), "--comment", body)
 
 
 def notify_discord(webhook, message):
@@ -92,26 +108,32 @@ def notify_discord(webhook, message):
         pass
 
 
+def try_discord(webhook, message):
+    for attempt in range(3):
+        if attempt:
+            time.sleep(5)
+        try:
+            notify_discord(webhook, message)
+            return True
+        except Exception as error:  # mọi lỗi: không được làm mất issue, và nội dung lỗi có thể chứa webhook
+            print(f"::warning::Không gửi được Discord ({type(error).__name__} {getattr(error, 'code', '')})")
+    return False
+
+
 def main():
     down = find_down(TARGETS)
     for name, reason in down.items():
-        print(f"SẬP {name}: {reason}")
-    issue = open_issue()
-    action, message = plan(down, issue)
+        print(f"LỖI {name}: {reason}")
+    issues = open_issues()
+    action, message = plan(down, issues[0] if issues else None)
     if action is None:
-        print("Đang sập, đã báo từ trước" if down else "Mọi thứ đều chạy")
+        print("Vẫn đang lỗi, đã báo từ trước" if down else "Mọi thứ đều chạy")
         return
-    # Báo Discord trước nhưng không để lỗi Discord làm mất issue. Không in lỗi nguyên văn: có thể chứa webhook.
-    webhook = os.environ.get("DISCORD_WEBHOOK", "")
-    discord_ok = True
-    if webhook:
-        try:
-            notify_discord(webhook, message)
-        except (OSError, ValueError) as error:
-            discord_ok = False
-            print(f"::error::Không gửi được Discord ({type(error).__name__} {getattr(error, 'code', '')})")
+    # Discord trước, issue sau: issue ghi lỗi thì lượt sau báo lại, thà lặp còn hơn sót.
+    webhook = os.environ.get("DISCORD_WEBHOOK", "").strip()
+    discord_ok = not webhook or try_discord(webhook, message)
     run_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
-    apply(action, message, down, issue, run_url)
+    apply(action, message, down, issues, run_url)
     print(message)
     if not discord_ok:
         sys.exit(1)
