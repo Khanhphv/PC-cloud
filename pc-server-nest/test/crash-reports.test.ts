@@ -67,7 +67,7 @@ test('crash groups merge the same location and page through reports', (t) => {
 test('crash reports are bounded per device, in total and by age', (t) => {
   const { reports, db } = store(t);
   const count = () => Number(db.prepare('SELECT count(*) AS n FROM crash_reports').get()?.n);
-  for (let i = 0; i < crashesPerDevice + 5; i++) reports.save('client', 'a', { ...crash, at: now - 1000 + i });
+  for (let i = 0; i < crashesPerDevice + 5; i++) reports.save('client', 'a', { ...crash, at: now - 1000 + i }, now + 1); // nhận sau các dòng chèn bên dưới dù id nhỏ hơn
   assert.equal(count(), crashesPerDevice);
   assert.equal(db.prepare('SELECT min(at) AS at FROM crash_reports').get()?.at, now - 1000 + 5, 'bỏ báo cáo cũ nhất');
   db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${crashesPerSource})

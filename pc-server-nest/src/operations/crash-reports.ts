@@ -52,8 +52,8 @@ export class CrashReports {
         ON CONFLICT DO NOTHING`).run(source, device, crash.version, crash.title, crash.detail, crash.at, now);
       this.db.prepare(`DELETE FROM crash_reports WHERE source=?1 AND device_id=?2 AND id NOT IN
         (SELECT id FROM crash_reports WHERE source=?1 AND device_id=?2 ORDER BY id DESC LIMIT ${crashesPerDevice})`).run(source, device);
-      this.db.prepare(`DELETE FROM crash_reports WHERE source=?1 AND id<=
-        (SELECT id FROM crash_reports WHERE source=?1 ORDER BY recv_at DESC,id DESC LIMIT 1 OFFSET ${crashesPerSource})`).run(source);
+      this.db.prepare(`DELETE FROM crash_reports WHERE id IN
+        (SELECT id FROM crash_reports WHERE source=? ORDER BY recv_at DESC,id DESC LIMIT -1 OFFSET ${crashesPerSource})`).run(source);
       for (const each of ['agent', 'client']) {
         this.db.prepare('DELETE FROM crash_reports WHERE source=? AND recv_at<?').run(each, now - crashRetentionDays * 86400);
       }
