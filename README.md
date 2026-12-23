@@ -51,7 +51,7 @@ Lỡ đóng trình duyệt: bấm icon PC Cloud ở khay → **Kích hoạt PC (
 - **Chuyển máy cho tài khoản khác / ngừng cho thuê hẳn:** trên trang Chủ máy bấm **Gỡ máy**. PC về trạng thái chưa kích hoạt; đăng nhập Discord trên tray để gắn lại.
 - **Đổi server:** tải `pc-agent-windows-x64.exe`, `pc-cloud-tray.exe`, `install-release.ps1` vào cùng thư mục, rồi trong PowerShell Admin chạy `powershell -ExecutionPolicy Bypass -File .\install-release.ps1 -Server wss://<server>/ws`.
 - **Log:** `C:\Program Files\PC Cloud Agent\agent.log`.
-- **Gỡ cài đặt:** Settings → Apps → **PC Cloud Agent** → Uninstall, rồi bấm **Gỡ máy** trên trang Chủ máy. Bộ gỡ dọn task, rule firewall và thư mục cài, và hỏi trước khi gỡ Sunshine, Tailscale. Đang có phiên thuê thì nó từ chối gỡ. Giữ lại Sunshine thì phải đặt lại mật khẩu trang quản trị bằng `sunshine.exe --creds <user> <mật khẩu>`, vì mật khẩu cũ do agent tạo và đã xóa. Log: `%TEMP%\pc-cloud-uninstall.log`.
+- **Gỡ cài đặt:** Settings → Apps → **PC Cloud Agent** → Uninstall, rồi bấm **Gỡ máy** trên trang Chủ máy. Bộ gỡ dọn task, rule firewall và thư mục cài, và hỏi trước khi gỡ Sunshine, Tailscale. Đang có phiên thuê thì nó từ chối gỡ. PC tự rời mạng Tailscale của PC Cloud kể cả khi bạn giữ Tailscale. Muốn dùng Sunshine cho riêng mình thì gỡ rồi cài lại bản chính hãng: agent đã thay nó bằng bản chỉ nhận phiên thuê PC Cloud, kể cả khi trước đó bạn tự cài. Log: `%TEMP%\pc-cloud-uninstall.log`.
 - **Agent bị tắt hoặc crash** thì Windows tự mở lại trong khoảng 1 phút. Muốn dừng hẳn: tắt (Disable) task `pc-agent` trong Task Scheduler, bấm End thôi thì một phút sau nó chạy lại.
 
 ## Dành cho người phát triển

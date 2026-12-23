@@ -17,14 +17,30 @@ function Set-Guard([string]$phase, [int]$minutes) {
     $until = [DateTimeOffset]::UtcNow.AddMinutes($minutes).ToUnixTimeMilliseconds()
     [IO.File]::WriteAllText((Join-Path $dir 'pilot-guard.json'), "{`"attempt`":`"$('a' * 32)`",`"phase`":`"$phase`",`"until`":$until}")
 }
+function Get-Child { Get-CimInstance Win32_Process -Filter "ParentProcessId=$($process.Id) AND Name='PING.EXE'" }
 $process = $null
+$holder = $null
+$child = $null
 try {
     New-Item -ItemType Directory -Path (Join-Path $dir 'pilot-private') -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $dir 'pilot-private\agent-token'), 'x')
     Copy-Item (Join-Path $PSScriptRoot '../../pc-agent/scripts/uninstall.ps1') $dir
-    # ping.exe đổi tên làm agent: tiến trình đang chạy khóa file exe như agent thật.
-    Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') (Join-Path $dir 'pc-agent.exe')
-    $process = Start-Process (Join-Path $dir 'pc-agent.exe') -ArgumentList '-n 600 127.0.0.1' -WindowStyle Hidden -PassThru
+    # Agent giả: khóa file exe và có một lệnh con đứng trong thư mục cài, như agent thật.
+    Add-Type -OutputType ConsoleApplication -OutputAssembly (Join-Path $dir 'pc-agent.exe') -TypeDefinition @'
+class FakeAgent {
+    static void Main() {
+        var info = new System.Diagnostics.ProcessStartInfo("ping.exe", "-n 600 127.0.0.1") { UseShellExecute = false };
+        System.Diagnostics.Process.Start(info);
+        System.Threading.Thread.Sleep(600000);
+    }
+}
+'@
+    $process = Start-Process (Join-Path $dir 'pc-agent.exe') -WorkingDirectory $dir -WindowStyle Hidden -PassThru
+    for ($i = 0; $i -lt 40 -and !(Get-Child); $i++) { Start-Sleep -Milliseconds 250 }
+    $child = Get-Child
+    Assert ([bool]$child) 'agent giả có lệnh con'
+    # Cửa sổ của chủ máy đang mở trong thư mục cài: Windows không cho xóa thư mục, gỡ vẫn phải xong.
+    $holder = Start-Process (Join-Path $env:SystemRoot 'System32\PING.EXE') -ArgumentList '-n 600 127.0.0.1' -WorkingDirectory $dir -WindowStyle Hidden -PassThru
     $action = New-ScheduledTaskAction -Execute $env:ComSpec -Argument '/c exit 0'
     foreach ($name in $tasks + 'khong-lien-quan') { Register-ScheduledTask -TaskName $name -Action $action -User 'SYSTEM' -Force | Out-Null }
     New-NetFirewallRule -DisplayName 'pc-agent: Sunshine TCP' -Group 'pc-agent' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 47989 | Out-Null
@@ -38,13 +54,25 @@ try {
 
     Set-Guard 'committing' -1
     Assert ((Invoke-Uninstall) -eq 0) 'phiên đã hết hạn: gỡ được'
-    Assert ($process.WaitForExit(5000)) 'dừng agent đang chạy'
+    Assert ($process.WaitForExit(5000) -and !(Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue)) 'dừng agent và lệnh con'
+    Assert (!$holder.HasExited) 'không đụng tiến trình khác đang đứng trong thư mục'
     Assert (!(Get-ScheduledTask -TaskName $tasks -ErrorAction SilentlyContinue)) 'gỡ hết task của agent'
     Assert (!(Get-NetFirewallRule -Group 'pc-agent' -ErrorAction SilentlyContinue)) 'gỡ rule cho phép'
     Assert (!(Get-NetFirewallRule -Name 'PCCloud-Pilot-Recovery' -ErrorAction SilentlyContinue)) 'gỡ rule chặn Sunshine'
-    Assert (!(Test-Path -LiteralPath $dir) -and !(Test-Path -LiteralPath $entry)) 'xóa thư mục cài và mục Settings > Apps'
+    Assert (!(Test-Path -LiteralPath $entry) -and !(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) 'xóa mục Settings > Apps và mọi file, dù thư mục đang bị giữ'
     Assert ([bool](Get-ScheduledTask -TaskName 'khong-lien-quan') -and [bool](Get-NetFirewallRule -Name 'khong-lien-quan')) 'giữ nguyên task và rule khác'
+
+    # Không ai giữ thư mục, và pilot-guard.json hỏng: vẫn gỡ sạch.
+    $holder.Kill(); $holder.WaitForExit()
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot '../../pc-agent/scripts/uninstall.ps1') $dir
+    [IO.File]::WriteAllText((Join-Path $dir 'pilot-guard.json'), '{hong')
+    New-Item -Path $entry -Force | Out-Null
+    Assert ((Invoke-Uninstall) -eq 0) 'pilot-guard.json hỏng: vẫn gỡ được'
+    Assert (!(Test-Path -LiteralPath $dir) -and !(Test-Path -LiteralPath $entry)) 'xóa luôn thư mục cài'
 } finally {
+    if ($holder -and !$holder.HasExited) { $holder.Kill() }
+    if ($child) { Stop-Process -Id $child.ProcessId -Force -ErrorAction SilentlyContinue }
     if ($process -and !$process.HasExited) { $process.Kill() }
     Unregister-ScheduledTask -TaskName ($tasks + 'khong-lien-quan') -Confirm:$false -ErrorAction SilentlyContinue
     Get-NetFirewallRule -Name 'PCCloud-Pilot-Recovery', 'khong-lien-quan' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
