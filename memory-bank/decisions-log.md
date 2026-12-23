@@ -5,6 +5,7 @@
 ## 2026-12-23
 
 - **Review toàn bộ kế hoạch + đồng bộ docs với thực tế (người dùng yêu cầu, Claude làm):** docs/memory bank còn ghi `feat/payments`, `feat/admin-tools-spa`, Sunshine bản vá "chưa merge" dù đã lên production; `payments-plan.md` ghi "chưa bật"; `web-plan.md` § Hiện trạng còn nói Nest chưa có pilot; `unverified-on-windows.md` mâu thuẫn với `activeContext.md` về `DISCORD_WEB_REDIRECT_URI`/biến GitHub; `pc-cloud-pilot-tasks.md` còn link sang file Go. Đã sửa hết, viết lại `activeContext.md` dưới 50 dòng và xếp lại "Tiếp theo": backup ngoài EC2 trước, rồi SePay, rồi một lượt nghiệm thu đầu-cuối trên host thật. Kiểm lại 3 việc nhỏ vẫn còn nguyên: zip tracked, `CanUpdate` thiếu ở simulator, `-show-creds` mặc định `true` (cấp bách hơn vì ai có Discord cũng kích hoạt được PC). Mục 2026-12-17 chuyển sang archive.
+- **Hai nhánh việc nhỏ (người dùng chọn làm mục 3 và 5 của Tiếp theo, Claude làm):** `chore/small-fixes` — `-show-creds` mặc định `false` + test giữ mặc định, bỏ track `pc-agent-windows-x64.zip` (gitignore `pc-agent/*.zip`), `CanUpdate` vào `pc-simulator` proto + test; gofmt/vet/test Go pass trong Docker `golang:1.26` (Mac không có Go). `chore/drop-updates-js-compat` — bỏ route `/admin/updates.js`, test 152 pass; chỉ merge sau khi cài lại `deploy/ec2` trên EC2. SSH EC2 từ Mac bị SG chặn (IP khác tfvars), việc cài lại chờ người dùng cho đổi CIDR.
 
 ## 2026-12-22
 

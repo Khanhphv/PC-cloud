@@ -2,13 +2,13 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (`AGENTS.md` § Memory bank, quy tắc 5). Lịch sử: `decisions-log.md`; bản cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-23 (Claude, sau khi review toàn bộ kế hoạch và đồng bộ docs với thực tế).
+Cập nhật lần cuối: 2026-12-23 (Claude: review kế hoạch, đồng bộ docs, mở 2 nhánh `chore/small-fixes` và `chore/drop-updates-js-compat`).
 
 ## Trọng tâm hiện tại
 
 **Mọi thứ đã code và đã lên production, nhưng chưa có gì chạy thật đầu-cuối trên Windows.** Server Nest tự deploy từ `main`. Thanh toán đã **bật** trên production từ 2026-12-22 11:04 UTC theo quyết định của người dùng, bỏ qua 5 điều kiện trong `docs/payments.md` (chưa có phiên thật, chưa backup ngoài EC2, chưa đổi mật khẩu admin, chưa kiểm `enc_sessions`, chưa hỏi pháp lý) — 5 điều này giờ là nợ phải trả. Trọng tâm kế tiếp: **backup ra ngoài EC2, rồi một lượt nghiệm thu đầu-cuối trên host thật.**
 
-Đã merge và đang chạy production: pilot (T1–T10), thanh toán P1–P7 (PR #23), phí `fee_rates` + đổi domain `pc-gaming.cloud` + bỏ `:8443` (PR #25), Công cụ server trong SPA (PR #26). Đã phát hành `pc-agent-v0.5.2` + `pc-client-v0.4.0` (tag trên `main` 4043adf, cả 2 workflow xanh, `/download/*` đã trỏ). **Không còn nhánh nào chờ merge.**
+Đã merge và đang chạy production: pilot (T1–T10), thanh toán P1–P7 (PR #23), phí `fee_rates` + đổi domain `pc-gaming.cloud` + bỏ `:8443` (PR #25), Công cụ server trong SPA (PR #26). Đã phát hành `pc-agent-v0.5.2` + `pc-client-v0.4.0` (tag trên `main` 4043adf, cả 2 workflow xanh, `/download/*` đã trỏ). **2 nhánh chờ merge (2026-12-23, test pass cục bộ):** `chore/small-fixes` (mục 3 dưới, merge được ngay khi CI Windows xanh) và `chore/drop-updates-js-compat` (bỏ route `/admin/updates.js`; **chỉ merge sau khi đã cài lại bộ `deploy/ec2` trên EC2**, không thì smoke cũ fail và tự deploy rollback mãi).
 
 ## Production EC2 (kiểm 2026-12-22)
 
@@ -27,9 +27,9 @@ Cập nhật lần cuối: 2026-12-23 (Claude, sau khi review toàn bộ kế ho
 
 1. **Backup ra ngoài EC2** (`rclone config`, `backup.env`, `backup.sh verify`, `install.sh --enable-backup`), đổi mật khẩu `admin`, restart EC2. Làm trước khi nhận tiền thật.
 2. Webhook SePay bấm Gửi thử phải 200; nạp thử 10.000 đ vào ví trong 1 phút.
-3. Một PR việc nhỏ: `-show-creds` mặc định `false` (cấp bách vì ai có Discord cũng kích hoạt được PC), bỏ `pc-agent/pc-agent-windows-x64.zip` khỏi git, thêm `CanUpdate` vào `pc-simulator/internal/proto/proto.go`.
+3. ~~PR việc nhỏ~~ đã code ở nhánh `chore/small-fixes` (`-show-creds` mặc định `false`, bỏ zip khỏi git, `CanUpdate` ở simulator; Go test pass trong Docker): mở PR, chờ CI, merge.
 4. **Nghiệm thu đầu-cuối trên host RTX 5070**, ghi vào `docs/pilot-windows-run.md`: cài `pc-agent-v0.5.2` → kích hoạt Discord trên tray → Sunshine bản vá cài đè (`/serverinfo` có `PcCloudLeaseGate`) → cài `pc-client-v0.4.0` trên máy khách → lượt thử miễn phí theo V04 → phiên trả tiền số nhỏ (kết thúc sớm, hết giờ, tắt app đột ngột), đồng thời kiểm `enc_sessions`. Xong thì tích V02–V05 trong `docs/pc-cloud-pilot-tasks.md`, xoá các điểm đã xác nhận khỏi `docs/unverified-on-windows.md`.
-5. Cài lại bộ `deploy/ec2` trên EC2 rồi bỏ route tương thích `/admin/updates.js`; node Tailscale cũ join lại; hết node/agent cũ thì bỏ cổng 8443 (`pc-server/headscale/README.md`).
+5. Cài lại bộ `deploy/ec2` trên EC2 (README deploy § Cài: xoá `/tmp/pc-server-deploy`, scp, `install.sh` không `--env`) rồi merge `chore/drop-updates-js-compat`. **Chặn:** SSH từ Mac dev bị Security Group chặn (tfvars `allowed_ssh_cidr` là IP máy Windows cũ, IP Mac hiện tại khác) — cần người dùng cho phép đổi `allowed_ssh_cidr` + `terraform plan`/`apply` (đã có `lifecycle ignore_changes ami,user_data`). Sau đó: node Tailscale cũ join lại; hết node/agent cũ thì bỏ cổng 8443 (`pc-server/headscale/README.md`).
 6. Chốt pháp lý ví trả trước (Nghị định 52/2024) và license GPL-3.0 của `pc-client` trước khi bật `PC_CLOUD_OPEN_SIGNUP` cho người lạ.
 7. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
 
