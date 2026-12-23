@@ -5,6 +5,20 @@ param(
     [string]$TrayExe = (Join-Path $PSScriptRoot 'pc-cloud-tray.exe')
 )
 $ErrorActionPreference = 'Stop'
+
+# Dang ky task agent. Trigger thu hai lap moi phut de agent tu chay lai sau khi crash: agent con chay
+# thi IgnoreNew bo qua, da chet thi Windows mo lai. Khong dung RestartCount cua Task Scheduler vi no
+# chi ap dung khi task khong khoi dong duoc, khong ap dung khi chuong trinh thoat voi ma loi.
+# .github/scripts/test-agent-restart.ps1 goi thang ham nay voi task gia.
+function Register-AgentTask([string]$Name, $Action, $Principal, [string]$LogonUser) {
+    $triggers = @(
+        (New-ScheduledTaskTrigger -AtLogOn -User $LogonUser),
+        (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1))
+    )
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    Register-ScheduledTask -TaskName $Name -Action $Action -Principal $Principal -Trigger $triggers -Settings $settings -Force | Out-Null
+}
+
 $dir = Join-Path $env:ProgramFiles 'PC Cloud Agent'
 $exe = Join-Path $dir 'pc-agent.exe'
 $config = Join-Path $dir 'agent-config.json'
@@ -80,18 +94,28 @@ Start-ScheduledTask -TaskName 'pc-cloud-tray'
 
 $task = 'pc-agent'
 $existing = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
-if ($existing) { Stop-ScheduledTask -InputObject $existing }
+if ($existing) {
+    # Tat task truoc khi dung: trigger lap moi phut co the mo lai agent cu giua luc chep file.
+    # Register-AgentTask -Force ben duoi tao lai task o trang thai bat.
+    Disable-ScheduledTask -InputObject $existing | Out-Null
+    Stop-ScheduledTask -InputObject $existing
+}
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 try {
-    Copy-Item -LiteralPath $AgentExe -Destination $exe -Force
-    Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Trigger $trigger -Settings $settings -Force | Out-Null
+    # Tien trinh vua bi dung co the con giu file vai giay.
+    for ($attempt = 1; ; $attempt++) {
+        try { Copy-Item -LiteralPath $AgentExe -Destination $exe -Force; break }
+        catch { if ($attempt -ge 10) { throw }; Start-Sleep -Seconds 1 }
+    }
+    Register-AgentTask $task $action $principal $user
     Start-ScheduledTask -TaskName $task
 } catch {
-    if ($existing) { Start-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue }
+    if ($existing) {
+        Enable-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue | Out-Null
+        Start-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+    }
     throw
 }
 Write-Host "PC Agent installed. Log: $dir\agent.log"

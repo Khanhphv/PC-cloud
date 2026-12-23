@@ -74,6 +74,11 @@ jobs:
         shell: powershell
         run: ./.github/scripts/test-agent-setup.ps1
 
+      - name: Test agent task restarts after a crash
+        if: matrix.module == 'pc-agent'
+        shell: powershell
+        run: ./.github/scripts/test-agent-restart.ps1
+
       - name: Upload PC Agent
         if: matrix.module == 'pc-agent'
         uses: actions/upload-artifact@v4

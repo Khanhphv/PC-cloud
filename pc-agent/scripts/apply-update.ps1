@@ -56,6 +56,8 @@ try {
             } catch { Start-Sleep -Seconds 1 }
         }
         if (!$restored) { throw 'Could not restore previous agent executable' }
+        # The one-minute restart trigger may have relaunched the rejected build before the swap.
+        Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
         Remove-Item $rejected -Force -ErrorAction SilentlyContinue
     }
     Start-ScheduledTask -TaskName $task
