@@ -4,11 +4,10 @@
 
 ## Trước khi bật trên production
 
-Bật khi đủ cả 5 điều. **Thực tế: đã bật 2026-12-22 khi chưa có điều nào** (người dùng quyết, xem `memory-bank/decisions-log.md`), nên 5 điều này là việc còn nợ, làm theo thứ tự ở `memory-bank/activeContext.md` § Tiếp theo; ưu tiên backup ra ngoài EC2 trước khi nhận tiền thật:
+Bật khi đủ cả 4 điều. **Thực tế: đã bật 2026-12-22 khi chưa có điều nào** (người dùng quyết, xem `memory-bank/decisions-log.md`), nên 4 điều này là việc còn nợ, làm theo thứ tự ở `memory-bank/activeContext.md` § Tiếp theo:
 
 - [ ] Một phiên thuê thật chạy trọn trên Windows: vào chơi, thoát, kết thúc sớm và hết giờ.
 - [ ] Tín hiệu `enc_sessions` đã xác nhận trên host thật ([`unverified-on-windows.md`](unverified-on-windows.md)).
-- [ ] Backup đã chép ra ngoài EC2 và `backup.sh verify` báo đọc được (mục Backup).
 - [ ] Đã đổi mật khẩu `admin` của web.
 - [ ] Đã hỏi luật sư hoặc kế toán về ví trả trước (Nghị định 52/2024) và thuế khi trả tiền cho chủ máy.
 
@@ -68,6 +67,8 @@ Tất cả ở web `/app/admin/finance`. Hoàn tiền còn làm được ở khu
 Sổ tiền chỉ ghi thêm, không sửa hay xóa được. Ghi nhầm thì ghi thêm một dòng điều chỉnh ngược lại, kèm lý do.
 
 ## Backup
+
+> **Không dùng (người dùng quyết 2026-12-23).** Backup ngoài EC2 đã bỏ hẳn: timer không bật, không có `backup.env`, không `rclone config`. DB chỉ có trên ổ EC2 cùng các bản `before-deploy-*.db` mà `deploy.sh` tạo trước mỗi lần deploy (cùng ổ). Phần dưới giữ để tham khảo nếu sau này muốn bật lại.
 
 Timer `pc-server-backup.timer` chạy lúc 2:30 sáng giờ Việt Nam: sao lưu DB trong khi server vẫn chạy, giữ 7 bản trên EC2, rồi chép ra ngoài bằng `rclone`. Không chép ra ngoài thì hỏng ổ đĩa EC2 là mất toàn bộ số dư của khách.
 

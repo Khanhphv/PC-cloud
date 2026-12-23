@@ -168,7 +168,7 @@ Xong hết thì review độc lập bằng subagent Opus, trọng tâm là cộn
 ## Việc của người dùng (làm song song)
 1. Tạo tài khoản SePay, nối ngân hàng, đặt mã thanh toán tiền tố `PCC` + 8 ký tự chữ và số, webhook ký HMAC (khóa ≥ 16 ký tự), kiểu nội dung `application/json`, địa chỉ `https://<tên miền server>/api/v1/payments/sepay`. Tự điền khóa vào `.env` trên EC2.
 2. ~~Chốt tỷ lệ phí nền tảng.~~ Đã chốt 2026-12-22: mặc định 1%.
-3. Chọn chỗ chứa backup ngoài EC2.
+3. ~~Chọn chỗ chứa backup ngoài EC2.~~ Bỏ hẳn 2026-12-23 (người dùng quyết).
 4. Trước khi mở rộng: hỏi luật sư/kế toán về ví trả trước (Nghị định 52/2024) và thuế khi trả tiền cho chủ máy; quyết định license GPL-3.0 của app.
 
 ## Kiểm chứng
