@@ -35,6 +35,11 @@ var agentVersion = "0.3.0"
 // khi chủ máy kích hoạt PC (enroll.go).
 var defaultServer = "wss://server.pc-gaming.cloud/ws"
 
+// defaultShowCreds: mặc định của -show-creds. Phải là false: ai có Discord cũng kích hoạt được PC
+// (host không phải của operator), nên không in user/mật khẩu quản trị Sunshine ra agent.log nếu
+// không bật tay khi debug. Có test giữ giá trị này (defaults_test.go).
+const defaultShowCreds = false
+
 func main() {
 	console := setupConsole() // trước mọi output: agent build -H windowsgui không có console sẵn
 	dir := exeDir()
@@ -72,7 +77,7 @@ func main() {
 	tsMSI := flag.String("tailscale-msi", hostsetup.DefaultTailscaleMSI, "URL file cài Tailscale (MSI)")
 	tsSHA := flag.String("tailscale-sha256", "", "SHA256 của file MSI Tailscale; để trống + dùng URL mặc định thì tự kiểm tra bằng SHA đã ghim")
 	hostEvery := flag.Duration("host-interval", 5*time.Minute, "chu kỳ kiểm tra lại Sunshine/Tailscale")
-	showCreds := flag.Bool("show-creds", true, "[DEV] in user/mật khẩu quản trị Sunshine ra console + agent.log (không gửi lên server)")
+	showCreds := flag.Bool("show-creds", defaultShowCreds, "[DEV] in user/mật khẩu quản trị Sunshine ra console + agent.log (không gửi lên server); mặc định tắt")
 	expire := flag.Bool("pilot-expire", false, "thực thi hạn phiên đã lưu")
 	fetchSunshine := flag.String("download-sunshine", "", "tải MSI Sunshine bản vá đã ghim (kiểm SHA256) vào thư mục này rồi thoát (đóng gói bundle)")
 	flag.Parse()
