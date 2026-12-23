@@ -57,6 +57,9 @@ CREATE TABLE IF NOT EXISTS crash_reports (
   UNIQUE(source, device_id, at, title)
 );
 CREATE INDEX IF NOT EXISTS idx_crash_group ON crash_reports(source, title, id);
+-- Gom nhóm và dọn hạn chỉ đọc index, không phải lật qua detail (tới 16K ký tự mỗi dòng).
+CREATE INDEX IF NOT EXISTS idx_crash_list ON crash_reports(source, title, device_id, version, at);
+CREATE INDEX IF NOT EXISTS idx_crash_recv ON crash_reports(source, recv_at);
 CREATE TABLE IF NOT EXISTS agent_updates (
   agent_id TEXT PRIMARY KEY, id INTEGER NOT NULL, version TEXT NOT NULL,
   artifact TEXT NOT NULL, immediate INTEGER NOT NULL, required INTEGER NOT NULL,

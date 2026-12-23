@@ -5,8 +5,9 @@ import { Database } from '../database';
 export type CrashSource = 'agent' | 'client';
 export const crashDetailLimit = 16 * 1024; // ký tự
 export const crashesPerDevice = 50;
-// Trần chung: ai cũng đăng ký được thiết bị, nên giới hạn theo thiết bị thôi thì vẫn làm đầy ổ được.
-export const crashesTotal = 5000;
+// Trần chung: ai cũng đăng ký được thiết bị, nên giới hạn theo thiết bị thôi thì vẫn làm đầy ổ được. Tính riêng
+// từng nguồn để thiết bị giả của app không đẩy mất báo cáo của agent.
+export const crashesPerSource = 2500;
 export const crashRetentionDays = 90;
 export const crashPageSize = 50;
 
@@ -51,8 +52,11 @@ export class CrashReports {
         ON CONFLICT DO NOTHING`).run(source, device, crash.version, crash.title, crash.detail, crash.at, now);
       this.db.prepare(`DELETE FROM crash_reports WHERE source=?1 AND device_id=?2 AND id NOT IN
         (SELECT id FROM crash_reports WHERE source=?1 AND device_id=?2 ORDER BY id DESC LIMIT ${crashesPerDevice})`).run(source, device);
-      this.db.prepare(`DELETE FROM crash_reports WHERE recv_at<? OR id<=(SELECT id FROM crash_reports ORDER BY id DESC LIMIT 1 OFFSET ${crashesTotal})`)
-        .run(now - crashRetentionDays * 86400);
+      this.db.prepare(`DELETE FROM crash_reports WHERE source=?1 AND id<=
+        (SELECT id FROM crash_reports WHERE source=?1 ORDER BY recv_at DESC,id DESC LIMIT 1 OFFSET ${crashesPerSource})`).run(source);
+      for (const each of ['agent', 'client']) {
+        this.db.prepare('DELETE FROM crash_reports WHERE source=? AND recv_at<?').run(each, now - crashRetentionDays * 86400);
+      }
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
@@ -60,13 +64,14 @@ export class CrashReports {
     }
   }
 
-  // Gom theo nơi crash; id của nhóm là báo cáo mới nhất.
+  // Gom theo nơi crash, tối đa 100 nhóm mới nhất mỗi nguồn; id của nhóm là báo cáo mới nhất.
   groups(): CrashGroup[] {
-    const rows = this.db.prepare(`
+    const query = this.db.prepare(`
       SELECT max(id) AS id,source,title,count(*) AS reports,count(DISTINCT device_id) AS devices,
         json_group_array(DISTINCT version) AS versions,min(at) AS first_at,max(at) AS last_at
-      FROM crash_reports GROUP BY source,title ORDER BY last_at DESC,id DESC LIMIT 200
-    `).all() as unknown as Array<Omit<CrashGroup, 'versions'> & { versions: string }>;
+      FROM crash_reports WHERE source=? GROUP BY source,title ORDER BY last_at DESC,id DESC LIMIT 100
+    `);
+    const rows = ['agent', 'client'].flatMap((source) => query.all(source)).sort((a, b) => Number(b.last_at) - Number(a.last_at)) as unknown as Array<Omit<CrashGroup, 'versions'> & { versions: string }>;
     return rows.map((row) => ({ ...row, versions: (JSON.parse(row.versions) as string[]).sort((a, b) => b.localeCompare(a, 'en', { numeric: true })) }));
   }
 

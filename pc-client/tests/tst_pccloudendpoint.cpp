@@ -616,7 +616,71 @@ private slots:
         QCOMPARE(lines.at(3), "#00 " + lines.at(1).section(' ', 1));
         QVERIFY2(lines.filter("kernel32.dll", Qt::CaseInsensitive).size() > 0, qPrintable(lines.join('\n')));
     }
+
+#ifdef _M_X64
+    void crashWriterSurvivesBrokenStack()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("PCCloud-6.crash");
+        CONTEXT context;
+        RtlCaptureContext(&context);
+        context.Rsp = context.Rbp = 16; // lần stack từ đây đọc vào địa chỉ sai
+        EXCEPTION_RECORD record = {};
+        record.ExceptionCode = 0xC0000005;
+        record.ExceptionAddress = reinterpret_cast<PVOID>(context.Rip);
+        EXCEPTION_POINTERS info = {&record, &context};
+        writeCrashReport(reinterpret_cast<const wchar_t*>(path.utf16()), "1.2.3", "PCCloud-1.log", &info);
+        QFile file(path);
+        QVERIFY2(file.open(QIODevice::ReadOnly), "file phải được đóng để lần sau đọc được");
+        const auto lines = QString::fromUtf8(file.readAll()).split('\n');
+        QCOMPARE(lines.at(0), QString("1.2.3"));
+        QVERIFY(lines.at(1).startsWith("0xC0000005 "));
+        QVERIFY(lines.at(3).startsWith("#00 "));
+    }
 #endif
+#endif
+
+    void crashTitleNamesTheAppFrame_data()
+    {
+        QTest::addColumn<QString>("where");
+        QTest::addColumn<QString>("stack");
+        QTest::addColumn<QString>("title");
+        const QString stack = "#00 KERNELBASE.dll+0x1\n#01 PCCloud.exe+0xAB\n#02 PCCloud.exe+0xCD\n";
+        QTest::newRow("exception C++") << "0xE06D7363 KERNELBASE.dll+0x1" << stack << "0xE06D7363 KERNELBASE.dll · PCCloud.exe+0xAB";
+        QTest::newRow("con tro ham null") << "0xC0000005 ?+0x0" << stack << "0xC0000005 ? · PCCloud.exe+0xAB";
+        QTest::newRow("trong app") << "0xC0000005 PCCloud.exe+0x12" << stack << "0xC0000005 PCCloud.exe+0x12";
+        QTest::newRow("khong co khung app") << "0xC0000005 ntdll.dll+0x5" << "#00 ntdll.dll+0x5\n" << "0xC0000005 ntdll.dll+0x5";
+    }
+
+    void crashTitleNamesTheAppFrame()
+    {
+        QFETCH(QString, where);
+        QFETCH(QString, stack);
+        QTemporaryDir dir;
+        writeFile(dir.filePath("PCCloud-9.crash-send"), ("1.2.3\n" + where + "\nPCCloud-1.log\n" + stack).toUtf8());
+        QString path;
+        QTEST(PcCloudCrash::next(dir.path(), &path).value("title").toString(), "title");
+    }
+
+    void crashReportHidesWindowsUserName()
+    {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("PCCloud-1.log"), "a \"C:\\\\Users\\\\Khanh Pham\\\\AppData\\\\x.dmp\"\nb C:/Users/Khanh Pham/y\nhet\n");
+        writeFile(dir.filePath("PCCloud-9.crash-send"), "1.2.3\nloi\nPCCloud-1.log\n#00 a\n");
+        QString path;
+        const auto detail = PcCloudCrash::next(dir.path(), &path).value("detail").toString();
+        QVERIFY2(!detail.contains("Khanh"), qPrintable(detail));
+        QVERIFY(detail.contains("x.dmp"));
+        QVERIFY(detail.contains("C:/Users/***/y"));
+        QVERIFY(detail.endsWith("het"));
+    }
+
+    void emptyCrashFileIsNotAsked()
+    {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("PCCloud-9.crash"), "");
+        QVERIFY(!PcCloudCrash::pending(dir.path()));
+    }
 
     void crashReportNeedsConsentAndIncludesLogTail()
     {

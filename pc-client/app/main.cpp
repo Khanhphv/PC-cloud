@@ -366,7 +366,7 @@ LONG WINAPI UnhandledExceptionHandler(struct _EXCEPTION_POINTERS *ExceptionInfo)
                                &info,
                                nullptr,
                                nullptr)) {
-            qCritical() << "Unhandled exception! Minidump written to:" << qDmpFileName;
+            qCritical() << "Unhandled exception! Minidump written to:" << QFileInfo(qDmpFileName).fileName(); // log có thể được gửi đi, không ghi tên người dùng Windows
         }
         else {
             qCritical() << "Unhandled exception! Failed to write dump:" << GetLastError();
@@ -375,7 +375,7 @@ LONG WINAPI UnhandledExceptionHandler(struct _EXCEPTION_POINTERS *ExceptionInfo)
         CloseHandle(dumpHandle);
     }
     else {
-        qCritical() << "Unhandled exception! Failed to open dump file:" << qDmpFileName << "with error" << GetLastError();
+        qCritical() << "Unhandled exception! Failed to open dump file:" << QFileInfo(qDmpFileName).fileName() << "with error" << GetLastError();
     }
 
     // Sleep for a moment to allow the logging thread to finish up before crashing
@@ -564,6 +564,9 @@ int main(int argc, char *argv[])
 #ifdef Q_OS_WIN32
     // Create a crash dump when we crash on Windows
     prepareCrashReport();
+    // Chừa chỗ cho handler chạy khi crash vì tràn stack của luồng chính
+    ULONG stackGuarantee = 64 * 1024;
+    SetThreadStackGuarantee(&stackGuarantee);
     SetUnhandledExceptionFilter(UnhandledExceptionHandler);
     PcCloudCrash::prune(Path::getLogDir());
 #endif

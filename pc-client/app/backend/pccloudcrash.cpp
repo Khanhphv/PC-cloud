@@ -20,9 +20,34 @@ static QStringList newestFirst(const QString& dir, const QString& pattern)
     return QDir(dir).entryList({pattern}, QDir::Files, QDir::Time);
 }
 
+// Lỗi nằm trong DLL hệ thống (mọi C++ exception đều ở KERNELBASE) thì offset đổi theo bản Windows và không nói
+// lên lỗi nào: bỏ offset, thêm chỗ gọi gần nhất trong app để server gom đúng nhóm. Stack vẫn có đủ địa chỉ.
+static QString groupTitle(const QString& where, const QString& stack)
+{
+    static const QRegularExpression frame(QStringLiteral("^#\\d+ (PCCloud\\.exe\\+0x[0-9A-F]+)\\s*$"),
+            QRegularExpression::MultilineOption | QRegularExpression::CaseInsensitiveOption);
+    const auto match = frame.match(stack);
+    if (where.contains(QLatin1String("PCCloud.exe+"), Qt::CaseInsensitive) || !match.hasMatch()) {
+        return where;
+    }
+    return where.section('+', 0, 0) + QStringLiteral(" · ") + match.captured(1);
+}
+
+// Đường dẫn trong log thường nằm dưới thư mục người dùng; tên người dùng Windows hay là tên thật.
+static QString hideUserName(QString text)
+{
+    static const QRegularExpression home(QStringLiteral("([\\\\/]+Users[\\\\/]+)[^\\\\/\"'\r\n]+"), QRegularExpression::CaseInsensitiveOption);
+    return text.replace(home, QStringLiteral("\\1***"));
+}
+
 bool PcCloudCrash::pending(const QString& dir)
 {
-    return !newestFirst(dir, kAsked).isEmpty();
+    for (const auto& name : newestFirst(dir, kAsked)) {
+        if (QFileInfo(QDir(dir).filePath(name)).size() > 0) { // file rỗng: không ghi kịp lúc crash, không có gì để gửi
+            return true;
+        }
+    }
+    return false;
 }
 
 void PcCloudCrash::answer(const QString& dir, bool send)
@@ -62,12 +87,15 @@ QJsonObject PcCloudCrash::next(const QString& dir, QString* path)
         if (logName.match(log).hasMatch()) {
             QFile logFile(folder.filePath(log));
             if (logFile.open(QIODevice::ReadOnly)) {
-                logFile.seek(qMax<qint64>(0, logFile.size() - kLogTail));
-                detail += "\n\nLog:\n" + QString::fromUtf8(logFile.readAll()).trimmed();
+                if (logFile.size() > kLogTail) {
+                    logFile.seek(logFile.size() - kLogTail);
+                    logFile.readLine(); // dòng bị cắt đầu có thể còn sót tên người dùng
+                }
+                detail += "\n\nLog:\n" + hideUserName(QString::fromUtf8(logFile.readAll())).trimmed();
             }
         }
         *path = current;
-        return {{"version", version}, {"title", title}, {"detail", detail}, {"at", written.toSecsSinceEpoch()}};
+        return {{"version", version}, {"title", groupTitle(title, detail)}, {"detail", detail}, {"at", written.toSecsSinceEpoch()}};
     }
     return {};
 }

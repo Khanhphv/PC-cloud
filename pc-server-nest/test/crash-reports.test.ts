@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test, TestContext } from 'node:test';
 import { Database } from '../src/database';
-import { crashDetailLimit, CrashReports, crashesPerDevice, crashesTotal, parseCrash } from '../src/operations/crash-reports';
+import { crashDetailLimit, CrashReports, crashesPerDevice, crashesPerSource, parseCrash } from '../src/operations/crash-reports';
 import { HostsSqlite } from '../src/hosts/hosts-sqlite';
 import { Settings } from '../src/settings';
 import { issueAgentToken } from './agent-auth';
@@ -70,12 +70,18 @@ test('crash reports are bounded per device, in total and by age', (t) => {
   for (let i = 0; i < crashesPerDevice + 5; i++) reports.save('client', 'a', { ...crash, at: now - 1000 + i });
   assert.equal(count(), crashesPerDevice);
   assert.equal(db.prepare('SELECT min(at) AS at FROM crash_reports').get()?.at, now - 1000 + 5, 'bỏ báo cáo cũ nhất');
-  db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${crashesTotal})
+  db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${crashesPerSource})
     INSERT INTO crash_reports(source,device_id,version,title,detail,at,recv_at) SELECT 'client','m'||i,'1','t','',i,${now} FROM n`).run();
+  reports.save('agent', 'pc', { ...crash, title: 'panic: z' });
   reports.save('client', 'b', crash);
-  assert.equal(count(), crashesTotal);
+  assert.equal(count(), crashesPerSource + 1, 'client đầy không đẩy mất báo cáo của agent');
   reports.save('client', 'c', crash, now + 91 * 86400);
   assert.equal(count(), 1, 'quá 90 ngày thì xóa');
+  for (let i = 0; i < 120; i++) reports.save('client', 'd' + i, { ...crash, title: 't' + i, at: now + i });
+  reports.save('agent', 'pc', { ...crash, title: 'panic: z', at: now - 5000 });
+  const groups = reports.groups();
+  assert.equal(groups.length, 101);
+  assert.equal(groups.at(-1)!.title, 'panic: z', 'nhiều nhóm của app không che nhóm của agent');
 });
 
 test('parseCrash cleans untrusted text and clamps the time', () => {
