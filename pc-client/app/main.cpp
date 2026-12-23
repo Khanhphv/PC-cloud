@@ -301,14 +301,45 @@ void ffmpegLogToDiskHandler(void* ptr, int level, const char* fmt, va_list vl)
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <DbgHelp.h>
+#include "backend/crashwriter.h"
+#include "backend/pccloudcrash.h"
 
 static UINT s_HitUnhandledException = 0;
+
+// Chuẩn bị sẵn lúc khởi động vì trong lúc crash không dùng Qt được.
+static WCHAR s_CrashReportPrefix[MAX_PATH - 32];
+static char s_CrashVersion[32], s_CrashLogName[64];
+
+static void prepareCrashReport()
+{
+    const auto prefix = QDir::toNativeSeparators(QDir(Path::getLogDir()).filePath("PCCloud-"));
+    if (prefix.size() >= (int)(sizeof(s_CrashReportPrefix) / sizeof(WCHAR))) {
+        return; // đường dẫn quá dài: không có báo cáo, app vẫn chạy
+    }
+    qstrncpy(s_CrashVersion, AutoUpdateChecker::version().toUtf8().constData(), sizeof(s_CrashVersion));
+#ifdef LOG_TO_FILE
+    if (s_LoggerFile) {
+        qstrncpy(s_CrashLogName, QFileInfo(s_LoggerFile->fileName()).fileName().toUtf8().constData(), sizeof(s_CrashLogName));
+    }
+#endif
+    s_CrashReportPrefix[prefix.toWCharArray(s_CrashReportPrefix)] = 0;
+}
 
 LONG WINAPI UnhandledExceptionHandler(struct _EXCEPTION_POINTERS *ExceptionInfo)
 {
     // Only write a dump for the first unhandled exception
     if (InterlockedCompareExchange(&s_HitUnhandledException, 1, 0) != 0) {
         return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    // Ghi báo cáo text trước: nhỏ, không cần heap, nên vẫn có khi ghi dump thất bại.
+    if (s_CrashReportPrefix[0]) {
+        FILETIME now;
+        GetSystemTimeAsFileTime(&now);
+        WCHAR reportPath[MAX_PATH];
+        const ULONGLONG seconds = (((ULONGLONG)now.dwHighDateTime << 32 | now.dwLowDateTime) - 116444736000000000ULL) / 10000000ULL;
+        swprintf_s(reportPath, L"%ls%I64u.crash", s_CrashReportPrefix, seconds);
+        writeCrashReport(reportPath, s_CrashVersion, s_CrashLogName, ExceptionInfo);
     }
 
     WCHAR dmpFileName[MAX_PATH];
@@ -532,7 +563,9 @@ int main(int argc, char *argv[])
 
 #ifdef Q_OS_WIN32
     // Create a crash dump when we crash on Windows
+    prepareCrashReport();
     SetUnhandledExceptionFilter(UnhandledExceptionHandler);
+    PcCloudCrash::prune(Path::getLogDir());
 #endif
 
 #ifdef LOG_TO_FILE

@@ -10,6 +10,8 @@
 #include "pccloudidentity.h"
 
 #include "pccloudclient.h"
+#include "pccloudcrash.h"
+#include "crashwriter.h"
 #include "autoupdatechecker.h"
 #include <QNetworkReply>
 #include <QTimer>
@@ -69,6 +71,29 @@ protected:
         return new MockReply(request, this, response.first, response.second);
     }
 };
+
+static void writeFile(const QString& path, const QByteArray& data)
+{
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(data);
+}
+
+#ifdef Q_OS_WIN32
+// __try không dùng chung hàm với đối tượng C++ cần hủy.
+static LONG writeFromFilter(const wchar_t* path, const EXCEPTION_POINTERS* info)
+{
+    writeCrashReport(path, "1.2.3", "PCCloud-1.log", info);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+static void crashInto(const wchar_t* path, volatile int* target)
+{
+    __try {
+        *target = 1;
+    } __except (writeFromFilter(path, GetExceptionInformation())) {
+    }
+}
+#endif
 
 class TestPcCloudEndpoint : public QObject
 {
@@ -572,6 +597,112 @@ private slots:
         QFETCH(QJsonValue, value);
         QFETCH(quint16, expected);
         QCOMPARE(parsePcCloudPort(value), expected);
+    }
+
+#ifdef Q_OS_WIN32
+    void crashWriterRecordsLocationAndStack()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("PCCloud-5.crash");
+        crashInto(reinterpret_cast<const wchar_t*>(path.utf16()), nullptr);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto lines = QString::fromUtf8(file.readAll()).split('\n');
+        QCOMPARE(lines.at(0), QString("1.2.3"));
+        const auto exe = QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+        QVERIFY2(lines.at(1).startsWith("0xC0000005 " + exe + "+0x"), qPrintable(lines.at(1)));
+        QCOMPARE(lines.at(2), QString("PCCloud-1.log"));
+        // Khung đầu đúng chỗ lỗi, và lần được tới hàm main của Windows (nhiều khung, có kernel32).
+        QCOMPARE(lines.at(3), "#00 " + lines.at(1).section(' ', 1));
+        QVERIFY2(lines.filter("kernel32.dll", Qt::CaseInsensitive).size() > 0, qPrintable(lines.join('\n')));
+    }
+#endif
+
+    void crashReportNeedsConsentAndIncludesLogTail()
+    {
+        QTemporaryDir dir;
+        QVERIFY(!PcCloudCrash::pending(dir.path()));
+        writeFile(dir.filePath("PCCloud-1.log"), QByteArray(20000, 'x') + "\ndong cuoi\n");
+        writeFile(dir.filePath("PCCloud-9.crash"), "1.2.3\n0xC0000005 PCCloud.exe+0x12\nPCCloud-1.log\n#00 PCCloud.exe+0x12\n");
+        QVERIFY(PcCloudCrash::pending(dir.path()));
+        QString path;
+        PcCloudCrash::next(dir.path(), &path);
+        QVERIFY2(path.isEmpty(), "chưa đồng ý thì không được gửi");
+
+        PcCloudCrash::answer(dir.path(), true);
+        QVERIFY(!PcCloudCrash::pending(dir.path()));
+        const auto report = PcCloudCrash::next(dir.path(), &path);
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(report.value("version").toString(), QString("1.2.3"));
+        QCOMPARE(report.value("title").toString(), QString("0xC0000005 PCCloud.exe+0x12"));
+        QVERIFY(qAbs(report.value("at").toInteger() - QDateTime::currentSecsSinceEpoch()) < 60);
+        const auto detail = report.value("detail").toString();
+        QVERIFY(detail.startsWith("#00 PCCloud.exe+0x12"));
+        QVERIFY(detail.endsWith("dong cuoi"));
+        QVERIFY2(detail.size() < 16384, "server nhận tối đa 16384 ký tự");
+    }
+
+    void declinedOrBrokenCrashReportIsDeleted()
+    {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("PCCloud-9.crash"), "1.2.3\nloi\n\n");
+        PcCloudCrash::answer(dir.path(), false);
+        writeFile(dir.filePath("PCCloud-10.crash"), "1.2");
+        PcCloudCrash::answer(dir.path(), true);
+        // Tên file log lạ không được dùng làm đường dẫn.
+        writeFile(dir.filePath("secret.txt"), "mat khau");
+        writeFile(dir.filePath("PCCloud-11.crash-send"), "1.2.3\nloi\nsecret.txt\n#00 a\n");
+        QString path;
+        const auto report = PcCloudCrash::next(dir.path(), &path);
+        QCOMPARE(report.value("detail").toString(), QString("#00 a"));
+        QFile::remove(path);
+        PcCloudCrash::next(dir.path(), &path);
+        QVERIFY(path.isEmpty());
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files), QStringList{"secret.txt"});
+    }
+
+    void crashFilesArePruned()
+    {
+        QTemporaryDir dir;
+        for (int i = 10; i < 18; i++) {
+            const auto path = dir.filePath(QString("PCCloud-%1.dmp").arg(i));
+            writeFile(path, "x");
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            file.setFileTime(QDateTime::fromSecsSinceEpoch(1000 + i), QFileDevice::FileModificationTime);
+        }
+        PcCloudCrash::prune(dir.path(), 2);
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files, QDir::Name), (QStringList{"PCCloud-16.dmp", "PCCloud-17.dmp"}));
+    }
+
+    void shipCrashWaitsForEnrollmentAndRetries()
+    {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("PcCloudTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        const auto path = dir.filePath("PCCloud-9.crash-send");
+        writeFile(path, "1.2.3\nloi\n\n#00 a\n");
+        MockNetwork network;
+        network.responses.insert("/api/v1/clients/enroll", {204, {}});
+        network.responses.insert("/api/v1/hosts", {200, "[]"});
+        network.responses.insert("/api/v1/clients/crashes", {503, {}});
+        PcCloudClient client(nullptr, &network);
+        client.shipCrash(dir.path());
+        QCOMPARE(network.urls.size(), 0);
+        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
+        client.refreshHosts();
+        QTRY_COMPARE(catalog.size(), 1);
+
+        client.shipCrash(dir.path());
+        QCOMPARE(network.urls.last().path(), QString("/api/v1/clients/crashes"));
+        QVERIFY(network.tokens.last().startsWith("Bearer "));
+        QTRY_VERIFY(!client.m_CrashInFlight);
+        QVERIFY2(QFile::exists(path), "server lỗi thì giữ lại để gửi sau");
+        network.responses.insert("/api/v1/clients/crashes", {200, {}});
+        client.shipCrash(dir.path());
+        QTRY_VERIFY(!client.m_CrashInFlight);
+        QVERIFY(!QFile::exists(path));
     }
 
     // Log tập trung (giai đoạn dev, xem CLAUDE.md): shipLogs() không được gửi gì trước khi

@@ -2,6 +2,8 @@
 #include "boxartmanager.h"
 #include "nvhttp.h"
 #include "nvpairingmanager.h"
+#include "path.h"
+#include "pccloudcrash.h"
 
 #include <Limelight.h>
 #include <QtEndian>
@@ -247,6 +249,7 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
             m_PcCloudClient, &PcCloudClient::refreshHosts);
     connect(m_PcCloudPollTimer, &QTimer::timeout,
             m_PcCloudClient, &PcCloudClient::shipLogs);
+    connect(m_PcCloudPollTimer, &QTimer::timeout, m_PcCloudClient, [this]() { m_PcCloudClient->shipCrash(Path::getLogDir()); });
     m_PcCloudPollTimer->start(10000);
     m_PcCloudClient->refreshHosts();
 
@@ -259,6 +262,16 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
             emit cloudRelayFailed(agentId, error);
         }
     });
+}
+
+bool ComputerManager::crashPending() const
+{
+    return PcCloudCrash::pending(Path::getLogDir());
+}
+
+void ComputerManager::answerCrash(bool send)
+{
+    PcCloudCrash::answer(Path::getLogDir(), send);
 }
 
 QStringList ComputerManager::cloudLog() const
