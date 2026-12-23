@@ -4,7 +4,7 @@
 
 ## Trước khi bật trên production
 
-Bật khi đủ cả 5 điều:
+Bật khi đủ cả 5 điều. **Thực tế: đã bật 2026-12-22 khi chưa có điều nào** (người dùng quyết, xem `memory-bank/decisions-log.md`), nên 5 điều này là việc còn nợ, làm theo thứ tự ở `memory-bank/activeContext.md` § Tiếp theo; ưu tiên backup ra ngoài EC2 trước khi nhận tiền thật:
 
 - [ ] Một phiên thuê thật chạy trọn trên Windows: vào chơi, thoát, kết thúc sớm và hết giờ.
 - [ ] Tín hiệu `enc_sessions` đã xác nhận trên host thật ([`unverified-on-windows.md`](unverified-on-windows.md)).

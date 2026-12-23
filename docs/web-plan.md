@@ -8,11 +8,12 @@ Web dùng cho 3 vai trò: **người thuê**, **người cho thuê (chủ máy)*
 | **P1** | MVP thương mại | Lộ trình mục 5–6 (`AGENTS.md`): phiên thuê, ví, VietQR, tính tiền theo phút |
 | **P2** | Mở rộng | Lộ trình mục 7: tiệm net, đặt lịch |
 
-## Hiện trạng (2026-12-17)
+## Hiện trạng (cập nhật 2026-12-23)
 
-- Các chức năng web của pilot (Discord login, lời mời, trang `/owner`, `/admin/pilot`, lượt thử, phiên, lease, xác nhận dọn — các mục A/C/P/W trong checklist pilot) **chỉ có ở server Go cũ** `pc-server/` (`discord_login.go`, `pilot_web.go`, `pilot_admin.go`, `pilot_sessions.go`, `pilot_lease.go`). Server Go đã bị bỏ khỏi CI.
-- `pc-server-nest/` (server chính, có CI) mới có: WebSocket agent, metrics/network, hosts + pair + headscale-key cho client, log thiết bị, quản lý cập nhật, vài trang admin render từ server. **Chưa có Discord, vai trò, pilot.**
-- Hệ quả: P0 của web phải gồm việc **chuyển các luồng pilot sang NestJS**, giữ nguyên API mà `pc-client` và `pc-agent` đang gọi (`/api/v1/pilot/*`, message WebSocket `pilot.lease`...) để không phải sửa client/agent.
+- **Toàn bộ P0 (T1–T10) đã chạy trên `pc-server-nest`** và đang ở production (autodeploy từ `main` từ 2026-12-17): Discord OAuth, vai trò, lời mời, PC chủ máy, lượt thử, phiên, lease, timeline, SPA `/app/` (Mantine). Server Go `pc-server/` đã dừng, chỉ còn để đối chiếu; riêng `pc-server/headscale/` vẫn là hạ tầng đang chạy.
+- **P1 thanh toán đã làm và đã bật production 2026-12-22** (`docs/payments-plan.md`, vận hành `docs/payments.md`): ví, nạp SePay/VietQR, thuê trả tiền, doanh thu chủ máy, tài chính quản trị, phí `fee_rates`. Khu người thuê `/app/me` mở lại chỉ để quản lý tiền (quyết định 2026-12-21); chọn máy và chơi vẫn ở app.
+- **Công cụ server** (log, log thiết bị, cập nhật) đã vào SPA `/app/admin/*` với phân quyền theo phiên web (2026-12-22, PR #26).
+- **Chưa có gì chạy với agent/client Windows thật.** Danh sách: `docs/unverified-on-windows.md`. Lịch sử hiện trạng cũ (pilot chỉ có ở Go, 2026-12-17): `memory-bank/decisions-log-archive.md`.
 
 ## Quyết định (đã chốt 2026-12-17)
 
@@ -32,7 +33,7 @@ Web dùng cho 3 vai trò: **người thuê**, **người cho thuê (chủ máy)*
 
 ## Danh sách tính năng
 
-✅ = đã có API/trang ở `pc-server-nest`; (Go) = đã có ở server Go, cần chuyển.
+✅ = đã có API/trang ở `pc-server-nest`; (Go) = làm lần đầu ở server Go, đã chuyển sang Nest trong T1–T4.
 
 ### 1. Người thuê
 
@@ -45,7 +46,7 @@ Web dùng cho 3 vai trò: **người thuê**, **người cho thuê (chủ máy)*
 | | Lọc GPU/giá/khu vực/ping ước tính, chi tiết cấu hình, nút "Mở trong app" | P1 |
 | Phiên | Phiên hiện tại (còn lại bao lâu), lịch sử phiên kèm mã lần kết nối | P0 |
 | | Gia hạn, kết thúc sớm, chi phí từng phiên | P1 |
-| Ví | Nạp VietQR, lịch sử giao dịch, số dư (đang làm: `docs/payments-plan.md`); mã khuyến mãi | P1 |
+| Ví | ✅ Nạp VietQR, lịch sử giao dịch, số dư (`docs/payments-plan.md`, bật production 2026-12-22); mã khuyến mãi chưa làm | P1 |
 | Hỗ trợ | Báo lỗi phiên (gắn mã lần kết nối + log client), đánh giá máy, yêu cầu hoàn tiền | P1 |
 | | Đặt lịch giữ máy trước | P2 |
 

@@ -1,6 +1,6 @@
 # Kế hoạch: Thanh toán (ví nạp VietQR, thuê trả tiền, doanh thu chủ máy)
 
-> Trạng thái: **P1, P2 (2026-12-21) và P3–P7 (2026-12-22) code xong**, chưa bật trên production. Vận hành: [`payments.md`](payments.md). App chưa build MSVC và chưa chạy trên Windows. Nhánh `feat/payments`. Cập nhật dòng này sau mỗi task.
+> Trạng thái: **P1–P7 code xong, đã merge vào `main` (PR #23; phí theo bảng `fee_rates` ở PR #25) và đã bật trên production 2026-12-22** theo quyết định của người dùng, khi chưa đủ điều kiện ở mục cuối (xem [`payments.md`](payments.md) § Trước khi bật). Chưa có giao dịch thật. App `pc-client-v0.4.0` đã build MSVC qua workflow release, chưa chạy trên Windows thật. Cập nhật dòng này khi trạng thái đổi.
 
 ## Context
 
@@ -149,7 +149,7 @@ Danh sách trả `{items, next}`, 50 dòng một trang; trang sau gọi `?before
 
 ## Các task
 
-Nhánh `feat/payments`. Mỗi task có UT và chạy được riêng. P1–P4 chỉ là server.
+Nhánh `feat/payments` (đã merge). Mỗi task có UT và chạy được riêng. P1–P4 chỉ là server.
 
 | Task | Nội dung | File chính |
 |---|---|---|
@@ -190,4 +190,6 @@ Xong hết thì review độc lập bằng subagent Opus, trọng tâm là cộn
 
 **Đầu-cuối, theo thứ tự:** SePay chế độ thử (kiểm thêm: webhook tới được server, `referenceCode` của webhook giống `reference_number` của API, ngân hàng giữ nguyên mã nạp trong nội dung) → chuyển khoản thật số nhỏ → một phiên thuê trả tiền thật trên host RTX 5070 (kết thúc sớm, hết giờ, và tắt app đột ngột).
 
-**Điều kiện bật công tắc trên production:** đã có một phiên thuê thử thật chạy trọn trên Windows (hiện chưa có), backup ngoài EC2 đã chạy và khôi phục thử được. Hỏi người dùng trước mỗi lần merge vào `main`.
+**Điều kiện bật công tắc trên production:** đã có một phiên thuê thử thật chạy trọn trên Windows, backup ngoài EC2 đã chạy và khôi phục thử được. Hỏi người dùng trước mỗi lần merge vào `main`.
+
+**Thực tế (2026-12-22): người dùng quyết bật trước khi đủ điều kiện.** Các điều kiện này thành việc còn nợ, liệt kê ở `payments.md` § Trước khi bật và `memory-bank/activeContext.md` § Tiếp theo (backup ra ngoài EC2 làm trước khi nhận tiền thật).

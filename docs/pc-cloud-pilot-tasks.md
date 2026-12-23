@@ -2,20 +2,20 @@
 
 Theo [kế hoạch pilot](pc-cloud-pilot-plan.md). Ô đã tích ở phần triển khai nghĩa là thay đổi đã có trong cây làm việc hiện tại. Phần nghiệm thu ở cuối có trạng thái riêng. Khi bắt đầu một task, cập nhật dòng **Đang làm**. Khi đạt kết quả ghi trên dòng đó, tích ô và cập nhật task tiếp theo trong cùng thay đổi. Với thay đổi hành vi, viết hoặc cập nhật UT theo [AGENTS.md](../AGENTS.md).
 
-**Đang làm:** pipeline build Sunshine bản vá (`pc-agent/sunshine/README.md`, `.github/workflows/sunshine-pilot-build.yml`). Release `sunshine-pilot-v2026.1216.54335-pc1` xong, SHA đã ghim trong agent. Còn: merge, phát hành agent mới, thử cài đè trên host thật. Chặn V04.
+**Đang làm:** không còn task code. Sunshine bản vá đã build, phát hành (`sunshine-pilot-v2026.1216.54335-pc1`) và ghim SHA trong `pc-agent-v0.5.2`; còn thử cài đè trên host thật (`/serverinfo` có `PcCloudLeaseGate`), chặn V04. Mọi luồng server đã chuyển sang `pc-server-nest` (link bên dưới trỏ sang Nest; server Go cũ chỉ để đối chiếu).
 
-**Tiếp theo:** V02–V05 khi bắt đầu build, kiểm thử và nghiệm thu.
+**Tiếp theo:** nghiệm thu V02–V05 trong một lượt chạy thật trên host RTX 5070, theo `memory-bank/activeContext.md` § Tiếp theo mục 4.
 
 ## Luồng người thuê hiện có
 
-- [x] C01 · Client mở trình duyệt đăng nhập Discord; server nhận diện người thuê bằng Discord user ID. [OAuth server](../pc-server/discord_login.go)
-- [x] C02 · Quản trị mời người thuê qua web và liên kết được hồ sơ cũ. [Form quản trị](../pc-server/pilot_admin.html)
-- [x] C03 · Quản trị cấp số phút thử cho từng cặp người thuê và PC. [Xử lý cấp lượt](../pc-server/pilot_admin.go)
+- [x] C01 · Client mở trình duyệt đăng nhập Discord; server nhận diện người thuê bằng Discord user ID. [OAuth server](../pc-server-nest/src/pilot/discord-oauth.ts)
+- [x] C02 · Quản trị mời người thuê qua web và liên kết được hồ sơ cũ. [Trang quản trị](../pc-server-nest/web/src/pages/AdminUsers.tsx)
+- [x] C03 · Quản trị cấp số phút thử cho từng cặp người thuê và PC. [Xử lý cấp lượt](../pc-server-nest/src/pilot/pilot-accounts.ts)
 - [x] C04 · Client hiển thị PC pilot sẵn sàng, cho chọn máy và giải thích khi chưa có lượt. [Giao diện](../pc-client/app/gui/PilotView.qml)
-- [x] C05 · Server kiểm tra lại quyền, heartbeat và tình trạng bận khi giữ máy. [API phiên](../pc-server/pilot_sessions.go)
+- [x] C05 · Server kiểm tra lại quyền, heartbeat và tình trạng bận khi giữ máy. [API phiên](../pc-server-nest/src/pilot/pilot-client.controller.ts)
 - [x] C06 · Trên host đã ghép nối, client chọn đúng mục Desktop và mở bằng Moonlight. [Đường vào stream](../pc-client/app/gui/PilotStreamView.qml)
-- [x] C07 · Client báo sự kiện trình bày hình đầu; server lưu hạn theo mã lần kết nối. [Client](../pc-client/app/backend/pilotapi.cpp) · [Server](../pc-server/pilot_sessions.go)
-- [x] C08 · Đăng nhập lại cùng tài khoản khôi phục phiên trước hạn cũ; tài khoản khác bị từ chối. [UT khôi phục phiên](../pc-server/discord_login_test.go)
+- [x] C07 · Client báo sự kiện trình bày hình đầu; server lưu hạn theo mã lần kết nối. [Client](../pc-client/app/backend/pilotapi.cpp) · [Server](../pc-server-nest/src/pilot/pilot-sessions.ts)
+- [x] C08 · Đăng nhập lại cùng tài khoản khôi phục phiên trước hạn cũ; tài khoản khác bị từ chối. [Test tích hợp](../pc-server-nest/test/pilot.test.ts)
 - [x] C09 · Khi chưa ghép nối, nút Thử ngay chạy luồng ghép nối PC Cloud sau xác nhận ở P03. Client dùng luồng thiết lập Tailscale hiện có với mã lần kết nối, rồi kiểm tra lại phiên trước khi ghép nối.
 - [x] C10 · Bản pilot mở thẳng giao diện người thuê và ẩn thao tác thêm máy LAN/IP, kể cả phím tắt.
 
