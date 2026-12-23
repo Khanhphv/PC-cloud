@@ -24,6 +24,21 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual((result["go"], result["client"], result["server"], result["release"]),
                                  (bool(modules), client, server, release))
 
+    def test_caddyfile(self):
+        # (paths, chạy job caddy validate, các job khác)
+        cases = [
+            (["pc-server/headscale/Caddyfile"], True, False),
+            (["pc-server/headscale/Caddyfile", "pc-server/headscale/README.md"], True, False),
+            (["pc-server/headscale/docker-compose.yml"], False, False),
+            (["pc-server-nest/src/main.ts"], False, True),
+            ([".github/workflows/pc-cloud-ci.yml"], True, True),
+        ]
+        for paths, caddy, others in cases:
+            with self.subTest(paths=paths):
+                result = select(paths, False)
+                self.assertEqual(result["caddy"], caddy)
+                self.assertEqual(result["server"], others)
+
     def test_sunshine_patch(self):
         # (paths, chạy job sunshine-pilot)
         cases = [

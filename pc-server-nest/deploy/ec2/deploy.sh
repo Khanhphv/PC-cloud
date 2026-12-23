@@ -51,21 +51,9 @@ smoke() {
   docker exec -i "$CONTAINER" node - <"$DEPLOY_DIR/smoke.cjs"
 }
 
-check_tls() {
-  local actual
-  actual=$(curl --noproxy '*' --max-time 6 -s --resolve "$TLS_HOST:$TLS_PORT:127.0.0.1" \
-    -o /dev/null -w '%{http_code}' "https://$TLS_HOST:$TLS_PORT$1" || true)
-  log "$1 HTTP $actual (cần $2)"
-  [ "$actual" = "$2" ]
-}
-
+# check_tls/tls_healthy ở common.sh (dùng chung với sync-caddyfile.sh).
 healthy() {
-  smoke || return 1
-  [ -n "$TLS_HOST" ] || return 0
-  check_tls /api/agents 401 &&
-    check_tls /api/public/updates/client 200 &&
-    check_tls /app/login 200 &&
-    check_tls /api/web/me 401
+  smoke && tls_healthy
 }
 
 # .env của lần chạy tốt gần nhất. Bản cũ dùng chung .env, nên .env sai thì quay lại bản cũ cũng không đủ.
