@@ -38,9 +38,9 @@ test('crash endpoints authenticate the device and store one row per report', asy
   assert.equal(await send('clients/crashes', token, { ...crash, title: 5 }), 400);
   assert.equal(await send('clients/crashes', token, { ...crash, detail: 'x'.repeat(crashDetailLimit * 4) }), 413);
   // Không gửi X-PC-Cloud-Version: bản cũ hơn mức tối thiểu vẫn phải báo được crash.
-  assert.equal(await send('clients/crashes', token, crash), 204);
-  assert.equal(await send('clients/crashes', token, crash), 204, 'gửi lại sau khi mất phản hồi');
-  assert.equal(await send('agents/crashes', agentToken, { ...crash, agent_id: 'host-1', title: 'panic: x' }), 204);
+  assert.equal(await send('clients/crashes', token, crash), 200);
+  assert.equal(await send('clients/crashes', token, crash), 200, 'gửi lại sau khi mất phản hồi');
+  assert.equal(await send('agents/crashes', agentToken, { ...crash, agent_id: 'host-1', title: 'panic: x' }), 200);
   assert.deepEqual(s.db().prepare('SELECT source,device_id FROM crash_reports ORDER BY id').all().map((row) => [row.source, row.device_id]),
     [['client', 'client-1'], ['agent', 'host-1']]);
 
