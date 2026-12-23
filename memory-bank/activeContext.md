@@ -15,7 +15,7 @@ Cập nhật lần cuối: 2026-12-23 (Claude: review kế hoạch, đồng bộ
 - Nest `:main` tự deploy mỗi 5 phút (`pc-server-autodeploy.timer`), code ở `~/pc-cloud-deploy/current/`, DB `~/PC-cloud/pc-server/data/pcdata.db`. Vận hành: `pc-server-nest/deploy/ec2/README.md`, `docs/payments.md`. SSH: `ssh -i ~/.ssh/pc-cloud-sgp ubuntu@52.76.171.207` (chỉ mở cho IP máy dev, IP động — không vào được thì sửa `terraform.tfvars`).
 - Caddy giữ 443 cho 4 hostname; 8443 còn chạy song song cho bản cũ. Cổng 8080 đã đóng. Discord app mới `1584864878177296493`, redirect không cổng; chưa thử đăng nhập thật.
 - Thanh toán bật: SePay mã `PCC`+8 ký tự, webhook `https://server.pc-gaming.cloud/api/v1/payments/sepay`, phí 1% đã seed vào `fee_rates`. Chưa có giao dịch thật.
-- **Chưa làm trên EC2:** đổi mật khẩu `admin`; restart sau cập nhật kernel (`/var/run/reboot-required`); đĩa `/` 83.8%; xoá `AGENT_TOKEN` khỏi `.env`. Bộ `deploy/ec2` đã cài lại 2026-12-23. **Backup hằng ngày không dùng** (người dùng quyết 2026-12-23): timer `pc-server-backup.timer` disabled, đã xoá `backup.env` và bản `daily-*`; chỉ còn `before-deploy-*.db` do `deploy.sh` tạo để quay lại khi deploy lỗi.
+- **Chưa làm trên EC2:** đổi mật khẩu `admin`; restart sau cập nhật kernel (`/var/run/reboot-required`); xoá `AGENT_TOKEN` khỏi `.env`. Đĩa `/` còn 51% sau khi dọn 2026-12-23 (build cache 2,4 GB + image/container `pc-server` Go cũ + `pc-server-nest:d6db80c`); image còn lại chỉ 5 cái đang dùng + `pc-server-nest-local:previous`. Bộ `deploy/ec2` đã cài lại 2026-12-23. **Backup hằng ngày không dùng** (người dùng quyết 2026-12-23): timer `pc-server-backup.timer` disabled, đã xoá `backup.env` và bản `daily-*`; chỉ còn `before-deploy-*.db` do `deploy.sh` tạo để quay lại khi deploy lỗi.
 
 ## Điểm chặn
 
