@@ -135,6 +135,7 @@ fi
 
 # HTTPS qua đủ các hostname Caddy phục vụ (Nest, Headscale, DERP, landing). Domain lấy từ env của container,
 # đọc một lần trước khi đổi gì: thiếu là không kiểm được Headscale/DERP → không đổi (compose bắt buộc 2 biến này).
+# shellcheck disable=SC2016 # nháy đơn cố ý: các biến nở bên trong container, không phải trên host
 { read -r hs_domain || true; read -r derp_domain || true; read -r landing_domain || true; } \
   < <(cexec "$CADDY_CONTAINER" sh -c 'printf "%s\n" "$HEADSCALE_DOMAIN" "$DERP_DOMAIN" "$PC_LANDING_DOMAIN"' 2>/dev/null || true)
 if [ -z "$hs_domain" ] || [ -z "$derp_domain" ]; then
