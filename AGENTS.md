@@ -122,7 +122,7 @@ pc-cloud/
 └── .github/         CI `pc-cloud-ci.yml` (chọn job theo file đổi qua `scripts/select_ci.py`), release, build client Windows
 ```
 
-**`pc-server-nest` đã thay `pc-server` (Go) trên production** (từ 2026-12-15, tự deploy từ 2026-12-17): mọi tính năng và bản vá server làm ở Nest. **Merge vào `main` có đổi `pc-server-nest/` là lên production trong vài phút, không có bước duyệt** — hỏi người dùng trước khi merge. Vận hành, tạm dừng, quay lại bản trước: `pc-server-nest/deploy/ec2/README.md`. Không sửa code Go trong `pc-server/` trừ khi người dùng yêu cầu; nó chỉ còn để đối chiếu, riêng `pc-server/headscale/` vẫn là hạ tầng đang chạy.
+**`pc-server-nest` đã thay `pc-server` (Go) trên production** (từ 2026-12-15, tự deploy từ 2026-12-17): mọi tính năng và bản vá server làm ở Nest. **Merge vào `main` có đổi `pc-server-nest/` hoặc `pc-server/headscale/Caddyfile` là lên production trong vài phút, không có bước duyệt** (Caddyfile tự nạp lại từ 2026-12-23, mỗi lần nạp cắt WebSocket agent và DERP đang relay) — hỏi người dùng trước khi merge. Vận hành, tạm dừng, quay lại bản trước: `pc-server-nest/deploy/ec2/README.md`. Không sửa code Go trong `pc-server/` trừ khi người dùng yêu cầu; nó chỉ còn để đối chiếu, riêng `pc-server/headscale/` vẫn là hạ tầng đang chạy.
 
 **`internal/proto/proto.go` được chép ở cả 3 project Go.** Sửa định dạng message thì phải sửa cả 3 bản, rồi `go vet ./...` ở từng project — **và** cập nhật phía `pc-server-nest` (TypeScript, không dùng chung file Go: xử lý message ở `src/agent-socket.ts`). Bản `pc-simulator` đang lệch field `CanUpdate` so với 2 bản còn lại (lỗi đã biết).
 

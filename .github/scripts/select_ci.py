@@ -12,18 +12,25 @@ MODULES = set(GO) | {"pc-client", SERVER}
 IGNORED = {"pc-server"}
 # Patch Sunshine bản pilot (pc-agent/sunshine/): job Linux riêng kiểm patch + test C++ cổng hạn.
 SUNSHINE = "pc-agent/sunshine/"
+# Caddyfile của stack Headscale/Caddy tự deploy lên production từ main (pc-server-nest/deploy/ec2/sync-caddyfile.sh):
+# dù pc-server/ bị bỏ qua, file này đổi thì chạy job `caddy validate` riêng.
+CADDYFILE = "pc-server/headscale/Caddyfile"
 
 
 def select(paths, main):
     selected = set()
     sunshine = False
+    caddy = False
     for path in paths:
         root = path.partition("/")[0]
+        if path == CADDYFILE:
+            caddy = True
+            continue
         if path.endswith(".md") or root in IGNORED:
             continue
         if root not in MODULES:
             selected = MODULES.copy()
-            sunshine = True
+            sunshine = caddy = True
             break
         selected.add(root)
         sunshine = sunshine or path.startswith(SUNSHINE)
@@ -35,7 +42,7 @@ def select(paths, main):
     matrix = [{"module": m, "os": system} for m, system in GO.items() if m in selected]
     return {"matrix": {"include": matrix}, "go": bool(matrix),
             "client": "pc-client" in selected, "server": SERVER in selected,
-            "release": release, "sunshine": sunshine}
+            "release": release, "sunshine": sunshine, "caddy": caddy}
 
 
 def changed_paths():

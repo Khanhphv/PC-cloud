@@ -19,6 +19,7 @@ jobs:
       server: ${{ steps.select.outputs.server }}
       release: ${{ steps.select.outputs.release }}
       sunshine: ${{ steps.select.outputs.sunshine }}
+      caddy: ${{ steps.select.outputs.caddy }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -109,6 +110,22 @@ jobs:
           git -C "$up" checkout -q FETCH_HEAD
           python3 pc-agent/sunshine/apply-pilot.py "$up"
           git -C "$up" diff --stat
+
+  # Caddyfile của stack Headscale/Caddy tự deploy lên production khi merge main (sync-caddyfile.sh chỉ nạp
+  # bản qua `caddy validate`, nhưng bắt lỗi ở PR rẻ hơn). Phải đặt 2 biến domain: để trống thì
+  # {$HEADSCALE_DOMAIN} thành rỗng và Caddy báo nhầm "unrecognized global option" (pc-server/headscale/README.md).
+  caddyfile:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.caddy == 'true'
+    name: Caddyfile validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: caddy validate
+        run: |
+          docker run --rm -e HEADSCALE_DOMAIN=headscale.pc-gaming.cloud -e DERP_DOMAIN=derp.pc-gaming.cloud \
+            -v "$PWD/pc-server/headscale/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine \
+            caddy validate --config /etc/caddy/Caddyfile
 
   # Server chính (NestJS). Test tích hợp chạy kèm simulator Go nguyên bản.
   # pc-server/ (Go cũ) không còn chạy CI — xem .github/scripts/select_ci.py.

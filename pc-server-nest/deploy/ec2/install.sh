@@ -23,13 +23,13 @@ done
 
 mkdir -p "$dir/state"
 if [ "$src" != "$(cd "$dir" && pwd)" ]; then
-  for f in common.sh autodeploy.sh deploy.sh apply-env.sh install.sh backup.py backup.sh backup.env.example smoke.cjs \
+  for f in common.sh autodeploy.sh deploy.sh apply-env.sh sync-caddyfile.sh install.sh backup.py backup.sh backup.env.example smoke.cjs \
     compose.yaml README.md pc-server-autodeploy.service pc-server-autodeploy.timer \
     pc-server-backup.service pc-server-backup.timer; do
     install -m 0644 "$src/$f" "$dir/$f"
   done
 fi
-chmod 0755 "$dir/autodeploy.sh" "$dir/deploy.sh" "$dir/apply-env.sh" "$dir/install.sh" "$dir/backup.sh"
+chmod 0755 "$dir/autodeploy.sh" "$dir/deploy.sh" "$dir/apply-env.sh" "$dir/sync-caddyfile.sh" "$dir/install.sh" "$dir/backup.sh"
 
 if [ ! -f "$dir/.env" ]; then
   if [ -z "$env_file" ]; then

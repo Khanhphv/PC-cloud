@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (`AGENTS.md` § Memory bank, quy tắc 5). Lịch sử: `decisions-log.md`; bản cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-23 (Claude: review kế hoạch, đồng bộ docs, mở 2 nhánh `chore/small-fixes` và `chore/drop-updates-js-compat`).
+Cập nhật lần cuối: 2026-12-23 (Claude: review kế hoạch, đồng bộ docs, mở 2 nhánh `chore/small-fixes` và `chore/drop-updates-js-compat`; đưa `Caddyfile` vào tự deploy ở nhánh `chore/autodeploy-caddyfile`).
 
 ## Trọng tâm hiện tại
 
@@ -31,7 +31,8 @@ Cập nhật lần cuối: 2026-12-23 (Claude: review kế hoạch, đồng bộ
 4. **Nghiệm thu đầu-cuối trên host RTX 5070**, ghi vào `docs/pilot-windows-run.md`: cài `pc-agent-v0.5.2` → kích hoạt Discord trên tray → Sunshine bản vá cài đè (`/serverinfo` có `PcCloudLeaseGate`) → cài `pc-client-v0.4.0` trên máy khách → lượt thử miễn phí theo V04 → phiên trả tiền số nhỏ (kết thúc sớm, hết giờ, tắt app đột ngột), đồng thời kiểm `enc_sessions`. Xong thì tích V02–V05 trong `docs/pc-cloud-pilot-tasks.md`, xoá các điểm đã xác nhận khỏi `docs/unverified-on-windows.md`.
 5. ~~Cài lại bộ `deploy/ec2` trên EC2, merge `chore/drop-updates-js-compat`~~ xong 2026-12-23. Còn: node Tailscale cũ join lại; hết node/agent cũ thì bỏ cổng 8443 (`pc-server/headscale/README.md`). Lưu ý SSH: Security Group chỉ mở cho IP FPT nhà `118.70.67.109`; bật VPN hoặc đổi mạng là timeout, kiểm `curl ifconfig.me` trước khi nghi SG.
 6. Chốt pháp lý ví trả trước (Nghị định 52/2024) và license GPL-3.0 của `pc-client` trước khi bật `PC_CLOUD_OPEN_SIGNUP` cho người lạ.
-7. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
+7. **`Caddyfile` tự deploy (nhánh `chore/autodeploy-caddyfile`, 2026-12-23, đã push, chờ PR/merge; 2 lượt review Opus, đã sửa hết):** `sync-caddyfile.sh` + gọi từ `autodeploy.sh` + CI job validate, test deploy 166 pass, shellcheck sạch; chi tiết `decisions-log.md`. Sau khi merge: **cài lại bộ `deploy/ec2` trên EC2** (scp + `install.sh`, cần SSH từ IP FPT nhà), `sync-caddyfile.sh check`, kiểm 3 URL `/health`, `/derp/probe`, `/` trả 200 (README deploy); từ đó `feat/terms` (allowlist `/terms`) merge là Caddy tự nạp, không cần `caddy reload` tay — nhưng mỗi lần nạp cắt WebSocket agent/DERP relay, merge lúc ít phiên. README headscale của 2 nhánh cùng thêm mục "Sửa `Caddyfile` về sau" → merge sau phải giữ bản tự deploy.
+8. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 

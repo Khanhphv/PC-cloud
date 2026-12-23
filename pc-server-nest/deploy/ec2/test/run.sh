@@ -1,5 +1,5 @@
 #!/bin/bash
-# Test autodeploy.sh / deploy.sh / backup.sh / backup.py, không cần Docker hay EC2 thật:
+# Test autodeploy.sh / deploy.sh / sync-caddyfile.sh / backup.sh / backup.py, không cần Docker hay EC2 thật:
 # docker/curl/sudo/python3 được thay bằng stub ghi lại lệnh và giả lập trạng thái.
 # Chạy: bash pc-server-nest/deploy/ec2/test/run.sh   (Linux, cần bash + flock; python3 cho test backup.py)
 # Biểu thức kiểm tra viết trong nháy đơn có chủ đích (expect eval lúc chạy).
@@ -26,6 +26,11 @@ write_stubs() {
   # Mô phỏng 1 container pc-server-nest: running = image ID (có file là container tồn tại),
   # stopped = đã dừng, owner = "compose" nếu do compose project mới tạo (down chỉ xoá loại này;
   # container cũ thuộc project khác thì compose up báo trùng tên như Docker thật).
+  # Container headscale-caddy: caddyfile_path = đường dẫn Caddyfile trên máy (bind mount; không có file là
+  # không có container), caddy_stopped = container đang dừng. Bind mount theo inode như Docker thật:
+  # mount_inode/mount_snapshot ghi lúc "container start"; file trên máy đổi inode (mv/git checkout) thì
+  # container vẫn thấy snapshot cũ. validated = nội dung lần `caddy validate` cuối (lỗi khi chứa INVALID
+  # hoặc có caddy_invalid), caddy_running_config = bản Caddy đang chạy (reload chép bản container thấy; reload_fail).
   cat >"$1/docker" <<'EOF'
 #!/bin/bash
 S=$STUB_DIR
@@ -47,13 +52,47 @@ case $1 in
         esac ;;
       ls) cat "$S/images" ;;
     esac ;;
-  inspect) [ -f "$S/running" ] && cat "$S/running" ;;
+  inspect)
+    if [ "${*: -1}" = headscale-caddy ]; then
+      [ -f "$S/caddyfile_path" ] || exit 1
+      case "$3" in
+        *State.Running*) [ -f "$S/caddy_stopped" ] && echo false || echo true ;;
+        *) cat "$S/caddyfile_path" ;;
+      esac
+      exit 0
+    fi
+    [ -f "$S/running" ] && cat "$S/running" ;;
   tag) id=$(resolve "$2"); echo "$id" >"$S/tag_${3//[:\/@]/_}" ;;
   stop) touch "$S/stopped" ;;
   start) [ -f "$S/running" ] && rm -f "$S/stopped" ;;
   rm) [ -f "$S/running" ] || [ "$2" = -f ] || exit 1; remove_container ;;
   rmi) echo "$2" >>"$S/removed" ;;
   exec)
+    container_view() {
+      local f; f=$(cat "$S/caddyfile_path")
+      if [ "$(stat -c %i "$f")" = "$(cat "$S/mount_inode")" ]; then cat "$f"; else cat "$S/mount_snapshot"; fi
+    }
+    case "$*" in
+      *headscale-caddy*)
+        [ -f "$S/caddy_stopped" ] && exit 1
+        case "$*" in
+          *validate*)
+            cat >"$S/validated"
+            [ -f "$S/caddy_exec_fail" ] && exit 124 # timeout/docker exec lỗi: không có dòng lỗi của Caddy
+            if [ -f "$S/caddy_invalid" ] || grep -q INVALID "$S/validated"; then
+              echo '{"level":"error","msg":"adapting config using caddyfile: syntax error"}' >&2; exit 1
+            fi
+            exit 0 ;;
+          *reload*)
+            echo reload >>"$S/caddy_reloads"
+            [ -f "$S/reload_fail" ] && exit 1
+            [ "$(cat "$S/reload_fail_nth" 2>/dev/null)" = "$(wc -l <"$S/caddy_reloads")" ] && exit 1
+            container_view >"$S/caddy_running_config"; exit ;;
+          *"cat /etc/caddy/Caddyfile") container_view; exit ;;
+          *HEADSCALE_DOMAIN*) if [ -f "$S/caddy_no_env" ]; then printf '\n\n\n'; else printf '%s\n' headscale.test derp.test landing.test; fi; exit ;;
+        esac
+        exit 1 ;;
+    esac
     cat >/dev/null
     [ -f "$S/edit_env" ] && cp "$S/edit_env" "$PC_DEPLOY_DIR/.env"
     [ -f "$S/running" ] && [ ! -f "$S/stopped" ] || exit 1
@@ -76,8 +115,24 @@ esac
 EOF
   cat >"$1/curl" <<'EOF'
 #!/bin/bash
-echo "curl ${*: -1}" >>"$STUB_DIR/calls"
-{ [ -f "$STUB_DIR/tls_fail" ] || grep -qs hong-https "$PC_DEPLOY_DIR/.env"; } && { printf 502; exit 0; }
+url=${*: -1}
+echo "curl $url" >>"$STUB_DIR/calls"
+if [[ $url == *Caddyfile* ]]; then
+  # Tải Caddyfile từ GitHub: -o <file>, in mã HTTP; remote_caddyfile là bản trên nhánh, caddy_fetch_fail giả
+  # lập lỗi mạng, caddy_fetch_code đổi mã trả về (vd 302).
+  [ -f "$STUB_DIR/caddy_fetch_fail" ] && exit 22
+  out=; while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done
+  # Đứt giữa chừng: curl vẫn in 200 nhưng thoát 18 và file cụt.
+  [ -f "$STUB_DIR/caddy_fetch_truncated" ] && { head -c 3 "$STUB_DIR/remote_caddyfile" >"$out"; printf 200; exit 18; }
+  cat "$STUB_DIR/remote_caddyfile" >"$out"
+  cat "$STUB_DIR/caddy_fetch_code" 2>/dev/null || printf 200
+  exit 0
+fi
+# HTTPS qua Caddy hỏng khi: tls_fail, tls_fail_once (một lần sau reload đầu tiên), .env làm Nest hỏng, hoặc Caddyfile
+# đang nạp chứa BREAK-HTTPS (mọi hostname) / BREAK-HEADSCALE (chỉ hostname headscale).
+[ -f "$STUB_DIR/tls_fail_once" ] && [ -f "$STUB_DIR/caddy_reloads" ] && { rm "$STUB_DIR/tls_fail_once"; printf 502; exit 0; }
+{ [ -f "$STUB_DIR/tls_fail" ] || grep -qs hong-https "$PC_DEPLOY_DIR/.env" || grep -qs BREAK-HTTPS "$STUB_DIR/caddy_running_config"; } && { printf 502; exit 0; }
+[[ $url == *headscale.test* ]] && grep -qs BREAK-HEADSCALE "$STUB_DIR/caddy_running_config" && { printf 502; exit 0; }
 case ${*: -1} in
   */api/agents|*/api/web/me) printf 401 ;;
   *) printf 200 ;;
@@ -107,9 +162,18 @@ setup() {
   export PC_SERVER_IMAGE_REPO=$REPO PC_DEPLOY_ROLLBACK_REF=pc-server-nest-local:previous
   export PC_SERVER_DATA_DIR="$T/data" PC_DEPLOY_BACKUP_DIR="$T/backups" PC_DEPLOY_STATE_DIR="$T/state"
   export PC_DEPLOY_TLS_HOST=server.test PC_DEPLOY_BACKUP_KEEP=3
+  export PC_DEPLOY_CADDYFILE_URL=https://api.test/Caddyfile PC_DEPLOY_RETRY_SLEEP=0
   unset PC_DEPLOY_LOCK_HELD
-  mkdir -p "$STUB_DIR" "$PC_DEPLOY_DIR" "$PC_SERVER_DATA_DIR" "$PC_DEPLOY_BACKUP_DIR"
-  cp "$src"/{common.sh,autodeploy.sh,deploy.sh,apply-env.sh,smoke.cjs,compose.yaml} "$PC_DEPLOY_DIR/"
+  mkdir -p "$STUB_DIR" "$PC_DEPLOY_DIR" "$PC_SERVER_DATA_DIR" "$PC_DEPLOY_BACKUP_DIR" "$T/headscale"
+  cp "$src"/{common.sh,autodeploy.sh,deploy.sh,apply-env.sh,sync-caddyfile.sh,smoke.cjs,compose.yaml} "$PC_DEPLOY_DIR/"
+  # Stack Caddy: bản trên máy = bản Caddy đang chạy = bản trên nhánh (mặc định không có gì để nạp).
+  CADDYFILE="$T/headscale/Caddyfile"
+  echo 'site { }' >"$CADDYFILE"
+  echo "$CADDYFILE" >"$STUB_DIR/caddyfile_path"
+  stat -c %i "$CADDYFILE" >"$STUB_DIR/mount_inode"
+  cp "$CADDYFILE" "$STUB_DIR/mount_snapshot"
+  cp "$CADDYFILE" "$STUB_DIR/caddy_running_config"
+  cp "$CADDYFILE" "$STUB_DIR/remote_caddyfile"
   write_stubs "$T/bin"
   export PATH="$T/bin:$ORIG_PATH"
   echo "$OLD" >"$STUB_DIR/running"
@@ -278,7 +342,7 @@ install_run() { OUT=$(PATH="$T/bin:$ORIG_PATH" FAKE_UNITS="$T/units" bash "$1" -
 install_run "$src/install.sh" --env "$T/env"
 expect "cài xong" '[ $RC = 0 ] || { echo "$OUT"; false; }'
 expect "chép mọi file của bộ deploy" '[ -z "$(cd "$src" && find . -maxdepth 1 -type f ! -name ".*" | while read -r f; do [ -f "$T/dir/$f" ] || echo "$f"; done)" ]'
-expect "script nào cũng chạy được" '[ -x "$T/dir/apply-env.sh" ] && [ -x "$T/dir/backup.sh" ] && [ -x "$T/dir/deploy.sh" ]'
+expect "script nào cũng chạy được" '[ -x "$T/dir/apply-env.sh" ] && [ -x "$T/dir/backup.sh" ] && [ -x "$T/dir/deploy.sh" ] && [ -x "$T/dir/sync-caddyfile.sh" ]'
 expect ".env chỉ chủ đọc được" '[ "$(stat -c %a "$T/dir/.env")" = 600 ]'
 expect "nhớ .env mà container đang chạy dùng" 'cmp -s "$T/dir/.env" "$T/dir/state/env.good"'
 rm "$T/dir/state/env.good"; echo A=chua-thu >"$T/dir/.env"
@@ -317,6 +381,220 @@ touch "$STUB_DIR/pull_fail"
 run_auto
 expect "thoát khác 0" '[ $RC != 0 ]'
 expect "không dừng container" '! calls | grep -q "docker stop"'
+
+echo "caddyfile: giống bản đang chạy → chỉ tải về so sánh"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+run_auto
+expect "thoát 0" '[ $RC = 0 ] || { echo "$OUT"; false; }'
+expect "tải Caddyfile từ nhánh, so với bản container đang thấy" 'calls | grep -q "^curl https://api.test/Caddyfile" && calls | grep -q "^docker exec headscale-caddy cat /etc/caddy/Caddyfile$"'
+expect "không validate, không reload, không kiểm HTTPS" '! calls | grep -qE "caddy (validate|reload)" && ! calls | grep -q "^curl https://server.test"'
+expect "không để file tạm" '[ -z "$(ls "$PC_DEPLOY_STATE_DIR" | grep "Caddyfile\.\(new\|running\)")" ]'
+
+echo "caddyfile: khác → validate trong container, kiểm HTTPS, sao lưu, ghi đè tại chỗ, reload, kiểm lại"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+for i in 1 2 3 4; do touch -d "2026-01-0$i" "$PC_DEPLOY_BACKUP_DIR/Caddyfile.before-old-$i"; done
+inode=$(stat -c %i "$CADDYFILE")
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "thoát 0" '[ $RC = 0 ] || { echo "$OUT"; false; }'
+expect "validate đúng nội dung mới qua stdin trong container caddy" 'cmp -s "$STUB_DIR/validated" "$STUB_DIR/remote_caddyfile" && calls | grep -q "^docker exec -i headscale-caddy caddy validate --config - --adapter caddyfile$"'
+expect "validate trước khi kiểm HTTPS" 'calls | grep -n "" | grep -E "caddy validate|curl https://server" | head -1 | grep -q validate'
+expect "ghi đè đúng file bind mount, giữ inode" 'cmp -s "$CADDYFILE" "$STUB_DIR/remote_caddyfile" && [ "$(stat -c %i "$CADDYFILE")" = "$inode" ]'
+expect "reload đúng file trong container, sau khi ghi" 'calls | grep -q "^docker exec headscale-caddy caddy reload --config /etc/caddy/Caddyfile$" && cmp -s "$STUB_DIR/caddy_running_config" "$STUB_DIR/remote_caddyfile"'
+expect "kiểm 4 URL Nest trước và sau reload" '[ "$(calls | grep -c "^curl https://server.test:443/")" = 8 ]'
+expect "kiểm cả Headscale, DERP, landing (domain từ env container)" '[ "$(calls | grep -c "^curl https://headscale.test:443/health")" = 2 ] && [ "$(calls | grep -c "^curl https://derp.test:443/derp/probe")" = 2 ] && [ "$(calls | grep -c "^curl https://landing.test:443/")" = 2 ]'
+expect "xoá marker pending khi xong" '[ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.pending" ]'
+expect "sao lưu bản cũ, giữ 3 bản mới nhất" '[ "$(cat "$(ls -t "$PC_DEPLOY_BACKUP_DIR"/Caddyfile.before-* | head -1)")" = "site { }" ] && [ "$(ls "$PC_DEPLOY_BACKUP_DIR" | grep -c Caddyfile.before-)" = 3 ] && [ ! -e "$PC_DEPLOY_BACKUP_DIR/Caddyfile.before-old-1" ]'
+expect "báo đã nạp" '[[ $OUT == *"Đã nạp Caddyfile mới"* ]]'
+expect "vẫn kiểm image Nest" '[[ $OUT == *"Không có bản mới"* ]]'
+: >"$STUB_DIR/calls"
+run_auto
+expect "lần sau không nạp lại" '[ $RC = 0 ] && ! calls | grep -qE "caddy (validate|reload)"'
+
+echo "caddyfile: không hợp lệ → giữ bản cũ, không reload, Nest vẫn deploy"
+setup
+printf 'INVALID {\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "thoát 0" '[ $RC = 0 ] || { echo "$OUT"; false; }'
+expect "file trên máy giữ nguyên" '[ "$(cat "$CADDYFILE")" = "site { }" ]'
+expect "không reload, không kiểm HTTPS trước khi Nest deploy" '! calls | grep -q "caddy reload" && [ "$(calls | grep -c "^curl https://server.test:443/")" = 4 ]'
+expect "báo rõ và lưu bản lỗi" '[[ $OUT == *"không hợp lệ"* ]] && cmp -s "$PC_DEPLOY_STATE_DIR/Caddyfile.rejected" "$STUB_DIR/remote_caddyfile"'
+expect "Nest vẫn deploy bản mới" '[ "$(cat "$STUB_DIR/running")" = "$NEW" ]'
+: >"$STUB_DIR/calls"
+run_auto
+expect "lần sau không validate lại bản lỗi đã biết" '[ $RC = 0 ] && ! calls | grep -q "caddy validate" && [[ $OUT == *"vẫn là bản lỗi đã báo"* ]]'
+rm "$PC_DEPLOY_STATE_DIR/Caddyfile.rejected"
+run_auto
+expect "xoá Caddyfile.rejected thì thử lại" 'calls | grep -q "caddy validate" && [ -f "$PC_DEPLOY_STATE_DIR/Caddyfile.rejected" ]'
+printf 'sua-roi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "nhánh có bản khác thì thử lại và nạp" '[ $RC = 0 ] && cmp -s "$CADDYFILE" "$STUB_DIR/remote_caddyfile" && [ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.rejected" ]'
+
+echo "caddyfile: validate không chạy được (timeout/docker exec) → không đánh dấu bản lỗi"
+setup
+touch "$STUB_DIR/caddy_exec_fail"
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "báo để lượt sau, không có Caddyfile.rejected, không reload" '[ $RC = 0 ] && [[ $OUT == *"Không chạy được caddy validate"* ]] && [ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.rejected" ] && ! calls | grep -q "caddy reload"'
+
+echo "caddyfile: không đọc được domain từ env container → không đổi"
+setup
+touch "$STUB_DIR/caddy_no_env"
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "báo thiếu domain, không ghi, không reload" '[ $RC = 0 ] && [[ $OUT == *"HEADSCALE_DOMAIN/DERP_DOMAIN"* ]] && [ "$(cat "$CADDYFILE")" = "site { }" ] && ! calls | grep -q "caddy reload"'
+
+echo "caddyfile: tải lỗi hoặc rỗng → giữ bản cũ, Nest vẫn deploy"
+setup
+touch "$STUB_DIR/caddy_fetch_fail"
+run_auto
+expect "tải lỗi: thoát 0, báo lỗi, Nest deploy" '[ $RC = 0 ] && [[ $OUT == *"Không tải được Caddyfile"* ]] && [ "$(cat "$STUB_DIR/running")" = "$NEW" ]'
+setup
+printf 302 >"$STUB_DIR/caddy_fetch_code"
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "mã khác 200 (redirect): không nhận" '[ $RC = 0 ] && [[ $OUT == *"HTTP 302"* ]] && ! calls | grep -qE "caddy (validate|reload)"'
+setup
+touch "$STUB_DIR/caddy_fetch_truncated"
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "curl đứt giữa chừng (200 nhưng thoát 18): không nhận file cụt" '[ $RC = 0 ] && [[ $OUT == *"Không tải được Caddyfile"* ]] && ! calls | grep -qE "caddy (validate|reload)"'
+setup
+: >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "rỗng: không ghi, không reload" '[ $RC = 0 ] && [ "$(cat "$CADDYFILE")" = "site { }" ] && ! calls | grep -qE "caddy (validate|reload)"'
+
+echo "caddyfile: HTTPS hỏng sau reload → trả bản cũ và nạp lại"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+printf 'BREAK-HTTPS {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "thoát 0" '[ $RC = 0 ] || { echo "$OUT"; false; }'
+expect "file và Caddy trở về bản cũ" '[ "$(cat "$CADDYFILE")" = "site { }" ] && [ "$(cat "$STUB_DIR/caddy_running_config")" = "site { }" ] && [ "$(wc -l <"$STUB_DIR/caddy_reloads")" = 2 ]'
+expect "báo quay lại, đánh dấu bản lỗi, xoá pending" '[[ $OUT == *"Đã quay lại Caddyfile cũ"* ]] && cmp -s "$PC_DEPLOY_STATE_DIR/Caddyfile.rejected" "$STUB_DIR/remote_caddyfile" && [ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.pending" ]'
+expect "thử lại HTTPS 3 lần trước khi kết luận" '[ "$(calls | grep -c "^curl https://server.test:443/api/agents")" -ge 5 ]'
+
+echo "caddyfile: quay lại mà reload bản cũ lỗi → giữ marker pending, lượt sau nạp lại bản cũ"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+printf 'BREAK-HTTPS {\n}\n' >"$STUB_DIR/remote_caddyfile"
+echo 2 >"$STUB_DIR/reload_fail_nth" # reload thứ 2 (nạp lại bản cũ) lỗi
+run_auto
+expect "báo PRODUCTION DOWN và giữ pending" '[ $RC = 0 ] && [[ $OUT == *"PRODUCTION DOWN"* ]] && [ -f "$PC_DEPLOY_STATE_DIR/Caddyfile.pending" ] || { echo "$OUT"; false; }'
+expect "Caddy vẫn đang chạy bản hỏng (file trên máy đã là bản cũ)" 'grep -q BREAK-HTTPS "$STUB_DIR/caddy_running_config" && [ "$(cat "$CADDYFILE")" = "site { }" ]'
+rm "$STUB_DIR/reload_fail_nth"
+run_auto
+expect "lượt sau: nạp lại bản cũ, xoá pending, rồi bỏ qua bản lỗi đã biết" '[ $RC = 0 ] && [ "$(cat "$STUB_DIR/caddy_running_config")" = "site { }" ] && [ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.pending" ] && [[ $OUT == *"vẫn là bản lỗi đã báo"* ]] || { echo "$OUT"; false; }'
+
+echo "caddyfile: Headscale hỏng sau reload còn Nest tốt → vẫn quay lại"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+printf 'BREAK-HEADSCALE {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "quay lại bản cũ" '[ $RC = 0 ] && [ "$(cat "$STUB_DIR/caddy_running_config")" = "site { }" ] && [[ $OUT == *"Đã quay lại Caddyfile cũ"* ]] || { echo "$OUT"; false; }'
+
+echo "caddyfile: HTTPS lỗi thoáng qua một lần sau reload → thử lại, nạp thành công"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+touch "$STUB_DIR/tls_fail_once" # stub chỉ áp dụng sau khi đã có reload
+run_auto
+expect "thoát 0, đã nạp, chỉ reload 1 lần" '[ $RC = 0 ] && [[ $OUT == *"Đã nạp Caddyfile mới"* ]] && [ "$(wc -l <"$STUB_DIR/caddy_reloads")" = 1 ] || { echo "$OUT"; false; }'
+expect "có một lần 502 rồi mới qua" '[[ $OUT == *"HTTP 502"* ]]'
+
+echo "caddyfile: reload lỗi → trả file cũ, không đánh dấu bản lỗi (thử lại lần sau)"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+touch "$STUB_DIR/reload_fail"
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "thoát 0, file về bản cũ" '[ $RC = 0 ] && [ "$(cat "$CADDYFILE")" = "site { }" ] && [[ $OUT == *"reload lỗi"* ]]'
+expect "chưa đánh dấu bản lỗi" '[ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.rejected" ]'
+
+echo "caddyfile: bind mount lệch inode (git checkout/mv) → báo cần recreate, trả bản cũ, không reload"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+cp "$STUB_DIR/remote_caddyfile" "$T/headscale/Caddyfile.tmp" && mv "$T/headscale/Caddyfile.tmp" "$CADDYFILE" # inode mới, như git checkout
+run_auto
+expect "thoát 0, báo lệch inode" '[ $RC = 0 ] && [[ $OUT == *"lệch inode"* ]] && [[ $OUT == *"force-recreate caddy"* ]] || { echo "$OUT"; false; }'
+expect "không reload, không nhận là đã nạp" '! calls | grep -q "caddy reload" && [[ $OUT != *"Đã nạp"* ]]'
+expect "file trên máy trả về bản container đang thấy" '[ "$(cat "$CADDYFILE")" = "site { }" ] && [ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.pending" ]'
+OUT=$(bash "$PC_DEPLOY_DIR/sync-caddyfile.sh" check 2>&1); RC=$?
+expect "check sau đó chạy được (file máy đã trả về bằng bản container thấy)" '[ $RC = 0 ] || { echo "$OUT"; false; }'
+
+echo "caddyfile: lượt trước bị ngắt giữa cp và reload → lượt sau trả bản cũ rồi làm lại"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+mkdir -p "$PC_DEPLOY_STATE_DIR"
+echo 'ban-cu { }' >"$PC_DEPLOY_BACKUP_DIR/Caddyfile.before-x"
+echo "$PC_DEPLOY_BACKUP_DIR/Caddyfile.before-x" >"$PC_DEPLOY_STATE_DIR/Caddyfile.pending"
+echo 'do-dang { }' >"$CADDYFILE"
+run_auto
+expect "trả bản cũ và reload trước" '[ $RC = 0 ] && [[ $OUT == *"bị ngắt giữa chừng"* ]] && [ "$(head -1 "$STUB_DIR/caddy_reloads")" = reload ] || { echo "$OUT"; false; }'
+expect "rồi nạp bản trên nhánh như thường" '[ "$(cat "$STUB_DIR/caddy_running_config")" = "site { }" ] && [ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.pending" ]'
+setup
+mkdir -p "$PC_DEPLOY_STATE_DIR"
+echo 'ban-cu { }' >"$PC_DEPLOY_BACKUP_DIR/Caddyfile.before-x"
+echo "$PC_DEPLOY_BACKUP_DIR/Caddyfile.before-x" >"$PC_DEPLOY_STATE_DIR/Caddyfile.pending"
+echo 'do-dang { }' >"$CADDYFILE"
+touch "$STUB_DIR/caddy_fetch_fail"
+run_auto
+expect "Caddy nạp đúng bản cũ từ backup (GitHub lỗi nên dừng ở đó)" '[ "$(cat "$STUB_DIR/caddy_running_config")" = "ban-cu { }" ] && [ "$(cat "$CADDYFILE")" = "ban-cu { }" ] && [ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.pending" ]'
+
+echo "caddyfile: container caddy đang dừng → để lượt sau, không đánh dấu bản lỗi"
+setup
+touch "$STUB_DIR/caddy_stopped"
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "báo không chạy, không validate, Nest vẫn deploy" '[ $RC = 0 ] && [[ $OUT == *"không chạy"* ]] && ! calls | grep -q "caddy validate" && [ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.rejected" ] && [ "$(cat "$STUB_DIR/running")" = "$NEW" ]'
+
+echo "caddyfile: TLS_HOST rỗng → không tự nạp"
+setup
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+PC_DEPLOY_TLS_HOST='' run_auto
+expect "báo và không đụng Caddy" '[ $RC = 0 ] && [[ $OUT == *"PC_DEPLOY_TLS_HOST rỗng"* ]] && ! calls | grep -qE "caddy (validate|reload)"'
+
+echo "caddyfile: HTTPS đang lỗi sẵn → không đổi"
+setup
+echo "$NEW" >"$STUB_DIR/running"
+touch "$STUB_DIR/tls_fail"
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "không ghi, không reload, báo rõ" '[ "$(cat "$CADDYFILE")" = "site { }" ] && ! calls | grep -q "caddy reload" && [[ $OUT == *"đang lỗi sẵn"* ]]'
+
+echo "caddyfile: không có container caddy hoặc tắt bằng URL rỗng → bỏ qua"
+setup
+rm "$STUB_DIR/caddyfile_path"
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+run_auto
+expect "không có container: báo, file giữ nguyên, Nest deploy" '[ $RC = 0 ] && [[ $OUT == *"Không thấy container headscale-caddy"* ]] && [ "$(cat "$CADDYFILE")" = "site { }" ] && [ "$(cat "$STUB_DIR/running")" = "$NEW" ]'
+setup
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+PC_DEPLOY_CADDYFILE_URL='' run_auto
+expect "URL rỗng: không tải, không đụng Caddy" '[ $RC = 0 ] && ! calls | grep -q Caddyfile && ! calls | grep -qE "caddy (validate|reload)"'
+
+echo "sync-caddyfile.sh check: tải, validate, in khác biệt, không ghi, không nạp"
+setup
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+OUT=$(bash "$PC_DEPLOY_DIR/sync-caddyfile.sh" check 2>&1); RC=$?
+expect "thoát 0, có validate, có diff" '[ $RC = 0 ] && calls | grep -q "caddy validate" && [[ $OUT == *"+moi {"* ]] || { echo "$OUT"; false; }'
+expect "không ghi, không reload, không kiểm HTTPS" '[ "$(cat "$CADDYFILE")" = "site { }" ] && ! calls | grep -q "caddy reload" && ! calls | grep -q "^curl https://server"'
+printf 'INVALID {\n' >"$STUB_DIR/remote_caddyfile"
+OUT=$(bash "$PC_DEPLOY_DIR/sync-caddyfile.sh" check 2>&1); RC=$?
+expect "check với bản không hợp lệ: báo lỗi, không ghi state" '[ $RC != 0 ] && [[ $OUT == *"không hợp lệ"* ]] && [ ! -f "$PC_DEPLOY_STATE_DIR/Caddyfile.rejected" ]'
+: >"$STUB_DIR/calls"
+flock "$PC_DEPLOY_STATE_DIR/lock" sleep 5 &
+holder=$!
+sleep 0.5
+printf 'moi {\n}\n' >"$STUB_DIR/remote_caddyfile"
+OUT=$(bash "$PC_DEPLOY_DIR/sync-caddyfile.sh" 2>&1); RC=$?
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+expect "chạy tay khi deploy khác đang chạy: thoát 1, không đụng gì" '[ $RC = 1 ] && ! calls | grep -qE "caddy (validate|reload)"'
+OUT=$(bash "$PC_DEPLOY_DIR/sync-caddyfile.sh" sai 2>&1); RC=$?
+expect "tham số lạ thoát 2" '[ $RC = 2 ]'
 
 echo "backup.py: sao lưu rồi khôi phục SQLite WAL"
 if [ -z "$real_python" ]; then

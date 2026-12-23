@@ -51,6 +51,33 @@ Làm lúc không có phiên thuê: recreate Caddy ngắt cả kết nối DERP �
    client mới**: client so sánh URL Headscale bake sẵn với `login_server` server trả về **cả cổng**, lệch là
    báo "khóa kết nối Headscale không hợp lệ". Không phát hành client nào bake `:8443`.
 
+### Sửa `Caddyfile` về sau
+
+`Caddyfile` **tự deploy từ `main`** cùng timer của Nest (từ 2026-12-23): mỗi 5 phút `autodeploy.sh` trên EC2 tải
+file này của nhánh `main` qua API GitHub, khác bản container đang thấy thì `caddy validate` trong container, ghi
+đè tại chỗ và `caddy reload`, kiểm HTTPS cả 4 hostname trước/sau, hỏng thì tự trả bản cũ. **`caddy reload` cắt
+ngay mọi kết nối đã HTTP Upgrade** (WebSocket agent, DERP đang relay — `stream_close_delay` của `reverse_proxy`
+mặc định 0; đã đo thật khi review 2026-12-23): client tự nối lại sau vài giây, khách đang stream qua relay bị
+khựng, nên **merge đổi `Caddyfile` lúc ít phiên thuê**. Chi tiết, cách tắt và cách quay lại:
+`pc-server-nest/deploy/ec2/README.md` § `Caddyfile`. Quy trình thường: sửa file trong repo → CI job "Caddyfile
+validate" (và lệnh dưới ở máy dev) → merge `main` → trong ~5 phút xem `journalctl -u pc-server-autodeploy` có dòng
+"Đã nạp Caddyfile mới". Merge `main` là lên production, **hỏi người dùng trước khi merge**.
+
+Kiểm cú pháp ở máy dev bằng Docker, **phải đặt 2 biến domain**: để trống thì `{$HEADSCALE_DOMAIN}` thành chuỗi
+rỗng, site block biến thành `{` và Caddy báo nhầm `unrecognized global option: reverse_proxy`:
+
+```bash
+docker run --rm -e HEADSCALE_DOMAIN=headscale.pc-gaming.cloud -e DERP_DOMAIN=derp.pc-gaming.cloud -v "$PWD/pc-server/headscale/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
+```
+
+**Chỉ khi cần gấp** (không chờ được timer, hoặc timer đang dừng): SSH vào EC2 rồi
+`~/pc-cloud-deploy/current/sync-caddyfile.sh` (nạp bản `main` hiện tại, có kiểm tra như timer). Chép tay một bản
+chưa có trên `main` thì phải ghi đè **tại chỗ** (`scp`/`cp` vào đúng file, không `mv` — bind mount một file theo
+inode, `mv` xong container vẫn thấy bản cũ) rồi `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`;
+và đưa lên `main` ngay, không thì lượt timer kế tiếp nạp lại bản `main`. Trong checkout `~/PC-cloud` trên EC2,
+`git pull`/`git checkout -- .` đụng `Caddyfile` cũng thay inode: sau đó phải `docker compose up -d --force-recreate caddy`
+(ngắt mọi kết nối qua Caddy, làm lúc không có phiên thuê) — `sync-caddyfile.sh` sẽ báo "lệch inode" nếu quên.
+
 ## Cài lần đầu
 
 0. Dựng VPS bằng Terraform (`../../terraform/`, xem `README.md` ở đó) — tạo xong sẽ có 1 Elastic IP.

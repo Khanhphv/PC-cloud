@@ -1,11 +1,16 @@
 #!/bin/bash
-# Timer systemd gọi mỗi 5 phút: kéo ghcr.io/...:main, nếu khác image đang chạy thì deploy.
+# Timer systemd gọi mỗi 5 phút: đồng bộ Caddyfile từ nhánh main (sync-caddyfile.sh), rồi kéo
+# ghcr.io/...:main, nếu khác image đang chạy thì deploy.
 # CD kiểu "EC2 tự kéo" — GitHub không cần SSH/IAM vào EC2 (docs/design-decisions.md).
 set -euo pipefail
 # shellcheck source=common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 take_lock 0
+
+# Caddyfile đi trước và độc lập với image: lỗi ở đây (GitHub không với tới, file mới không hợp lệ, container
+# caddy đang dừng) chỉ ghi log, Nest vẫn deploy; Caddyfile mới không hợp lệ thì bản đang chạy được giữ nguyên.
+PC_DEPLOY_LOCK_HELD=1 "$DEPLOY_DIR/sync-caddyfile.sh" || log "Đồng bộ Caddyfile lỗi (mã $?), vẫn tiếp tục kiểm tra image."
 
 channel_ref="$IMAGE_REPO:$CHANNEL_TAG"
 docker pull -q "$channel_ref" >/dev/null
