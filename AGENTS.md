@@ -118,7 +118,7 @@ pc-cloud/
 ├── pc-simulator/    Giả lập nhiều máy gửi số liệu (dùng trong test pc-server-nest)
 ├── pc-client/       App client "PC Cloud" (fork moonlight-qt, Qt/C++) — xem dưới
 ├── terraform/       Hạ tầng AWS Singapore (EC2 + EIP + SG)
-├── docs/            Kế hoạch pilot + checklist, kế hoạch web (`web-plan.md`), checklist debug Moonlight, phiếu kiểm chứng Windows
+├── docs/            Báo cáo crash + cảnh báo sập (`crash-reports.md`), kế hoạch pilot + checklist, kế hoạch web (`web-plan.md`), checklist debug Moonlight, phiếu kiểm chứng Windows
 └── .github/         CI `pc-cloud-ci.yml` (chọn job theo file đổi qua `scripts/select_ci.py`), release, build client Windows
 ```
 
@@ -135,7 +135,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 - `main.go` **chỉ** làm: đọc flag, khởi tạo (mở DB, tạo manager...), đăng ký route/khởi động goroutine, rồi chạy. Không chứa handler, không chứa logic nghiệp vụ.
 - Mỗi file còn lại gom hàm/kiểu của **đúng 1 concern**. Ví dụ hiện tại:
   - `pc-server` (Go cũ): `ws.go` (WebSocket + lưu message vào SQLite), `connect.go` (xác định đường Moonlight: public IP/Tailscale), `api.go` (handler HTTP `/api`), `clients.go`/`client_hosts.go`/`client_headscale.go`/`pair_attempts.go` (API client v1), `device_logs.go`, `updates.go`, `discord_login.go` + `pilot_*.go` (pilot).
-  - `pc-agent`: `conn.go` (kết nối WebSocket tới server + xử lý lệnh server gửi xuống), `hostloop.go` (vòng kiểm tra/cài Sunshine), `collectloop.go` (các vòng thu thập + chế độ `-once`), `logship.go` (gửi `agent.log`), `update.go` (tự cập nhật), `pilot_guard*.go` (hạn pilot), `pilot_tray.go`/`traypub.go` (ghi trạng thái cho tray), `outbox.go`/`pingstats.go` (kiểu dữ liệu riêng), `util.go` (tiện ích nhỏ). `sunshine/` là patch Sunshine bản pilot (`apply-pilot.py`, `pc_cloud_lease.h`).
+  - `pc-agent`: `conn.go` (kết nối WebSocket tới server + xử lý lệnh server gửi xuống), `hostloop.go` (vòng kiểm tra/cài Sunshine), `collectloop.go` (các vòng thu thập + chế độ `-once`), `logship.go` (gửi `agent.log`), `update.go` (tự cập nhật), `restarttrigger*.go`/`crashreport.go` (tự chạy lại, báo cáo crash), `uninstall*.go` + `scripts/uninstall.ps1` (bộ gỡ), `pilot_guard*.go` (hạn pilot), `pilot_tray.go`/`traypub.go` (ghi trạng thái cho tray), `outbox.go`/`pingstats.go` (kiểu dữ liệu riêng), `util.go` (tiện ích nhỏ). `sunshine/` là patch Sunshine bản pilot (`apply-pilot.py`, `pc_cloud_lease.h`).
   - `pc-simulator`: `model.go` (dữ liệu mẫu + type `venue`/`machine`), `sim.go` (vòng đời 1 máy giả lập).
 - Biến dùng chung giữa các file trong cùng module (db, token, map kết nối online...) vẫn khai báo `var` ở package level — không cần bọc vào struct nếu chỉ dùng trong 1 binary, 1 tiến trình.
 - Chỉ tách thành package riêng dưới `internal/` khi logic **dùng lại được giữa nhiều nơi** hoặc **cần build khác theo OS** (như `internal/collect`, `internal/hostsetup`, `internal/proto`, `internal/traystate` ở `pc-agent`) — không tách package chỉ vì file dài.
