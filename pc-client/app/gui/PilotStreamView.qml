@@ -137,6 +137,8 @@ PilotView {
     property int receiptMisses: 0
     onReceiptAttemptChanged: receiptMisses = 0
     onWalletRequested: api.loadWallet(credential)
+    onTermsRequested: api.loadTerms()
+    onTermsAgreed: function(version) { api.rememberTerms(version) }
     // Lần thuê vừa bị từ chối vì thiếu tiền: ví đủ rồi thì bỏ lời báo.
     property double shortOf: 0
     onWalletChanged: {
@@ -158,6 +160,8 @@ PilotView {
     }
     // Mở app: dùng lại đăng nhập đã nhớ (server giữ 30 ngày), khỏi bấm Discord mỗi lần.
     Component.onCompleted: {
+        termsAccepted = api.acceptedTerms()
+        api.loadTerms()
         var saved = api.savedLogin()
         if (saved) {
             credential = saved
@@ -229,6 +233,8 @@ PilotView {
                 page.notice = error
             } else {
                 api.rememberLogin(token)
+                page.termsStatus = -1
+                api.loadTerms()   // tải lại: điều khoản có thể đã đổi từ lần mở app
                 page.foreignEnds = []   // có thể chính người đó vừa đăng nhập lại
                 page.pendingEnd = page.nextEnd()
                 // Đăng nhập xong trên trình duyệt: kéo app lên trước.
@@ -266,6 +272,11 @@ PilotView {
                 api.loadWallet(page.credential)
         }
         onWalletLoaded: function(wallet) { page.wallet = wallet }
+        onTermsLoaded: function(terms, status) {
+            page.termsStatus = status
+            if (status === 200)
+                page.terms = terms
+        }
         onTopupLoaded: function(topup, status) {
             page.topup = status === 200 ? topup : null
             page.topupError = status === 200 ? "" : status === 404 ? qsTr("PC Cloud đang tạm ngừng nạp tiền.") :
@@ -288,6 +299,12 @@ PilotView {
                 page.awaiting = ""
             } else if (!page.lookupValid) {
                 return
+            }
+            // Mở app lúc mất mạng thì lần tải điều khoản đầu hỏng còn danh sách máy tự thử lại được: tải lại cùng lúc,
+            // không thì người thuê dùng cả phiên app mà chưa thấy điều khoản.
+            if (action === "" && status === 200 && page.terms === null && page.termsStatus !== -1) {
+                page.termsStatus = -1
+                api.loadTerms()
             }
             if (action === "cancel") {
                 if (status === 200 || status === 409 || status === 410)

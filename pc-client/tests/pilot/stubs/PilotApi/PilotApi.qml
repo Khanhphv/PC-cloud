@@ -14,6 +14,7 @@ QtObject {
     signal walletLoaded(var wallet)
     signal topupLoaded(var topup, int status)
     signal topupQrLoaded(double amount, string source)
+    signal termsLoaded(var terms, int status)
     Component.onCompleted: ComputerManager.api = api
     function last() { return requests[requests.length - 1] }
     function count(name) { return extras.filter(function(call) { return call[0] === name }).length }
@@ -25,6 +26,11 @@ QtObject {
     function loadWallet(token) { extras.push(["wallet"]) }
     function loadTopup(token) { extras.push(["topup"]) }
     function loadTopupQr(token, amount) { extras.push(["qr", amount]) }
+    // Đếm riêng, không vào extras: app tải điều khoản ngay khi mở nên test cũ đọc extras[0] vẫn đúng.
+    property int termsLoads: 0
+    function loadTerms() { termsLoads++ }
+    function acceptedTerms() { return ComputerManager.termsAccepted }
+    function rememberTerms(version) { ComputerManager.termsAccepted = version }
     function pendingEnds() { return ComputerManager.pendingEnd ? ComputerManager.pendingEnd.split(",") : [] }
     function addPendingEnd(attempt) { removePendingEnd(attempt); ComputerManager.pendingEnd = pendingEnds().concat([attempt]).join(",") }
     function removePendingEnd(attempt) { ComputerManager.pendingEnd = pendingEnds().filter(function(id) { return id !== attempt }).join(",") }

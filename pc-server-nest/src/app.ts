@@ -53,6 +53,7 @@ import { PilotHosts } from './pilot/pilot-hosts';
 import { PilotLeases } from './pilot/pilot-leases';
 import { PilotSessions } from './pilot/pilot-sessions';
 import { SpaController } from './web/spa.controller';
+import { TermsController } from './web/terms.controller';
 import { BillingApiController } from './web/billing-api.controller';
 import { WebApiController } from './web/web-api.controller';
 import { AdminAccounts } from './web/admin-accounts';
@@ -82,7 +83,7 @@ class AgentsController {
   controllers: [
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
     PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, ToolsApiController, SpaController,
-    DownloadsController, PaymentsController, BillingApiController,
+    DownloadsController, PaymentsController, BillingApiController, TermsController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,

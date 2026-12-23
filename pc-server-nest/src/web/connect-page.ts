@@ -9,7 +9,7 @@ main{box-sizing:border-box;width:min(440px,calc(100vw - 32px));padding:32px;back
 .mark{width:30px;height:30px;border-radius:6px;background:#ff5a1f;display:grid;place-items:center}
 .eyebrow{margin:28px 0 0;font-size:12px;font-weight:700;letter-spacing:.08em;color:#9c2d04}
 h1{margin:6px 0 12px;font-size:26px;line-height:1.25}
-p{margin:0 0 20px}.note{margin:20px 0 0;font-size:13px;color:#5f5b50}
+p{margin:0 0 20px}.note{margin:20px 0 0;font-size:13px;color:#5f5b50}.note a{color:#9c2d04}
 button{width:100%;height:46px;border:0;border-radius:6px;background:#16150f;color:#fff;font:inherit;font-weight:600;cursor:pointer}
 button:focus-visible{outline:3px solid #ff5a1f;outline-offset:2px}[hidden]{display:none}
 </style>
@@ -18,6 +18,7 @@ button:focus-visible{outline:3px solid #ff5a1f;outline-offset:2px}[hidden]{displ
 <form method="post" action="/pilot/login"><input name="proof" type="hidden">
 <p>Đăng nhập Discord để thành chủ máy này. Sau đó bạn đặt tên, giá và bật cho thuê trên trang PC của tôi.</p>
 <button>Tiếp tục với Discord</button>
+<p class="note">Khi tiếp tục, bạn đồng ý <a href="/terms" target="_blank" rel="noopener">Điều khoản sử dụng</a> của PC Cloud.</p>
 <p class="note">Tự chuyển sang Discord sau vài giây. Trang này do PC Cloud Agent mở trên máy bạn; nếu bạn không cài gì, hãy đóng tab.</p></form>
 <p id="invalid" hidden>Link kích hoạt không đầy đủ. Trên PC cần kích hoạt, bấm biểu tượng PC Cloud ở khay hệ thống rồi chọn Kích hoạt PC.</p></main>
 <script>

@@ -268,6 +268,10 @@ func (a *trayApp) command(owner windows.HWND, cmd uintptr) {
 		if link := traystate.ManageLink(a.state, cmd == actClean); link != "" {
 			shellOpen(owner, link, "")
 		}
+	case actTerms:
+		if a.state != nil && traystate.SafeLink(a.state.Terms) {
+			shellOpen(owner, a.state.Terms, "")
+		}
 	case actCopy:
 		a.copyDiagnostics()
 	case actFolder:

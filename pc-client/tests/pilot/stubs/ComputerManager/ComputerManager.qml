@@ -10,10 +10,11 @@ QtObject {
     // Các mã nối bằng dấu phẩy.
     property string pendingEnd: ""
     property string savedLogin: ""
+    property string termsAccepted: ""
     property bool cloudTailscaleSetupAvailable: true
     signal cloudTailscaleSwitchNeeded(string agent)
     signal cloudTailscaleSetupFinished(string agent, string error)
-    function reset() { setups = 0; pendingEnd = ""; savedLogin = "" }
+    function reset() { setups = 0; pendingEnd = ""; savedLogin = ""; termsAccepted = "" }
     function cloudTailscaleInstalled() { return true }
     function setupPilotTailscale(agent, token, attempt, allowSwitch) { setups++ }
     function setPilotPair(token, attempt) {}

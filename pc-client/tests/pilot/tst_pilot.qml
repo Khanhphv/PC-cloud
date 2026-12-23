@@ -257,6 +257,20 @@ TestCase {
         verify(!page.canCancel("committing", "id"))
     }
 
+    // Không có server: mở xem điều khoản không sập và không bao giờ bắt đồng ý.
+    function test_termsWithoutServer() {
+        verify(!page.needsTerms)
+        page.openTerms()
+        var dialog = findChild(page, "termsDialog")
+        tryVerify(function() { return dialog.opened })
+        verify(!dialog.mustAccept)
+        page.acceptTerms()
+        compare(page.termsAccepted, "", "chưa có điều khoản thì không có gì để đồng ý")
+        page.finishLoad()
+        verify(!page.needsTerms)
+        dialog.close()
+    }
+
     function test_appStyle() {
         // Màn hình khách dùng FluentWinUI3 ở chế độ tối (appstyle.cpp)
         compare(quickStyleName, "FluentWinUI3")

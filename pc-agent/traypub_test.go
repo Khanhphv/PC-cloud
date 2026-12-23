@@ -40,7 +40,7 @@ func TestTrayPublisherNonPilot(t *testing.T) {
 	// Agent cũ (install-agent.bat) không có sẵn thư mục pilot-status: tự tạo.
 	p.SetConn(traystate.ConnConnected, nil)
 	st := readState(t, dir)
-	if st.Pilot || st.Login != "" || st.Manage != "" || st.Level != traystate.LevelChecking || st.Updated != 500 || st.AgentID != "pc-1" {
+	if st.Pilot || st.Login != "" || st.Manage != "" || st.Terms != "" || st.Level != traystate.LevelChecking || st.Updated != 500 || st.AgentID != "pc-1" {
 		t.Fatalf("state: %+v", st)
 	}
 
@@ -86,7 +86,8 @@ func TestTrayPublisherPilot(t *testing.T) {
 	p.SetConn(traystate.ConnConnected, nil)
 	h.handle(t.Context(), proto.Command{Type: "pilot.status", Data: raw})
 	st := readState(t, dir)
-	if !st.Pilot || st.Login != "https://server.example:8443/pilot/connect#abcd" || st.Manage != "https://server.example:8443/owner" {
+	if !st.Pilot || st.Login != "https://server.example:8443/pilot/connect#abcd" || st.Manage != "https://server.example:8443/owner" ||
+		st.Terms != "https://server.example:8443/terms" {
 		t.Fatalf("link pilot: %+v", st)
 	}
 	if st.Level != traystate.LevelAttention || st.Name != "PC A" || !strings.Contains(st.Advice, "Discord") {

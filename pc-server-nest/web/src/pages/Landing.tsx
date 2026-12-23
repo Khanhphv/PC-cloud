@@ -48,6 +48,7 @@ const questions = (openSignup: boolean, payments: boolean): Array<[string, React
     : openSignup
     ? 'Đang chạy thử, web chưa thu tiền. Mỗi tài khoản Discord mới có 1 lượt thử miễn phí.'
     : 'Đang chạy thử, web chưa thu tiền. Người thuê cần được quản trị mời và cấp lượt thử.'],
+  ['PC Cloud lưu những dữ liệu gì của tôi?', <>Tài khoản Discord, số liệu kỹ thuật của PC cho thuê, lịch sử thuê và nạp tiền. Hình ảnh trong phiên đi thẳng giữa app và PC, không qua máy chủ. Chi tiết và quyền của bạn ở <a href="/terms">Điều khoản sử dụng</a>.</>],
 ];
 
 export function LandingPage() {
@@ -128,7 +129,7 @@ export function LandingPage() {
           {questions(openSignup, payments).map(([question, answer], i) => <details key={question} open={i === 0}><summary>{question}</summary><p>{answer}</p></details>)}
         </section>
       </main>
-      <footer className="landing-bar"><Brand /><span>Máy chủ điều phối đặt tại Singapore</span><a href="/app/">{loginLabel}</a></footer>
+      <footer className="landing-bar"><Brand /><span>Máy chủ điều phối đặt tại Singapore</span><nav aria-label="Chân trang"><a href="/terms">Điều khoản sử dụng</a><a href="/app/">{loginLabel}</a></nav></footer>
     </div>
   );
 }
