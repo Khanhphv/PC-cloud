@@ -155,11 +155,8 @@ test('old server-rendered tool URLs redirect into the SPA', async (t) => {
   assert.equal(await location('/admin/logs/devices'), '/app/admin/device-logs');
   assert.equal(await location('/admin/logs/devices/agent/' + encodeURIComponent('a b&c')), '/app/admin/device-logs?source=agent&id=a+b%26c');
   assert.equal(await location('/admin/updates'), '/app/admin/updates');
-  // Route tương thích cho smoke.cjs cũ trên EC2: còn 200 tới khi bộ deploy mới được cài lại.
-  const script = await fetch(url + '/admin/updates.js');
-  assert.equal(script.status, 200);
-  assert.match(script.headers.get('content-type') ?? '', /javascript/);
-  assert.match(await script.text(), /app\/admin\/updates/);
+  // Route tương thích /admin/updates.js cho smoke.cjs cũ đã bỏ (bộ deploy/ec2 từ 2026-12-22 kiểm /app/ + /api/web/me).
+  assert.equal((await fetch(url + '/admin/updates.js')).status, 404);
 });
 
 // Danh mục phát hành ký Ed25519 như server.test.ts, để thử đường thành công của policy và xếp lịch.

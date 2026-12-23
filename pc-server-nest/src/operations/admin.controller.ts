@@ -1,5 +1,5 @@
 import {
-  Body, Controller, ForbiddenException, Get, Header, HttpException, Param, Post,
+  Body, Controller, ForbiddenException, Get, HttpException, Param, Post,
   Query, RawBodyRequest, Req, Res, UnauthorizedException,
 } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -136,13 +136,6 @@ export class AdminController {
 
   @Get('updates')
   updates(@Res() response: ServerResponse) { this.redirect(response, '/app/admin/updates'); }
-
-  // Tương thích tạm: smoke.cjs bản cũ đang cài trên EC2 (tự deploy không cập nhật script) đòi URL này
-  // trả 200; thiếu là deploy bị quay về bản cũ. Bỏ route này sau khi đã cài lại bộ deploy/ec2 mới.
-  @Get('updates.js')
-  @Header('Content-Type', 'text/javascript; charset=utf-8')
-  @Header('Cache-Control', 'no-store')
-  updateScript() { return '// Trang cập nhật đã chuyển vào /app/admin/updates\n'; }
 
   private redirect(response: ServerResponse, location: string) {
     response.statusCode = 302;
