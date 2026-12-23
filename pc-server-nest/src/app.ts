@@ -23,6 +23,7 @@ import { Database } from './database';
 import { ClientApiController } from './hosts/client-api.controller';
 import { ListClientHosts } from './hosts/host-directory.use-case';
 import { PairHost } from './hosts/pair-host.use-case';
+import { HealthController } from './health.controller';
 import { ManageUpdates } from './updates/manage-updates.use-case';
 import { ReleaseCatalog } from './updates/release-catalog';
 import { DownloadsController } from './updates/downloads.controller';
@@ -85,7 +86,7 @@ class AgentsController {
   controllers: [
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
     PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, ToolsApiController, SpaController,
-    DownloadsController, PaymentsController, BillingApiController, TermsController, CrashController,
+    DownloadsController, PaymentsController, BillingApiController, TermsController, CrashController, HealthController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
