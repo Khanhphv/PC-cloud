@@ -30,6 +30,7 @@ const areas: Array<{ path: string; role: Role; label: string; heading: string }>
 const adminTools: NavItem[] = [
   { href: '/app/admin/logs', label: 'Log server', icon: 'file' },
   { href: '/app/admin/device-logs', label: 'Log thiết bị', icon: 'file' },
+  { href: '/app/admin/crashes', label: 'Crash', icon: 'alert' },
   { href: '/app/admin/updates', label: 'Cập nhật', icon: 'upload' },
 ];
 

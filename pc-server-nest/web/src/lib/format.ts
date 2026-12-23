@@ -19,12 +19,12 @@ export function allowedSection(path: string, roles: Role[]): boolean {
   return true;
 }
 
-export type AdminTab = 'overview' | 'sessions' | 'fleet' | 'grants' | 'users' | 'finance' | 'logs' | 'device-logs' | 'updates';
+export type AdminTab = 'overview' | 'sessions' | 'fleet' | 'grants' | 'users' | 'finance' | 'logs' | 'device-logs' | 'crashes' | 'updates';
 
 // Mỗi mục quản trị có đường dẫn riêng (/app/admin/fleet...) để mở lại/gửi link được.
-// logs, device-logs, updates là menu "Công cụ server" (trước đây là trang HTML /admin/*).
+// logs, device-logs, crashes, updates là menu "Công cụ server" (trước đây là trang HTML /admin/*).
 export function adminTab(path: string): AdminTab | undefined {
-  const tab = /^\/app\/admin\/(overview|sessions|fleet|grants|users|finance|logs|device-logs|updates)\/?$/.exec(path)?.[1];
+  const tab = /^\/app\/admin\/(overview|sessions|fleet|grants|users|finance|logs|device-logs|crashes|updates)\/?$/.exec(path)?.[1];
   return tab as AdminTab | undefined;
 }
 

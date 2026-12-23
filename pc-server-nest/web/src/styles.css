@@ -238,6 +238,7 @@ td code { white-space: nowrap; }
 .log-lines li { display: flex; gap: 10px; padding: 5px 8px; border-top: 1px solid var(--divider); white-space: pre-wrap; overflow-wrap: anywhere; }
 .log-lines li:first-child { border-top: 0; }
 .log-lines .pill { font-family: var(--mantine-font-family); }
+.crash-detail { margin: 8px 0 0; max-height: 360px; overflow: auto; font-family: var(--mantine-font-family-monospace); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .log-time { flex: none; color: var(--text-2); }
 .log-text { flex: 1; min-width: 0; }
 .log-lines .tone-error { background: #fcebe9; }
