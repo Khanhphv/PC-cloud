@@ -8,14 +8,14 @@ Cập nhật lần cuối: 2026-12-23 (Claude: review kế hoạch, đồng bộ
 
 **Mọi thứ đã code và đã lên production, nhưng chưa có gì chạy thật đầu-cuối trên Windows.** Server Nest tự deploy từ `main`. Thanh toán đã **bật** trên production từ 2026-12-22 11:04 UTC theo quyết định của người dùng, bỏ qua 5 điều kiện trong `docs/payments.md` (chưa có phiên thật, chưa backup ngoài EC2, chưa đổi mật khẩu admin, chưa kiểm `enc_sessions`, chưa hỏi pháp lý) — 5 điều này giờ là nợ phải trả. Trọng tâm kế tiếp: **backup ra ngoài EC2, rồi một lượt nghiệm thu đầu-cuối trên host thật.**
 
-Đã merge và đang chạy production: pilot (T1–T10), thanh toán P1–P7 (PR #23), phí `fee_rates` + đổi domain `pc-gaming.cloud` + bỏ `:8443` (PR #25), Công cụ server trong SPA (PR #26). Đã phát hành `pc-agent-v0.5.2` + `pc-client-v0.4.0` (tag trên `main` 4043adf, cả 2 workflow xanh, `/download/*` đã trỏ). **2 nhánh chờ merge (2026-12-23, test pass cục bộ):** `chore/small-fixes` (mục 3 dưới, merge được ngay khi CI Windows xanh) và `chore/drop-updates-js-compat` (bỏ route `/admin/updates.js`; bộ `deploy/ec2` mới **đã cài lại trên EC2 2026-12-23**, smoke mới kiểm `/app/` + `/api/web/me` đúng trên server đang chạy, nên merge được; merge là lên production, hỏi người dùng).
+Đã merge và đang chạy production: pilot (T1–T10), thanh toán P1–P7 (PR #23), phí `fee_rates` + đổi domain `pc-gaming.cloud` + bỏ `:8443` (PR #25), Công cụ server trong SPA (PR #26). Đã phát hành `pc-agent-v0.5.2` + `pc-client-v0.4.0` (tag trên `main` 4043adf, cả 2 workflow xanh, `/download/*` đã trỏ). **1 nhánh chờ merge:** `chore/small-fixes` (mục 3 dưới, Go test pass trong Docker; mở PR, merge khi CI Windows xanh). `chore/drop-updates-js-compat` đã merge 2026-12-23 (`5f1b93d`) và production đã deploy 05:02 UTC, `/admin/updates.js` trả 404, smoke mới pass.
 
 ## Production EC2 (kiểm 2026-12-22)
 
 - Nest `:main` tự deploy mỗi 5 phút (`pc-server-autodeploy.timer`), code ở `~/pc-cloud-deploy/current/`, DB `~/PC-cloud/pc-server/data/pcdata.db`. Vận hành: `pc-server-nest/deploy/ec2/README.md`, `docs/payments.md`. SSH: `ssh -i ~/.ssh/pc-cloud-sgp ubuntu@52.76.171.207` (chỉ mở cho IP máy dev, IP động — không vào được thì sửa `terraform.tfvars`).
 - Caddy giữ 443 cho 4 hostname; 8443 còn chạy song song cho bản cũ. Cổng 8080 đã đóng. Discord app mới `1584864878177296493`, redirect không cổng; chưa thử đăng nhập thật.
 - Thanh toán bật: SePay mã `PCC`+8 ký tự, webhook `https://server.pc-gaming.cloud/api/v1/payments/sepay`, phí 1% đã seed vào `fee_rates`. Chưa có giao dịch thật.
-- **Chưa làm trên EC2:** `rclone config` + `backup.env` + `install.sh --enable-backup` (rclone đã cài, timer chưa bật); đổi mật khẩu `admin`; restart sau cập nhật kernel; đĩa `/` 83.8%; xoá `AGENT_TOKEN` khỏi `.env`. (Bộ `deploy/ec2` đã cài lại 2026-12-23; `backup.env` đã có file nhưng `PC_BACKUP_REMOTE` chưa kiểm, timer backup vẫn inactive.)
+- **Chưa làm trên EC2:** `rclone config` + `backup.env` + `install.sh --enable-backup` (rclone đã cài, timer chưa bật); đổi mật khẩu `admin`; restart sau cập nhật kernel; đĩa `/` 83.8%; xoá `AGENT_TOKEN` khỏi `.env`. Bộ `deploy/ec2` đã cài lại 2026-12-23. **Backup:** `backup.sh` chạy được tại chỗ (`daily-*.db.gz`), nhưng `PC_BACKUP_REMOTE` trống và chưa có remote rclone nào (`rclone listremotes` rỗng), nên chưa có bản ngoài EC2; timer backup inactive.
 
 ## Điểm chặn
 
@@ -29,7 +29,7 @@ Cập nhật lần cuối: 2026-12-23 (Claude: review kế hoạch, đồng bộ
 2. Webhook SePay bấm Gửi thử phải 200; nạp thử 10.000 đ vào ví trong 1 phút.
 3. ~~PR việc nhỏ~~ đã code ở nhánh `chore/small-fixes` (`-show-creds` mặc định `false`, bỏ zip khỏi git, `CanUpdate` ở simulator; Go test pass trong Docker): mở PR, chờ CI, merge.
 4. **Nghiệm thu đầu-cuối trên host RTX 5070**, ghi vào `docs/pilot-windows-run.md`: cài `pc-agent-v0.5.2` → kích hoạt Discord trên tray → Sunshine bản vá cài đè (`/serverinfo` có `PcCloudLeaseGate`) → cài `pc-client-v0.4.0` trên máy khách → lượt thử miễn phí theo V04 → phiên trả tiền số nhỏ (kết thúc sớm, hết giờ, tắt app đột ngột), đồng thời kiểm `enc_sessions`. Xong thì tích V02–V05 trong `docs/pc-cloud-pilot-tasks.md`, xoá các điểm đã xác nhận khỏi `docs/unverified-on-windows.md`.
-5. ~~Cài lại bộ `deploy/ec2` trên EC2~~ xong 2026-12-23 → merge `chore/drop-updates-js-compat` (hỏi người dùng). Còn: node Tailscale cũ join lại; hết node/agent cũ thì bỏ cổng 8443 (`pc-server/headscale/README.md`). Lưu ý SSH: Security Group chỉ mở cho IP FPT nhà `118.70.67.109`; bật VPN hoặc đổi mạng là timeout, kiểm `curl ifconfig.me` trước khi nghi SG.
+5. ~~Cài lại bộ `deploy/ec2` trên EC2, merge `chore/drop-updates-js-compat`~~ xong 2026-12-23. Còn: node Tailscale cũ join lại; hết node/agent cũ thì bỏ cổng 8443 (`pc-server/headscale/README.md`). Lưu ý SSH: Security Group chỉ mở cho IP FPT nhà `118.70.67.109`; bật VPN hoặc đổi mạng là timeout, kiểm `curl ifconfig.me` trước khi nghi SG.
 6. Chốt pháp lý ví trả trước (Nghị định 52/2024) và license GPL-3.0 của `pc-client` trước khi bật `PC_CLOUD_OPEN_SIGNUP` cho người lạ.
 7. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
 
