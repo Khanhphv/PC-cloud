@@ -386,9 +386,9 @@ test('one wallet cannot take the whole fleet out of service by reserving and can
 test('reopening the app without a picture does not turn the break into playing time', async (t) => {
   const s = await server(t);
   const attempt = await s.play(60);
-  // Chơi 10 phút, thoát stream, nghỉ 9 phút.
+  // Chơi hơn 10 phút (lẻ 0.1 để phút làm tròn không phụ thuộc vài ms máy chạy test), thoát stream, nghỉ 9 phút.
   s.db().prepare('DELETE FROM metrics').run();
-  s.rewind(attempt, 19, 9);
+  s.rewind(attempt, 19.1, 9);
   s.feed('host-1', 19, 9, 1);
   s.feed('host-1', 9, 0, 0);
   s.tick();
@@ -526,7 +526,7 @@ test('a GPU counter that never saw this rental cannot end it', async (t) => {
   const s = await server(t);
   const attempt = await s.play(60);
   s.db().prepare('DELETE FROM metrics').run();
-  s.rewind(attempt, 30, 11); // 19 phút đầu app báo streaming đều
+  s.rewind(attempt, 30.1, 11); // hơn 19 phút đầu app báo streaming đều (lẻ 0.1: không nằm đúng ranh giới làm tròn)
   s.feed('host-1', 30, 0, 0); // mà GPU vẫn báo 0: máy không dùng NVENC, hoặc nvidia-smi không đọc được
   s.tick();
   assert.equal(s.row(attempt).status, 'held');
