@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 $task = Get-ScheduledTask -TaskName $env:PC_AGENT_TASK
 if ($task.Triggers | Where-Object { $_.Repetition -and $_.Repetition.Interval }) { return }
 $repeat = New-ScheduledTaskTrigger -Once -At ([DateTime]'2020-01-01') -RepetitionInterval (New-TimeSpan -Minutes 1)
-$task.Settings.MultipleInstances = 'IgnoreNew'
+# 2 = IgnoreNew. Ghi thang vao CIM vi thuoc tinh cung ten cua module co the chi doc.
+$task.Settings.CimInstanceProperties.Item('MultipleInstances').Value = 2
 Set-ScheduledTask -TaskName $task.TaskName -Trigger (@($task.Triggers) + $repeat) -Settings $task.Settings | Out-Null
 'added'

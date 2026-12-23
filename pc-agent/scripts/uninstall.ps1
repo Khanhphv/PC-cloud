@@ -24,7 +24,10 @@ function Confirm-Choice([string]$text, [string]$default) {
 # Sản phẩm cài bằng MSI có mã sản phẩm là tên khóa registry.
 function Get-MsiProduct([string]$pattern) {
     $roots = $uninstallRoot, 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
-    Get-ItemProperty -Path ($roots | ForEach-Object { "$_\{*}" }) -ErrorAction SilentlyContinue |
+    # Đọc từng khóa: một phần mềm bất kỳ ghi registry sai kiểu làm Get-ItemProperty ném lỗi mà SilentlyContinue
+    # không chặn được, đọc gộp thì cả bộ gỡ hỏng theo.
+    Get-ChildItem -Path $roots -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like '{*}' } |
+        ForEach-Object { try { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction Stop } catch { } } |
         Where-Object { $_.DisplayName -match $pattern -and $_.WindowsInstaller -eq 1 } | Select-Object -First 1
 }
 function Uninstall-Msi($product) {

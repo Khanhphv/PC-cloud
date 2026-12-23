@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,8 @@ func TestCrashIsCapturedTitledAndSent(t *testing.T) {
 		_ = list[len(dir)]
 	}
 	dir := t.TempDir()
+	// Nhả agent-crash.txt trước khi TempDir dọn, nếu không Windows không xóa được.
+	t.Cleanup(func() { _ = debug.SetCrashOutput(nil, debug.CrashOptions{}) })
 	cmd := exec.Command(os.Args[0], "-test.run=TestCrashIsCapturedTitledAndSent")
 	cmd.Env = append(os.Environ(), "PC_AGENT_CRASH_DIR="+dir)
 	if out, err := cmd.CombinedOutput(); err == nil {

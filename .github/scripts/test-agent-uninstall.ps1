@@ -7,6 +7,8 @@ $dir = Join-Path $env:ProgramFiles 'PC Cloud Agent'
 $entry = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PCCloudAgent'
 if (Test-Path -LiteralPath $dir) { throw "$dir đã tồn tại" }
 $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+# Khóa của phần mềm khác ghi DWORD sai kích thước: Get-ItemProperty ném lỗi khi đọc.
+$broken = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{00000000-0000-0000-0000-00000000dead}'
 $tasks = 'pc-agent', 'pc-cloud-tray', 'pc-agent-pilot-arming', 'pc-agent-pilot-committing'
 function Assert([bool]$ok, [string]$what) { if (!$ok) { throw "SAI: $what`n$script:out" }; Write-Host "ok  $what" }
 function Invoke-Uninstall {
@@ -47,6 +49,10 @@ class FakeAgent {
     New-NetFirewallRule -Name 'PCCloud-Pilot-Recovery' -DisplayName 'PCCloud-Pilot-Recovery' -Direction Inbound -Action Block -Program 'C:\x\sunshine.exe' | Out-Null
     New-NetFirewallRule -Name 'khong-lien-quan' -DisplayName 'khong-lien-quan' -Direction Inbound -Action Block -Program 'C:\x\khac.exe' | Out-Null
     New-Item -Path $entry -Force | Out-Null
+    $reg = Join-Path $env:TEMP 'pc-cloud-broken.reg'
+    [IO.File]::WriteAllText($reg, "Windows Registry Editor Version 5.00`r`n`r`n[$($broken -replace '^HKLM:', 'HKEY_LOCAL_MACHINE')]`r`n`"EstimatedSize`"=hex(4):01,00,00,00,00,00,00,00`r`n", [Text.Encoding]::Unicode)
+    $import = Start-Process reg.exe -ArgumentList "import `"$reg`"" -Wait -PassThru -WindowStyle Hidden
+    Assert ($import.ExitCode -eq 0 -and (Test-Path -LiteralPath $broken)) 'tạo được khóa registry hỏng'
 
     Set-Guard 'committing' 30
     Assert ((Invoke-Uninstall) -eq 2) 'đang có phiên thuê: từ chối gỡ'
@@ -77,7 +83,7 @@ class FakeAgent {
     Unregister-ScheduledTask -TaskName ($tasks + 'khong-lien-quan') -Confirm:$false -ErrorAction SilentlyContinue
     Get-NetFirewallRule -Name 'PCCloud-Pilot-Recovery', 'khong-lien-quan' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Get-NetFirewallRule -Group 'pc-agent' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-    Remove-Item -LiteralPath $dir, $entry -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $dir, $entry, $broken -Recurse -Force -ErrorAction SilentlyContinue
 }
 # Ca đầu cố ý thoát mã 2; GitHub Actions lấy $LASTEXITCODE làm kết quả của bước.
 exit 0
