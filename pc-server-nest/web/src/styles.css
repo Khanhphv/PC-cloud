@@ -86,7 +86,7 @@ code { font-family: var(--mantine-font-family-monospace); font-size: .93em; }
 .sub { color: var(--text-2); font-size: 12px; font-weight: 400; }
 .urgent { color: #c4261b; font-weight: 600; }
 .copy-id { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.link-button { padding: 0; border: 0; background: none; font: inherit; color: var(--mantine-color-anchor); text-decoration: underline; cursor: pointer; }
+.link-button { text-align: left; padding: 0; border: 0; background: none; font: inherit; color: var(--mantine-color-anchor); text-decoration: underline; cursor: pointer; }
 .scroll-x { max-width: 100%; overflow-x: auto; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }

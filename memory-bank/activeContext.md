@@ -2,13 +2,17 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (`AGENTS.md` § Memory bank, quy tắc 5). Lịch sử: `decisions-log.md`; bản cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-23 (Claude: review kế hoạch, đồng bộ docs, mở 2 nhánh `chore/small-fixes` và `chore/drop-updates-js-compat`; đưa `Caddyfile` vào tự deploy ở nhánh `chore/autodeploy-caddyfile`; soạn Điều khoản + nhúng web/app ở nhánh `feat/terms`, đã gộp `main` vào).
+Cập nhật lần cuối: 2026-12-24 (Claude: vòng đời app trên nhánh `feat/app-lifecycle`, chưa push).
 
 ## Trọng tâm hiện tại
 
 **Mọi thứ đã code và đã lên production, nhưng chưa có gì chạy thật đầu-cuối trên Windows.** Server Nest tự deploy từ `main`. Thanh toán đã **bật** trên production từ 2026-12-22 11:04 UTC theo quyết định của người dùng, bỏ qua 4 điều kiện trong `docs/payments.md` (chưa có phiên thật, chưa đổi mật khẩu admin, chưa kiểm `enc_sessions`, chưa hỏi pháp lý) — 4 điều này giờ là nợ phải trả. **Backup ngoài EC2: người dùng quyết bỏ hẳn (2026-12-23), không đề xuất lại.** Trọng tâm kế tiếp: **một lượt nghiệm thu đầu-cuối trên host thật.**
 
 Đã merge và đang chạy production: pilot (T1–T10), thanh toán P1–P7 (PR #23), phí `fee_rates` + đổi domain `pc-gaming.cloud` + bỏ `:8443` (PR #25), Công cụ server trong SPA (PR #26). Đã phát hành `pc-agent-v0.5.2` + `pc-client-v0.4.0` (tag trên `main` 4043adf, cả 2 workflow xanh, `/download/*` đã trỏ). **1 nhánh chờ merge:** `chore/small-fixes` (mục 3 dưới, Go test pass trong Docker; mở PR, merge khi CI Windows xanh). `chore/drop-updates-js-compat` đã merge 2026-12-23 (`5f1b93d`) và production đã deploy 05:02 UTC, `/admin/updates.js` trả 404, smoke mới pass.
+
+**Nhánh `feat/app-lifecycle` (2026-12-24, từ `main`, chưa push, chưa merge):** agent tự chạy lại sau crash, bộ gỡ trong Settings > Apps, báo cáo crash (app hỏi trước, agent tự gửi, trang `/app/admin/crashes`), giữ PDB theo release, CI chạy gofmt/vet, `uptime.yml` + `/healthz`. Test trên máy dev đều đạt; test chỉ chạy trên Windows chờ CI của PR. Kèm nhánh `docs/terms-crash-report` (1 commit trên `feat/terms`): merge cùng lúc với điều khoản. Chi tiết `docs/crash-reports.md`, `docs/unverified-on-windows.md`.
+
+Sau khi merge: phát hành `pc-agent-v0.5.3` + `pc-client-v0.4.1` rồi mới nghiệm thu, để host và máy khách có sẵn báo cáo crash; tạo secret `UPTIME_DISCORD_WEBHOOK` nếu muốn nhận Discord.
 
 ## Production EC2 (kiểm 2026-12-22)
 
