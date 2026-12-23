@@ -74,7 +74,7 @@ type Config struct {
 	TailscaleSHA256 string // để trống = không kiểm tra
 	HasNVIDIA       bool
 	// ShowCreds: in user/mật khẩu quản trị Sunshine ra console + agent.log (CHỈ ở máy host,
-	// không gửi lên server). Bật mặc định trong giai đoạn phát triển, tắt bằng -show-creds=false.
+	// không gửi lên server). Mặc định tắt (từ 2026-12-23); bật khi debug bằng -show-creds=true.
 	ShowCreds bool
 	// CredsLog: logger riêng cho logCreds, KHÔNG được gắn vào log tập trung gửi lên server
 	// (khác log.Default() dùng cho log thường) — cô lập theo đường ghi, không dựa vào lọc theo
