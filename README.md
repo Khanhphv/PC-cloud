@@ -15,10 +15,12 @@ Nền tảng cho thuê máy tính chơi game từ xa. Chủ máy cài **PC Cloud
 
 Mọi bản phát hành nằm ở [GitHub Releases](https://github.com/Khanhphv/PC-cloud/releases). Bản chính thức có tag `pc-agent-vX.Y.Z` và `pc-client-vX.Y.Z`. Các bản `main-build-*` chỉ để thử nghiệm.
 
-| Thành phần | Bản mới nhất | Dành cho |
+| Thành phần | Tải bản mới nhất | Dành cho |
 |---|---|---|
-| PC Cloud (app người thuê) | [`pc-client-v0.2.0`](https://github.com/Khanhphv/PC-cloud/releases/tag/pc-client-v0.2.0) | Máy của người thuê, Windows 10/11 x64 |
-| PC Cloud Agent | [`pc-agent-v0.4.0`](https://github.com/Khanhphv/PC-cloud/releases/tag/pc-agent-v0.4.0) | PC Windows 10/11 x64 có GPU NVIDIA cho thuê |
+| PC Cloud (app người thuê) | [`/download/client`](https://server.pc-gaming.cloud/download/client) | Máy của người thuê, Windows 10/11 x64 |
+| PC Cloud Agent | [`/download/agent-setup`](https://server.pc-gaming.cloud/download/agent-setup) | PC Windows 10/11 x64 có GPU NVIDIA cho thuê |
+
+Hai link trên luôn trỏ tới bản phát hành mới nhất, nên file này không ghi số phiên bản.
 
 Các file chưa ký Authenticode. Windows SmartScreen có thể cảnh báo khi chạy: chọn **More info → Run anyway**.
 
