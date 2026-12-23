@@ -79,6 +79,11 @@ jobs:
         shell: powershell
         run: ./.github/scripts/test-agent-restart.ps1
 
+      - name: Test agent uninstaller
+        if: matrix.module == 'pc-agent'
+        shell: powershell
+        run: ./.github/scripts/test-agent-uninstall.ps1
+
       - name: Upload PC Agent
         if: matrix.module == 'pc-agent'
         uses: actions/upload-artifact@v4

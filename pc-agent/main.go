@@ -10,6 +10,7 @@
 //   - util.go:          tiện ích nhỏ (log file, agent id, chuỗi, làm tròn số).
 //   - logship.go:       gửi log agent lên server theo lô (giám sát tập trung, giai đoạn dev).
 //   - console_*.go:     console khi build GUI (-H windowsgui), ẩn cửa sổ lệnh con.
+//   - uninstall*.go:    ghi uninstall.ps1 và mục trong Settings > Apps.
 //   - traypub.go:       ghi trạng thái cho tray (pilot-status/state.json, định dạng ở internal/traystate).
 package main
 
@@ -132,6 +133,7 @@ func main() {
 	}
 	go tray.run(ctx)
 	go updateTray(dir)
+	go registerUninstaller(dir)
 	enroll, err := newEnroller(dir, *serverURL, agentID, installKey, claim, tray)
 	if err != nil {
 		log.Fatal(err)
