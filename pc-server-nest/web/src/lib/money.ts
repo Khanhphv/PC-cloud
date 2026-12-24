@@ -1,5 +1,6 @@
 // Cách đọc dữ liệu tiền trên web (hàm thuần, test ở test/web-money.test.ts).
-import { formatVnd, phaseLabel } from './format';
+import { formatVnd, numberSeparators, phaseLabel } from './format';
+import { t, TextKey } from './i18n';
 
 export type MoneyTone = 'green' | 'blue' | 'yellow' | 'red' | 'gray';
 
@@ -39,7 +40,7 @@ export function pastedAmount(text: string): number | undefined {
 
 export function topupError(amount: string | number, min: number, max: number): string | undefined {
   const value = Number(amount);
-  if (amount === '' || !Number.isSafeInteger(value) || value < min || value > max) return `Từ ${formatVnd(min)} đến ${formatVnd(max)}`;
+  if (amount === '' || !Number.isSafeInteger(value) || value < min || value > max) return t('money.range', { min: formatVnd(min), max: formatVnd(max) });
 }
 
 export interface Entry { id: number; kind: string; amount: number }
@@ -55,12 +56,12 @@ export function received(entries: readonly Entry[], since: number): number {
 
 // ---- Bút toán ----
 
-const entryLabels: Record<string, string> = {
-  topup: 'Nạp tiền', charge: 'Thuê máy', refund: 'Hoàn tiền', adjust: 'Điều chỉnh', earning: 'Tiền cho thuê', payout: 'Đã chuyển khoản',
+const entryKeys: Record<string, TextKey> = {
+  topup: 'entry.topup', charge: 'entry.charge', refund: 'entry.refund', adjust: 'entry.adjust', earning: 'entry.earning', payout: 'entry.payout',
 };
 
 export function entryLabel(kind: string): string {
-  return entryLabels[kind] ?? kind;
+  return Object.hasOwn(entryKeys, kind) ? t(entryKeys[kind]) : kind;
 }
 
 export function formatSigned(amount: number): string {
@@ -69,11 +70,11 @@ export function formatSigned(amount: number): string {
 
 // ---- Phí nền tảng ----
 
-// Phần vạn → "2,5%". Hiện số lẻ chỉ khi có.
+// Phần vạn → "2,5%" (en/zh: "2.5%"). Hiện số lẻ chỉ khi có.
 export function formatPercent(bps: number): string {
   const whole = Math.floor(bps / 100);
   const rest = bps % 100;
-  return rest ? `${whole},${String(rest).padStart(2, '0').replace(/0$/, '')}%` : `${whole}%`;
+  return rest ? `${whole}${numberSeparators().decimalSeparator}${String(rest).padStart(2, '0').replace(/0$/, '')}%` : `${whole}%`;
 }
 
 // Ô nhập phần trăm phí: cùng luật với server (0-100, tối đa 2 số lẻ). Nhận cả dấu phẩy; normalizePercent
@@ -96,32 +97,33 @@ export interface RentalRow {
 
 export function rentalStatus(rental: Pick<RentalRow, 'status' | 'started_ms' | 'ended_ms'>): { tone: MoneyTone; label: string } {
   // Phiên đã dừng, server còn chờ máy xác nhận rồi mới trừ tiền.
-  if (rental.status === 'held' && rental.ended_ms) return { tone: 'gray', label: 'Đang chốt tiền' };
-  if (rental.status === 'held') return rental.started_ms ? { tone: 'blue', label: 'Đang chơi' } : { tone: 'gray', label: 'Đang giữ máy' };
-  return rental.status === 'settled' ? { tone: 'gray', label: 'Đã kết thúc' } : { tone: 'gray', label: 'Không trừ tiền' };
+  if (rental.status === 'held' && rental.ended_ms) return { tone: 'gray', label: t('rental.settling') };
+  if (rental.status === 'held') return rental.started_ms ? { tone: 'blue', label: t('phase.running') } : { tone: 'gray', label: t('phase.arming') };
+  return { tone: 'gray', label: t(rental.status === 'settled' ? 'phase.ended' : 'rental.notCharged') };
 }
 
 // Vì sao phiên kết thúc. self: người đang đọc chính là người thuê.
 export function endReason(rental: Pick<RentalRow, 'status' | 'started_ms' | 'end_reason'>, self: boolean): string {
   if (rental.status === 'held') return '';
-  const who = self ? 'Bạn' : 'Khách';
+  const who = t(self ? 'end.you' : 'end.customer');
   switch (rental.end_reason) {
-    case 'cancel': return who + ' hủy trước khi chơi';
-    case 'end': return who + (rental.started_ms ? ' bấm kết thúc' : ' hủy trước khi chơi');
-    case 'stop': case 'revoke': return 'Quản trị ngắt phiên';
-    case 'expired': return rental.started_ms ? 'Hết giờ' : 'Quá thời gian chờ, chưa lên hình';
-    case 'lost': return rental.started_ms ? 'Mất kết nối' : 'Máy mất kết nối, chưa lên hình';
+    case 'cancel': return t('end.canceled', { who });
+    case 'end': return t(rental.started_ms ? 'end.ended' : 'end.canceled', { who });
+    case 'stop': case 'revoke': return t('end.stopped');
+    case 'expired': return t(rental.started_ms ? 'end.timeUp' : 'end.waitExpired');
+    case 'lost': return t(rental.started_ms ? 'end.lost' : 'end.lostBefore');
     default: return '';
   }
 }
 
 export function rentalMinutes(rental: Pick<RentalRow, 'status' | 'minutes' | 'used_minutes'>): string {
-  return rental.status === 'held' ? `đặt ${rental.minutes} phút` : `${rental.used_minutes}/${rental.minutes} phút`;
+  return rental.status === 'held' ? t('rental.booked', { count: rental.minutes })
+    : t('rental.used', { used: rental.used_minutes, count: rental.minutes });
 }
 
 export function rentalMoney(rental: Pick<RentalRow, 'status' | 'hold' | 'charged' | 'refunded'>): { text: string; note: string } {
-  if (rental.status === 'held') return { text: formatVnd(rental.hold), note: 'đang giữ, chưa trừ' };
-  return { text: formatVnd(rental.charged), note: rental.refunded ? 'đã hoàn ' + formatVnd(rental.refunded) : '' };
+  if (rental.status === 'held') return { text: formatVnd(rental.hold), note: t('rental.held') };
+  return { text: formatVnd(rental.charged), note: rental.refunded ? t('rental.refunded', { amount: formatVnd(rental.refunded) }) : '' };
 }
 
 export interface FreeRow { minutes: number; wait_until: number; deadline: number; phase: string }
@@ -131,7 +133,7 @@ export function freeStatus(free: FreeRow, now = Date.now()): { tone: MoneyTone; 
   if (['arming', 'armed', 'committing', 'running'].includes(free.phase) && (!free.deadline || free.deadline > now)) {
     return { tone: free.phase === 'arming' || free.phase === 'armed' ? 'gray' : 'blue', label: phaseLabel(free.phase) };
   }
-  return { tone: 'gray', label: free.deadline ? 'Đã kết thúc' : 'Chưa lên hình' };
+  return { tone: 'gray', label: t(free.deadline ? 'phase.ended' : 'rental.noPicture') };
 }
 
 // Lúc bắt đầu, để xếp chung với phiên trả tiền. Lần chưa lên hình chỉ còn mốc hết hạn chờ. Kết thúc sớm

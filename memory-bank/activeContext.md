@@ -36,6 +36,10 @@ Cập nhật lần cuối: 2026-12-24 (Claude: sửa tray báo nhầm, đã merg
 7. **`Caddyfile` tự deploy (nhánh `chore/autodeploy-caddyfile`, **đã merge `main` `edda028` và cài lại bộ `deploy/ec2` trên EC2 2026-12-23 16:22 UTC**; 2 lượt review Opus, đã sửa hết):** `sync-caddyfile.sh` + gọi từ `autodeploy.sh` + CI job validate, test deploy 166 pass; chi tiết `decisions-log.md`. Trên EC2: `check` báo đúng bản `main`, inode host = container, 3 URL `/health`, `/derp/probe`, `/` đều 200, timer vẫn bật. **Chưa thấy một lần nạp thật** (Caddyfile EC2 đang trùng `main`); lần đầu sẽ là khi merge `feat/terms`: xem `journalctl -u pc-server-autodeploy` có "Đã nạp Caddyfile mới". Từ đó `feat/terms` (allowlist `/terms`) merge là Caddy tự nạp, không cần `caddy reload` tay — nhưng mỗi lần nạp cắt WebSocket agent/DERP relay, merge lúc ít phiên.
 8. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
 
+## Đang làm: đa ngôn ngữ (Anh, Việt, Trung giản thể)
+
+Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `feat/api-docs`). **Task 1–3 xong 2026-12-24, chưa commit (đủ nội dung PR 1):** toàn bộ web trừ khu quản trị, lỗi từ server (`src/error-texts.ts`), trang kích hoạt, `advice_code`, điều khoản en/zh; test Node 186 pass, đã xem ba ngôn ngữ trên trình duyệt. Còn trước khi merge: `feat/api-docs` vào trước, review độc lập, CI, người dùng duyệt. Chờ người dùng bảo mở PR 1 hoặc làm Task 4 (app client).
+
 ## Việc nhỏ còn treo (ngoài mục 3)
 
 - **Swagger cho server (2026-12-24, nhánh `feat/api-docs`, đã push, đã review Opus và sửa hết):** `/api/docs` chỉ quản trị web, tài liệu viết tay ở `pc-server-nest/src/docs/`. Còn: mở PR, chờ CI, người dùng duyệt merge (merge là lên production).

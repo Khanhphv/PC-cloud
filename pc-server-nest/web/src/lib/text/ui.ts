@@ -1,0 +1,42 @@
+// Chữ dùng chung: khung menu, bảng, hộp thoại, trạng thái PC. Mỗi dòng: [vi, en, zh].
+import type { Phrase } from '../i18n';
+
+export const uiText = {
+  'ui.language': ['Ngôn ngữ', 'Language', '语言'],
+  'ui.loading': ['Đang tải…', 'Loading…', '加载中…'],
+  'ui.loadFailed': ['Không tải được dữ liệu', 'Could not load data', '数据加载失败'],
+  'ui.actionFailed': ['Thao tác thất bại', 'Something went wrong', '操作失败'],
+  'ui.confirm': ['Xác nhận', 'Confirm', '确认'],
+  'ui.cancel': ['Huỷ', 'Cancel', '取消'],
+  'ui.close': ['Đóng', 'Close', '关闭'],
+  'ui.dismiss': ['Đóng thông báo', 'Dismiss message', '关闭提示'],
+  'ui.bulkActions': ['Thao tác hàng loạt', 'Bulk actions', '批量操作'],
+  'ui.selected': ['Đã chọn {count} {noun}', '{count} {noun} selected', '已选择 {count} {noun}'],
+  'ui.clearSelection': ['Bỏ chọn', 'Clear selection', '取消选择'],
+  'ui.copy': ['Sao chép', 'Copy', '复制'],
+  'ui.copyValue': ['Sao chép {value}', 'Copy {value}', '复制 {value}'],
+  'ui.copied': ['Đã sao chép', 'Copied', '已复制'],
+  'ui.search': ['Tìm…', 'Search…', '搜索…'],
+  'ui.filterTable': ['Lọc bảng', 'Filter table', '筛选表格'],
+  'ui.selectAll': ['Chọn tất cả', 'Select all', '全选'],
+  'ui.selectItem': ['Chọn {name}', 'Select {name}', '选择 {name}'],
+  'ui.noMatch': ['Không có dòng nào khớp.', 'No matching rows.', '没有匹配的记录。'],
+  'ui.more': ['Xem thêm', 'Show more', '查看更多'],
+
+  'app.forbidden': ['Tài khoản không có quyền vào khu này.', 'Your account does not have access to this area.', '你的账号无权访问此区域。'],
+  'app.notFound': ['Không tìm thấy trang.', 'Page not found.', '页面不存在。'],
+
+  'nav.label': ['Điều hướng', 'Navigation', '导航'],
+  'nav.open': ['Mở menu', 'Open menu', '打开菜单'],
+  'nav.close': ['Đóng menu', 'Close menu', '关闭菜单'],
+  'nav.logout': ['Đăng xuất', 'Sign out', '退出登录'],
+  'nav.switchTo': ['Chuyển sang {area}', 'Switch to {area}', '切换到{area}'],
+  'nav.admin': ['Quản trị', 'Admin', '管理后台'],
+  'nav.host': ['PC của tôi', 'My PCs', '我的主机'],
+  'nav.hostRole': ['Chủ máy', 'PC owner', '机主'],
+  'nav.rent': ['Thuê máy', 'Rentals', '租用主机'],
+  'nav.renterRole': ['Người thuê', 'Renter', '租用者'],
+  'nav.revenue': ['Doanh thu', 'Earnings', '收入'],
+  'nav.wallet': ['Ví và lịch sử', 'Wallet and history', '钱包与记录'],
+  'nav.history': ['Lịch sử thuê', 'Rental history', '租用记录'],
+} satisfies Record<string, Phrase>;

@@ -1,6 +1,7 @@
 import { Button, Group, PasswordInput, Stack } from '@mantine/core';
 import { FormEvent, useState } from 'react';
 import { api } from '../api';
+import { t } from '../lib/i18n';
 import { Notice, useAction } from '../ui';
 
 const minLength = 12;
@@ -19,7 +20,7 @@ export function ChangePasswordForm({ onDone }: { onDone?: () => void }) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready) return;
-    void run(() => api('/password', 'POST', { current, next }), 'Đã đổi mật khẩu').then((ok) => {
+    void run(() => api('/password', 'POST', { current, next }), t('password.changed')).then((ok) => {
       if (!ok) return;
       setCurrent(''); setNext(''); setConfirm('');
       onDone?.();
@@ -29,16 +30,16 @@ export function ChangePasswordForm({ onDone }: { onDone?: () => void }) {
   return (
     <form onSubmit={submit}>
       <Stack gap="sm" maw={420}>
-        <PasswordInput label="Mật khẩu hiện tại" autoComplete="current-password" value={current}
+        <PasswordInput label={t('password.current')} autoComplete="current-password" value={current}
           onChange={(event) => setCurrent(event.currentTarget.value)} />
-        <PasswordInput label="Mật khẩu mới" description={`Tối thiểu ${minLength} ký tự.`} autoComplete="new-password" value={next}
-          error={tooShort ? `Mật khẩu mới cần ít nhất ${minLength} ký tự.` : undefined}
+        <PasswordInput label={t('password.next')} description={t('password.rule', { count: minLength })} autoComplete="new-password" value={next}
+          error={tooShort ? t('password.tooShort', { count: minLength }) : undefined}
           onChange={(event) => setNext(event.currentTarget.value)} />
-        <PasswordInput label="Nhập lại mật khẩu mới" autoComplete="new-password" value={confirm}
-          error={mismatch ? 'Mật khẩu nhập lại không khớp.' : undefined}
+        <PasswordInput label={t('password.repeat')} autoComplete="new-password" value={confirm}
+          error={mismatch ? t('password.mismatch') : undefined}
           onChange={(event) => setConfirm(event.currentTarget.value)} />
         <Notice message={message} />
-        <Group><Button type="submit" loading={busy} disabled={!ready}>Đổi mật khẩu</Button></Group>
+        <Group><Button type="submit" loading={busy} disabled={!ready}>{t('password.submit')}</Button></Group>
       </Stack>
     </form>
   );

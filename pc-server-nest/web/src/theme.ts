@@ -15,9 +15,10 @@ export const theme = createTheme({
   autoContrast: true,
   luminanceThreshold: 0.25,
   black: '#16150f',
-  fontFamily: "'Be Vietnam Pro', system-ui, sans-serif",
+  // Font nhúng không có chữ Hán: lấy font hệ thống của Windows, macOS, Android.
+  fontFamily: "'Be Vietnam Pro', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif",
   fontFamilyMonospace: "'JetBrains Mono', Consolas, monospace",
-  headings: { fontFamily: 'Fraunces, Georgia, serif', fontWeight: '600' },
+  headings: { fontFamily: "Fraunces, Georgia, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', serif", fontWeight: '600' },
   defaultRadius: 'md',
   radius: { md: '6px', lg: '8px' },
   respectReducedMotion: true,

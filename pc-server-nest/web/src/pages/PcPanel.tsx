@@ -3,6 +3,7 @@ import { ReactNode, useState } from 'react';
 import { api } from '../api';
 import { Icon } from '../icons';
 import { formatShort, formatTime, readiness, shortId } from '../lib/format';
+import { t } from '../lib/i18n';
 import { Pc, pcGroup, pcReason, pcSpecs, pcStatus } from '../lib/pcs';
 import { Callout, CopyId, DataTable, Pill, usePoll } from '../ui';
 import type { AttemptEvent } from './admin-types';
@@ -25,16 +26,16 @@ export function PcDetails({ pc, scope, children }: { pc: Pc; scope: 'admin' | 'h
     <Stack gap="md">
       <div>
         <Title order={3} fz={20}>{pc.name}</Title>
-        <Text c="dimmed" fz={13}>{pcSpecs(pc) || 'Chưa có thông tin phần cứng'}</Text>
+        <Text c="dimmed" fz={13}>{pcSpecs(pc) || t('panel.noHardware')}</Text>
         <Text c="dimmed" fz={13} component="div">
           <CopyId value={pc.agent} short={shortId(pc.agent)} />
-          {scope === 'admin' && <> · chủ {pc.owner ? <span title={pc.owner}>{shortId(pc.owner)}</span> : '—'}</>}
+          {scope === 'admin' && <Owner id={pc.owner} />}
           {' '}· agent {pc.agent_version || '—'}
         </Text>
       </div>
       <Callout tone={status.tone} title={status.label}>{group === 'ready' ? undefined : pcReason(pc, Date.now(), scope === 'host')}</Callout>
       <section>
-        <div className="eyebrow">Sẵn sàng cho thuê</div>
+        <div className="eyebrow">{t('panel.readiness')}</div>
         <dl className="checks">
           {readiness(pc).map((check) => (
             <div key={check.label} className={check.ok ? 'tone-green' : check.pending ? 'tone-gray' : 'tone-yellow'}>
@@ -42,7 +43,7 @@ export function PcDetails({ pc, scope, children }: { pc: Pc; scope: 'admin' | 'h
               <dd><Icon name={check.ok ? 'check' : check.pending ? 'clock' : 'alert'} size={15} />{check.text}</dd>
             </div>
           ))}
-          <div><dt>Lần cuối thấy</dt><dd>{formatTime(pc.last_seen * 1000)}</dd></div>
+          <div><dt>{t('panel.lastSeen')}</dt><dd>{formatTime(pc.last_seen * 1000)}</dd></div>
         </dl>
       </section>
       {children}
@@ -57,12 +58,17 @@ function Charts({ pc, scope }: { pc: Pc; scope: 'admin' | 'host' }) {
   const series = (key: 'cpu_pct' | 'gpu_util' | 'rtt_avg_ms') => (data ?? []).map((row) => ({ time: row.time, value: row[key] }));
   return (
     <section>
-      <div className="eyebrow">Giám sát 6 giờ</div>
+      <div className="eyebrow">{t('panel.charts')}</div>
       <LineChart title="GPU" unit="%" max={100} points={series('gpu_util')} />
       <LineChart title="CPU" unit="%" max={100} points={series('cpu_pct')} />
-      <LineChart title="RTT tới server" unit=" ms" points={series('rtt_avg_ms')} />
+      <LineChart title={t('panel.rtt')} unit=" ms" points={series('rtt_avg_ms')} />
     </section>
   );
+}
+
+// i18n: chỉ quản trị
+function Owner({ id }: { id: string }) {
+  return <> · chủ {id ? <span title={id}>{shortId(id)}</span> : '—'}</>;
 }
 
 function Events({ agent }: { agent: string }) {
@@ -82,6 +88,7 @@ function Events({ agent }: { agent: string }) {
     </section>
   );
 }
+// i18n: hết
 
 // Chỉ tải khi mở để không poll số liệu không ai xem.
 function NetworkTests({ agent }: { agent: string }) {
@@ -89,7 +96,7 @@ function NetworkTests({ agent }: { agent: string }) {
   return (
     <section>
       <Button variant="subtle" size="compact-sm" color="gray" aria-expanded={open} onClick={() => setOpen(!open)}
-        leftSection={<span className={open ? 'turn open' : 'turn'}><Icon name="chevron" size={14} /></span>}>Kết quả test mạng</Button>
+        leftSection={<span className={open ? 'turn open' : 'turn'}><Icon name="chevron" size={14} /></span>}>{t('panel.network')}</Button>
       {open && <NetworkTable agent={agent} />}
     </section>
   );
@@ -98,9 +105,9 @@ function NetworkTests({ agent }: { agent: string }) {
 function NetworkTable({ agent }: { agent: string }) {
   const { data } = usePoll(() => api<Network[]>(`/host/pcs/${encodeURIComponent(agent)}/network`), 60_000);
   return (
-    <DataTable variant="embedded" filter={false} items={data?.slice(0, 5)} trackBy="time" empty="Chưa có kết quả test mạng." columns={[
-      { id: 'time', header: 'Thời điểm', cell: (r) => <>{r.time.slice(0, 16)}<br /><span className="sub">{r.public_ip} {r.isp}</span></> },
-      { id: 'speed', header: 'Xuống / lên', cell: (r) => `${r.down_mbps ?? '—'} / ${r.up_mbps ?? '—'} Mbps` },
+    <DataTable variant="embedded" filter={false} items={data?.slice(0, 5)} trackBy="time" empty={t('panel.noNetwork')} columns={[
+      { id: 'time', header: t('panel.testTime'), cell: (r) => <>{r.time.slice(0, 16)}<br /><span className="sub">{r.public_ip} {r.isp}</span></> },
+      { id: 'speed', header: t('panel.speed'), cell: (r) => `${r.down_mbps ?? '—'} / ${r.up_mbps ?? '—'} Mbps` },
       { id: 'ping', header: 'Ping', cell: (r) => <>{r.ping_ms ?? '—'} ms<br /><span className="sub">NAT {r.nat_mapping || '—'}</span></> },
     ]} />
   );

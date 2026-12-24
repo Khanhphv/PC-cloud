@@ -106,7 +106,7 @@ export class AdminAccounts implements OnApplicationBootstrap {
       : undefined;
     // Không có tài khoản vẫn tính hash để thời gian phản hồi không lộ username tồn tại hay không.
     const ok = await verifyPassword(password ?? '', row ? String(row.password_hash) : await this.dummyHash());
-    if (!row || !ok) throw new PilotError(401, 'Sai tên đăng nhập hoặc mật khẩu');
+    if (!row || !ok) throw new PilotError(401, 'Sai tên đăng nhập hoặc mật khẩu', 'login_wrong');
     this.failures.delete('ip:' + peer);
     return localPrefix + username;
   }
@@ -116,7 +116,7 @@ export class AdminAccounts implements OnApplicationBootstrap {
   private attempt(key: string) {
     const now = Date.now();
     const entry = this.failures.get(key);
-    if (entry && entry.until > now) throw new PilotError(429, 'Sai quá nhiều lần, thử lại sau 15 phút');
+    if (entry && entry.until > now) throw new PilotError(429, 'Sai quá nhiều lần, thử lại sau 15 phút', 'login_locked');
     // Đếm lại từ đầu khi lượt đầu tiên đã quá cửa sổ hoặc vừa hết khóa.
     const fresh = !entry || now - entry.first >= lockMs || entry.until !== 0;
     const count = (fresh ? 0 : entry.count) + 1;
@@ -127,14 +127,14 @@ export class AdminAccounts implements OnApplicationBootstrap {
   // Đổi mật khẩu; xóa các phiên web khác của tài khoản (giữ phiên hiện tại: keepHash = sha256 token).
   async changePassword(username: string, current: string, next: string, keepHash: Buffer) {
     if (typeof next !== 'string' || next.length < minPasswordLength || next.length > 256) {
-      throw new PilotError(400, `Mật khẩu mới cần ${minPasswordLength}–256 ký tự`);
+      throw new PilotError(400, `Mật khẩu mới cần ${minPasswordLength}–256 ký tự`, 'password_length', { min: minPasswordLength });
     }
-    if (next === current) throw new PilotError(400, 'Mật khẩu mới phải khác mật khẩu cũ');
+    if (next === current) throw new PilotError(400, 'Mật khẩu mới phải khác mật khẩu cũ', 'password_same');
     // Phiên bị lộ cũng không dò được mật khẩu hiện tại: dùng chung cơ chế khóa, theo tài khoản.
     this.attempt('change:' + username);
     const row = this.db.prepare('SELECT password_hash FROM web_admin_accounts WHERE username=?').get(username);
     if (!row || !(await verifyPassword(current ?? '', String(row.password_hash)))) {
-      throw new PilotError(403, 'Mật khẩu hiện tại không đúng');
+      throw new PilotError(403, 'Mật khẩu hiện tại không đúng', 'password_wrong');
     }
     this.failures.delete('change:' + username);
     const hash = await hashPassword(next);

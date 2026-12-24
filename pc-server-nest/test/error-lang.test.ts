@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import type { IncomingMessage } from 'node:http';
+import { test } from 'node:test';
+import { errorTexts } from '../src/error-texts';
+import { pcStatus } from '../src/pilot/pilot-hosts';
+import { PilotError } from '../src/pilot/transaction';
+import { errorMessage, requestLang } from '../src/request-lang';
+import { connectCSP, connectPage } from '../src/web/connect-page';
+import { texts } from '../web/src/lib/i18n';
+import { server } from './rental-server';
+
+const vietnamese = /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i;
+const request = (headers: Record<string, string>, url = '/api/web/host/pcs') => ({ headers, url }) as unknown as IncomingMessage;
+
+test('bản dịch lỗi có đủ ba bản và cùng tham số', () => {
+  const names = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+  for (const [code, [vi, en, zh]] of Object.entries(errorTexts)) {
+    assert.deepEqual([names(en), names(zh)], [names(vi), names(vi)], code);
+    assert.doesNotMatch(en, vietnamese, code);
+    assert.doesNotMatch(zh, vietnamese, code);
+    assert.match(zh, /\p{Script=Han}/u, code);
+  }
+});
+
+test('ngôn ngữ của request: trang đang mở thắng cookie, giá trị lạ thì bỏ', () => {
+  assert.equal(requestLang(request({})), undefined);
+  assert.equal(requestLang(request({ cookie: 'a=1; pc_lang=zh' })), 'zh');
+  assert.equal(requestLang(request({ cookie: 'pc_lang=en', 'x-pc-lang': 'vi' })), 'vi');
+  assert.equal(requestLang(request({ cookie: 'pc_lang=constructor' })), undefined);
+});
+
+test('lỗi chỉ được dịch khi request có ngôn ngữ, khu quản trị giữ nguyên văn', () => {
+  const limit = new PilotError(409, 'Mỗi tài khoản...', 'pc_limit', { max: 5 });
+  assert.equal(errorMessage(request({}), limit), 'Mỗi tài khoản...');
+  assert.match(errorMessage(request({ cookie: 'pc_lang=en' }), limit), /up to 5 PCs/);
+  assert.match(errorMessage(request({ cookie: 'pc_lang=zh' }), limit), /5 台主机/);
+  assert.equal(errorMessage(request({ cookie: 'pc_lang=en' }, '/api/web/admin/pcs/x'), limit), 'Mỗi tài khoản...');
+  assert.equal(errorMessage(request({ cookie: 'pc_lang=en' }), new PilotError(409, 'price changed')), 'price changed', 'lỗi không có mã');
+});
+
+test('API thật trả lỗi theo cookie, không có cookie thì đúng chữ cũ', async (t) => {
+  const s = await server(t);
+  const url = await s.app().getUrl();
+  const call = async (path: string, headers: Record<string, string> = {}) => {
+    const response = await fetch(url + path, { headers: { 'X-PC-Cloud-Proxy': 'proxy', ...headers } });
+    return { status: response.status, text: (await response.text()).trim() };
+  };
+  assert.deepEqual(await call('/api/web/host/pcs'), { status: 401, text: 'login required' });
+  assert.deepEqual(await call('/api/web/host/pcs', { Cookie: 'pc_lang=en' }), { status: 401, text: 'Please sign in' });
+  assert.deepEqual(await call('/api/web/host/pcs', { Cookie: 'pc_lang=en', 'X-PC-Lang': 'zh' }), { status: 401, text: '请先登录' });
+  assert.deepEqual(await call('/api/web/admin/users', { Cookie: 'pc_lang=en' }), { status: 401, text: 'login required' });
+  assert.equal((await call('/api/v1/pilot/session', { Authorization: 'Bearer x' })).text, 'unauthorized', 'app giữ nguyên');
+});
+
+test('trang kích hoạt: chưa chọn thì tiếng Anh, ?lang= được nhớ, đổi ngôn ngữ vẫn giữ proof', async (t) => {
+  const s = await server(t);
+  const url = await s.app().getUrl() + '/pilot/connect';
+  const open = async (query = '', cookie = '') => {
+    const response = await fetch(url + query, { headers: { 'X-PC-Cloud-Proxy': 'proxy', Cookie: cookie } });
+    return { html: await response.text(), cookie: response.headers.get('set-cookie'), csp: response.headers.get('content-security-policy') };
+  };
+  const plain = await open();
+  assert.match(plain.html, /<html lang="en">.*Activate PC/s);
+  assert.equal(plain.cookie, null, 'chưa chọn thì không ghi thay người dùng');
+  assert.equal(plain.csp, connectCSP);
+  assert.match((await open('', 'pc_lang=vi')).html, /Gắn PC này vào tài khoản của bạn/);
+  const chosen = await open('?lang=zh', 'pc_lang=vi');
+  assert.match(chosen.html, /<html lang="zh-Hans">.*激活主机/s);
+  assert.match(chosen.cookie ?? '', /^pc_lang=zh; Path=\/; .*Secure; SameSite=Lax$/);
+  assert.doesNotMatch(chosen.cookie ?? '', /HttpOnly/i, 'trang web phải đọc được');
+  const odd = await open('?lang=%22%3E%3Cscript%3E');
+  assert.match(odd.html, /<html lang="en">/);
+  assert.equal(odd.cookie, null);
+  for (const lang of ['vi', 'en', 'zh'] as const) {
+    const html = connectPage(lang);
+    assert.match(html, /name="proof"/);
+    assert.match(html, /a\.hash=proof/);
+    if (lang !== 'vi') assert.doesNotMatch(html.replace(/<nav.*<\/nav>|^\s*\/\/.*$/gm, ''), vietnamese);
+  }
+});
+
+test('mỗi lời khuyên của server có bản dịch trên web, bản tiếng Việt khớp nhau', () => {
+  const base = { owner: '1', phase: '', online: true, ready: true, leaseGate: true, hasHealth: true };
+  const cases = [
+    { ...base, owner: '' }, { ...base, phase: 'dirty' }, { ...base, leaseGate: false }, { ...base, online: false }, { ...base, ready: false },
+  ].map(pcStatus);
+  assert.equal(new Set(cases.map((item) => item.advice_code)).size, 5);
+  for (const { advice, advice_code } of cases) {
+    assert.equal((texts as Record<string, readonly string[]>)['advice.' + advice_code]?.[0], advice, advice_code);
+  }
+  assert.deepEqual(pcStatus(base), { status: 'Sẵn sàng', advice_code: '', advice: '' });
+});

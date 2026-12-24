@@ -6,6 +6,7 @@ import { deviceIdPattern, deviceTokenHash } from '../hosts/client-device.use-cas
 import { HeadscaleHttp } from '../hosts/headscale-http';
 import { validPin } from '../hosts/pair-host.use-case';
 import { PeerRateLimit } from '../peer-limit';
+import { errorMessage } from '../request-lang';
 import { isSecure } from '../request-security';
 import { Settings } from '../settings';
 import { VersionPolicy } from '../updates/version-policy';
@@ -202,9 +203,10 @@ export function send(response: ServerResponse, status: number, body: unknown) {
   }
 }
 
-function failure(response: ServerResponse, error: unknown) {
-  if (error instanceof PilotError) send(response, error.status, error.message);
-  else send(response, 503, 'database unavailable');
+// Lỗi lạ (thường là SQLite) không lộ chi tiết ra ngoài.
+export function failure(response: ServerResponse, error: unknown) {
+  const known = error instanceof PilotError ? error : new PilotError(503, 'database unavailable', 'unavailable');
+  send(response, known.status, errorMessage(response.req, known));
 }
 
 export function reply(response: ServerResponse, fn: () => unknown) {

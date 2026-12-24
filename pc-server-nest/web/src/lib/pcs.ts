@@ -1,12 +1,13 @@
 // Cách đọc trạng thái một PC, dùng chung cho Đội máy (quản trị) và trang chủ máy.
 // Hàm thuần, test ở test/web-pcs.test.ts.
 import { phaseLabel } from './format';
+import { t, TextKey, texts } from './i18n';
 
 export interface Pc {
   agent: string; name: string; hostname: string; owner: string; cpu: string; gpu: string; ram_mb: number;
   price: number; minutes: number; enabled: boolean; agent_version: string; sunshine_version: string;
   connect_mode: string; last_seen: number; lease: { attempt: string; phase: string; until: number } | null;
-  online: boolean; ready: boolean; state: string; status: string; advice: string;
+  online: boolean; ready: boolean; state: string; status: string; advice: string; advice_code: string;
 }
 
 export type PcGroup = 'ready' | 'renting' | 'cleaning' | 'needs_action' | 'closed' | 'offline';
@@ -20,13 +21,23 @@ export function pcGroup(pc: PcState): PcGroup {
   return ['ready', 'renting', 'needs_action', 'closed'].includes(pc.state) ? pc.state as PcGroup : 'offline';
 }
 
-const groups: Record<PcGroup, { tone: PcTone; label: string }> = {
-  ready: { tone: 'green', label: 'Sẵn sàng' }, renting: { tone: 'blue', label: 'Đang thuê' }, cleaning: { tone: 'yellow', label: 'Chờ dọn' },
-  needs_action: { tone: 'red', label: 'Cần xử lý' }, closed: { tone: 'gray', label: 'Tắt cho thuê' }, offline: { tone: 'gray', label: 'Offline' },
+const groups: Record<PcGroup, { tone: PcTone; key: TextKey }> = {
+  ready: { tone: 'green', key: 'pc.ready' }, renting: { tone: 'blue', key: 'pc.renting' }, cleaning: { tone: 'yellow', key: 'pc.cleaning' },
+  needs_action: { tone: 'red', key: 'pc.needsAction' }, closed: { tone: 'gray', key: 'pc.closed' }, offline: { tone: 'gray', key: 'pc.offline' },
 };
 
-export function pcStatus(pc: PcState) {
-  return groups[pcGroup(pc)];
+export function pcStatus(pc: PcState): { tone: PcTone; label: string } {
+  const { tone, key } = groups[pcGroup(pc)];
+  return { tone, label: t(key) };
+}
+
+// "1 PC", "3 PCs", "3 台主机".
+export function pcNoun(count: number): string {
+  return t(count === 1 ? 'pc.one' : 'pc.many');
+}
+
+export function countPcs(count: number): string {
+  return `${count} ${pcNoun(count)}`;
 }
 
 export function countGroups(pcs: PcState[]): Record<PcGroup, number> {
@@ -46,20 +57,27 @@ export function pcReason(pc: Pc, now = Date.now(), owner = false): string {
   if (group === 'renting' && pc.lease) {
     const left = pc.lease.until - now;
     const timed = pc.lease.phase === 'running' || pc.lease.phase === 'committing';
-    return phaseLabel(pc.lease.phase) + (timed && left > 0 ? ` · còn ${Math.max(1, Math.floor(left / 60_000))} phút` : '');
+    const phase = phaseLabel(pc.lease.phase);
+    return timed && left > 0 ? t('reason.timeLeft', { phase, count: Math.max(1, Math.floor(left / 60_000)) }) : phase;
   }
   if (group === 'cleaning') {
-    return pc.lease?.phase === 'cleanup' ? 'Máy đang tự ngắt và dọn phiên' : `Chờ ${owner ? 'bạn' : 'chủ máy'} xác nhận sạch`;
+    return t(pc.lease?.phase === 'cleanup' ? 'reason.cleanup' : owner ? 'reason.waitYou' : 'reason.waitOwner');
   }
-  if (group === 'offline') return pc.last_seen ? `Mất kết nối ${ago(pc.last_seen * 1000, now)}` : 'Chưa từng kết nối';
-  return pc.advice || '—';
+  if (group === 'offline') return pc.last_seen ? t('reason.lost', { ago: ago(pc.last_seen * 1000, now) }) : t('reason.never');
+  return adviceText(pc) || '—';
+}
+
+// Server thêm mã mới mà web chưa có bản dịch thì hiện nguyên câu server gửi.
+function adviceText(pc: Pick<Pc, 'advice' | 'advice_code'>): string {
+  const key = 'advice.' + pc.advice_code;
+  return Object.hasOwn(texts, key) ? t(key as TextKey) : pc.advice;
 }
 
 export function ago(ms: number, now = Date.now()): string {
   const minutes = Math.floor(Math.max(0, now - ms) / 60_000);
-  if (minutes < 1) return 'vừa xong';
-  if (minutes < 60) return `${minutes} phút trước`;
-  return minutes < 48 * 60 ? `${Math.floor(minutes / 60)} giờ trước` : `${Math.floor(minutes / 1440)} ngày trước`;
+  if (minutes < 1) return t('ago.now');
+  if (minutes < 60) return t('ago.minutes', { count: minutes });
+  return minutes < 48 * 60 ? t('ago.hours', { count: Math.floor(minutes / 60) }) : t('ago.days', { count: Math.floor(minutes / 1440) });
 }
 
 export function pcSpecs(pc: Pick<Pc, 'gpu' | 'cpu' | 'ram_mb'>): string {
@@ -91,12 +109,15 @@ export async function runEach(pcs: Array<Pick<Pc, 'name'>>, work: (index: number
     try {
       await work(index);
     } catch (error) {
-      failed.push(`${pc.name} (${error instanceof Error ? error.message : 'lỗi'})`);
+      failed.push(`${pc.name} (${error instanceof Error ? error.message : t('each.error')})`);
     }
   }
   const succeeded = pcs.length - failed.length;
   return {
     ok: failed.length === 0,
-    text: [succeeded ? `${done} ${succeeded} PC.` : '', failed.length ? `${failed.length} PC lỗi: ${failed.join(', ')}.` : ''].filter(Boolean).join(' '),
+    text: [
+      succeeded ? t('each.done', { done, pcs: countPcs(succeeded) }) : '',
+      failed.length ? t('each.failed', { pcs: countPcs(failed.length), list: failed.join(', ') }) : '',
+    ].filter(Boolean).join(' '),
   };
 }

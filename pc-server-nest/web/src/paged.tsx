@@ -1,6 +1,7 @@
 import { Button, Group } from '@mantine/core';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from './api';
+import { t } from './lib/i18n';
 import { mergeFirst, mergeOlder, PageOf } from './lib/money';
 import { Column, DataTable, ErrorText, useLatest } from './ui';
 
@@ -23,7 +24,7 @@ export function usePaged<T extends { id: number }, R extends PageOf<T> = PageOf<
       setState((old) => ({ path, first, list: mergeFirst(reset || old?.path !== path ? undefined : old.list, first) }));
       setError('');
     } catch (cause) {
-      if (wanted.current === path && current()) setError(cause instanceof ApiError ? cause.message : 'Không tải được dữ liệu');
+      if (wanted.current === path && current()) setError(cause instanceof ApiError ? cause.message : t('ui.loadFailed'));
     }
   }, [path, isLatest]);
   useEffect(() => {
@@ -42,7 +43,7 @@ export function usePaged<T extends { id: number }, R extends PageOf<T> = PageOf<
       setState((old) => old?.path === path ? { ...old, list: mergeOlder(old.list, before, page) } : old);
       setError('');
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Không tải được dữ liệu');
+      setError(cause instanceof ApiError ? cause.message : t('ui.loadFailed'));
     } finally {
       setBusy(false);
     }
@@ -69,7 +70,7 @@ export function PagedFooter({ paged }: { paged: Pick<Paged<never>, 'error' | 'ha
     <>
       <ErrorText>{paged.error}</ErrorText>
       {paged.hasMore && (
-        <Group justify="center"><Button variant="default" loading={paged.busy} onClick={() => void paged.more()}>Xem thêm</Button></Group>
+        <Group justify="center"><Button variant="default" loading={paged.busy} onClick={() => void paged.more()}>{t('ui.more')}</Button></Group>
       )}
     </>
   );

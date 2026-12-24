@@ -3,7 +3,8 @@
   (src/web/terms.ts) đọc, phục vụ trang /terms và GET /api/public/terms cho app client + tray.
   Không chép tay sang chỗ khác. Đổi nội dung thì tăng `Phiên bản` và `Áp dụng từ` ở dòng đầu (server
   parse đúng định dạng đó; app client bắt người thuê đồng ý lại khi phiên bản đổi), rồi ghi một dòng vào
-  "Lịch sử thay đổi" cuối file. Giữ Markdown đơn giản (heading, list, bảng) để Qt `Text.MarkdownText` render được.
+  "Lịch sử thay đổi" cuối file. Sửa cả hai bản dịch terms.en.md, terms.zh.md trong cùng thay đổi: phiên bản lệch thì
+  server bỏ bản dịch, phát bản này cho mọi ngôn ngữ. Giữ Markdown đơn giản (heading, list, bảng) để Qt `Text.MarkdownText` render được.
   App chỉ so `Phiên bản` (không xem `Áp dụng từ`): bản mới lên server là app bắt đồng ý ngay, nên chỉ merge
   bản mới ĐÚNG ngày áp dụng và báo trước ít nhất 7 ngày qua Discord/web (mục 10 hứa vậy).
   Comment HTML này bị server cắt bỏ trước khi phát.

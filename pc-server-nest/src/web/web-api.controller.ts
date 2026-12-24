@@ -56,7 +56,7 @@ export class WebApiController {
     return replyAsync(response, async () => {
       const user = this.auth.require(request, 'renter');
       const renter = this.accounts.renterForDiscord(user.discord);
-      if (!renter) throw new PilotError(403, 'renter access required');
+      if (!renter) throw new PilotError(403, 'renter access required', 'role_required');
       return {
         offers: this.sessions.offers(renter), grants: this.accounts.grants(user.discord), history: this.sessions.history(renter),
         trial: this.sessions.trial(renter).status,
@@ -79,7 +79,7 @@ export class WebApiController {
   join(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
     return replyAsync(response, async () => {
       const user = this.auth.require(request);
-      if (user.kind !== 'discord') throw new PilotError(403, 'Cần đăng nhập Discord');
+      if (user.kind !== 'discord') throw new PilotError(403, 'Cần đăng nhập Discord', 'discord_required');
       this.accounts.becomeOwner(user.discord);
       return { ok: true };
     });
@@ -137,7 +137,7 @@ export class WebApiController {
     return replyAsync(response, async () => {
       this.ownedPc(request, agent);
       // Speedtest chiếm uplink, refresh có thể khởi động lại Sunshine: không cho làm giữa phiên thuê.
-      if (this.leases.renting(agent)) throw new PilotError(409, 'PC đang có người thuê');
+      if (this.leases.renting(agent)) throw new PilotError(409, 'PC đang có người thuê', 'pc_in_use');
       return this.command(agent, command);
     });
   }
@@ -281,7 +281,7 @@ export class WebApiController {
     return replyAsync(response, async () => {
       this.auth.require(request, 'admin');
       // Như ownerCommand: Đội máy gửi lệnh hàng loạt, không được làm gián đoạn phiên đang chơi.
-      if (this.leases.renting(agent)) throw new PilotError(409, 'PC đang có người thuê');
+      if (this.leases.renting(agent)) throw new PilotError(409, 'PC đang có người thuê', 'pc_in_use');
       return this.command(agent, command);
     });
   }
@@ -331,14 +331,14 @@ export class WebApiController {
 
   private ownedPc(request: IncomingMessage, agent: string) {
     const user = this.auth.require(request, 'owner');
-    if (!this.hosts.ownsPc(user.discord, agent)) throw new PilotError(403, 'PC unavailable');
+    if (!this.hosts.ownsPc(user.discord, agent)) throw new PilotError(403, 'PC unavailable', 'pc_unavailable');
   }
 
   private async command(agent: string, command: string) {
     const type = command === 'network-test' ? 'network.test' : command === 'refresh' ? 'host.refresh' : undefined;
     if (!type) throw new PilotError(404, 'not found');
-    if (!this.sockets.isOnline(agent)) throw new PilotError(409, 'PC đang offline');
-    if (!await this.sockets.send(agent, type)) throw new PilotError(502, 'Không gửi được lệnh');
+    if (!this.sockets.isOnline(agent)) throw new PilotError(409, 'PC đang offline', 'pc_offline');
+    if (!await this.sockets.send(agent, type)) throw new PilotError(502, 'Không gửi được lệnh', 'command_failed');
     return { ok: true };
   }
 }
