@@ -16,6 +16,8 @@ Phạm vi: giới hạn một thiết bị mỗi phiên, ẩn PC khi có ngườ
 | 6 | Thấp | Hình đầu tới sát hạn chờ thì PC bận mà không ai chơi được | Lệnh cài hạn chơi tới PC sau hạn chờ nên bị bỏ qua | Từ chối hình đầu trong 5 giây cuối của hạn chờ | `stuck-lease.test.ts` |
 | 7 | Thấp | Agent có thể tự cập nhật và khởi động lại khi khách vừa giữ máy | Chỉ hỏi Sunshine có rảnh không | Đang có phiên thuê thì chờ | `update_pilot_test.go` |
 | 8 | Rất thấp | Người thuê bị thu hồi rồi mời lại thì yêu cầu Kết thúc cũ bị từ chối mãi | So theo mã nội bộ, mã này đổi khi mời lại | Phiên trả tiền so theo Discord ID | `stuck-lease.test.ts` |
+| 16 | Cao | Phiên hết giờ lúc app đang kết nối, khách thuê máy khác ngay thì máy mới bị hủy | Việc dở của phiên cũ (Tailscale, tìm PC, ghép nối) vẫn chạy rồi báo lỗi nhầm cho phiên mới | Hết giờ thì bỏ hết việc kết nối đang dở | `test_lateWorkOfAnExpiredSession…`, `test_latePairingOfAnExpiredSession…` |
+| 17 | Vừa | Hủy lúc app đang thiết lập Tailscale rồi thuê máy khác ngay thì máy mới bị hủy | App chỉ thiết lập được từng lượt; lượt cũ còn chạy thì lượt mới bị báo lỗi | Lượt mới đợi lượt cũ xong | `test_nextRentalWaitsForTheRunningNetworkSetup` |
 
 ## Lỗi do code mới, review bắt được trước khi merge
 

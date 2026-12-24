@@ -6,7 +6,7 @@ Cập nhật lần cuối: 2026-12-24 (Claude: nhánh `feat/one-device-session` 
 
 ## Trọng tâm hiện tại
 
-**Chờ người dùng quyết: nhánh `feat/one-device-session`** (mỗi phiên một thiết bị, ẩn PC khi có người ngồi tại máy, 15 lỗi đã sửa; báo cáo `docs/bug-report-2026-12.md`). Chưa push nên chưa có CI Windows. Thứ tự: push + CI → gắn tag phát hành agent, rồi client, ngay trên nhánh → mới merge `main` (server tự lên production; app cũ không có nút chuyển thiết bị nên có thể bị khóa khỏi phiên). Nghiệm thu thêm: bước 6–7 của `docs/pilot-windows-run.md`.
+**Chờ người dùng quyết: nhánh `feat/one-device-session`** (mỗi phiên một thiết bị, ẩn PC khi có người ngồi tại máy, 17 lỗi đã sửa; báo cáo `docs/bug-report-2026-12.md`). Chưa push nên chưa có CI Windows. Thứ tự: push + CI → gắn tag phát hành agent, rồi client, ngay trên nhánh → mới merge `main` (server tự lên production; app cũ không có nút chuyển thiết bị nên có thể bị khóa khỏi phiên). Nghiệm thu thêm: bước 6–7 của `docs/pilot-windows-run.md`.
 
 **Mọi thứ đã code và đã lên production, nhưng chưa có gì chạy thật đầu-cuối trên Windows.** Server Nest tự deploy từ `main`. Thanh toán đã **bật** trên production từ 2026-12-22 11:04 UTC theo quyết định của người dùng, bỏ qua 4 điều kiện trong `docs/payments.md` (chưa có phiên thật, chưa đổi mật khẩu admin, chưa kiểm `enc_sessions`, chưa hỏi pháp lý) — 4 điều này giờ là nợ phải trả. **Backup ngoài EC2: người dùng quyết bỏ hẳn (2026-12-23), không đề xuất lại.** Trọng tâm kế tiếp: **một lượt nghiệm thu đầu-cuối trên host thật.**
 
