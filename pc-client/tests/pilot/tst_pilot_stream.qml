@@ -146,6 +146,37 @@ Item {
             compare(root.pushed.length, 0)
         }
 
+        // Hết giờ trong lúc chờ desktop: dừng chờ, không mở stream cho phiên đã hết hạn và không đụng tới lần giữ máy sau.
+        function test_expiryStopsWaitingForDesktop() {
+            var end = Date.now() + 1500
+            var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}
+            page.reload()
+            answer("", active, 200)
+            click("resumeSession")
+            answer("resume", {status: "active", agent: "a", attempt: "id1", deadline: end, host: {agent_id: "a", connect_mode: "public"}}, 200)
+            ComputerManager.model.notReady = 1000
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(page.session, "connecting")
+            tryCompare(page, "session", "expired", 4000)
+            ComputerManager.model.notReady = 0
+            wait(700)
+            compare(page.session, "expired")
+            compare(root.pushed.length, 0)
+        }
+        function test_waitingForDesktopDoesNotTouchTheNextRental() {
+            reserve()
+            answerPoll({status: "pending", agent: "a", attempt: "id1", deadline: 0, host: {agent_id: "a", connect_mode: "public"}}, 200)
+            ComputerManager.model.notReady = 1000
+            ComputerManager.model.cloudPairCompleted("a", "")
+            // Phiên này đã xong, khách giữ máy khác trước lần thử mở desktop kế tiếp.
+            page.attempt = "id2"
+            page.session = "arming"
+            wait(700)
+            compare(page.session, "arming", "vẫn hỏi trạng thái của lần giữ máy mới")
+            compare(page.launchLimit, 0)
+            ComputerManager.model.notReady = 0
+        }
+
         function test_cancelReconnectKeepsRunningSession() {
             var end = Date.now() + 600000
             var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}

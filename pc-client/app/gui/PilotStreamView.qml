@@ -616,7 +616,11 @@ PilotView {
     Timer {
         id: launching
         interval: 500
-        onTriggered: page.launchDesktop()
+        onTriggered: {
+            // Hết giờ hoặc đã sang lần giữ máy khác thì thôi.
+            if (page.session === "connecting") page.launchDesktop()
+            else page.launchLimit = 0
+        }
     }
     property string launchError: ""
     function failLaunch(message) {
