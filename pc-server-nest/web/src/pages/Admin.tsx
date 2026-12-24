@@ -4,6 +4,7 @@ import { FleetPage } from './AdminFleet';
 import { GrantsPage } from './AdminGrants';
 import { OverviewPage } from './AdminOverview';
 import { SessionsPage } from './AdminSessions';
+import { CrashesPage } from './AdminCrashes';
 import { DeviceLogsPage } from './AdminDeviceLogs';
 import { LogsPage } from './AdminLogs';
 import { UpdatesPage } from './AdminUpdates';
@@ -17,6 +18,7 @@ export function AdminPage({ tab, local }: { tab: AdminTab; local: boolean }) {
   if (tab === 'users') return <UsersPage local={local} />;
   if (tab === 'logs') return <LogsPage />;
   if (tab === 'device-logs') return <DeviceLogsPage />;
+  if (tab === 'crashes') return <CrashesPage />;
   if (tab === 'updates') return <UpdatesPage />;
   return <FleetPage />;
 }

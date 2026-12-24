@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"time"
 )
 
 func exeDir() string {
@@ -31,6 +32,7 @@ func exeDir() string {
 // trước console: io.MultiWriter dừng ở writer lỗi đầu tiên.
 func setupLog(path string, console, extra io.Writer) *log.Logger {
 	console = ignoreErrors{console}
+	rotateLog(path, maxLogFileBytes)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		log.SetOutput(io.MultiWriter(console, extra))
@@ -41,6 +43,18 @@ func setupLog(path string, console, extra io.Writer) *log.Logger {
 	local := io.MultiWriter(f, console)
 	log.SetOutput(io.MultiWriter(local, extra))
 	return log.New(local, "", log.LstdFlags)
+}
+
+// maxLogFileBytes: agent crash liên tục thì Windows mở lại mỗi phút (install-release.ps1), mỗi lần
+// thêm một stack trace — không giới hạn thì agent.log đầy ổ đĩa máy chủ máy.
+const maxLogFileBytes = 10 << 20
+
+// rotateLog đổi log đã quá lớn thành <path>.1 (giữ đúng 1 bản cũ), chỉ lúc khởi động. Lỗi thì ghi
+// tiếp vào file cũ: tiến trình khác (-pilot-expire) có thể đang mở file.
+func rotateLog(path string, maxBytes int64) {
+	if info, err := os.Stat(path); err == nil && info.Size() > maxBytes {
+		_ = os.Rename(path, path+".1")
+	}
 }
 
 // ignoreErrors: console có thể hỏng giữa chừng (vd `pc-agent.exe | more` rồi thoát more) —
@@ -118,3 +132,16 @@ func splitCSV(s string) []string {
 }
 
 func r1(f float64) float64 { return math.Round(f*10) / 10 }
+
+// touch ghi mốc "vừa làm" ra file để nhớ qua lần agent khởi động lại; recent hỏi mốc đó còn mới không.
+// Mốc ở tương lai (đồng hồ vừa bị chỉnh lùi) coi như không có.
+func touch(path string) { _ = os.WriteFile(path, nil, 0o644) }
+
+func recent(path string, within time.Duration, now time.Time) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	age := now.Sub(info.ModTime())
+	return age > -time.Minute && age < within
+}

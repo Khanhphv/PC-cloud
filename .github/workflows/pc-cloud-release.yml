@@ -66,6 +66,8 @@ jobs:
           version: '6.12.1'
           aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
 
+      # pc-client-symbols-x64.zip = PDB của đúng bản này: mỗi lần build ra PDB khác, không giữ lại thì
+      # không đọc được báo cáo crash và file .dmp của khách.
       - name: Build PC Client Windows Installer
         if: steps.tag.outputs.component == 'client'
         working-directory: pc-client
@@ -76,6 +78,12 @@ jobs:
           if errorlevel 1 exit /b 1
           mkdir ..\release
           copy build\build-x64-release\Moonlight.msi ..\release\pc-client-windows-x64.msi
+          if errorlevel 1 exit /b 1
+          rem /b bat buoc: nguon co dau * thi copy mac dinh che do ASCII, dung o byte 0x1A va cat cut file zip.
+          copy /b build\symbols-x64-release\PCCloudDebuggingSymbols-x64-*.zip /b ..\release\pc-client-symbols-x64.zip /b
+          if errorlevel 1 exit /b 1
+          7z t ..\release\pc-client-symbols-x64.zip
+          if errorlevel 1 exit /b 1
         env:
           QT_PATH: ${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin
 

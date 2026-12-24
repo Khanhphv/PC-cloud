@@ -15,10 +15,12 @@ Nền tảng cho thuê máy tính chơi game từ xa. Chủ máy cài **PC Cloud
 
 Mọi bản phát hành nằm ở [GitHub Releases](https://github.com/Khanhphv/PC-cloud/releases). Bản chính thức có tag `pc-agent-vX.Y.Z` và `pc-client-vX.Y.Z`. Các bản `main-build-*` chỉ để thử nghiệm.
 
-| Thành phần | Bản mới nhất | Dành cho |
+| Thành phần | Tải bản mới nhất | Dành cho |
 |---|---|---|
-| PC Cloud (app người thuê) | [`pc-client-v0.2.0`](https://github.com/Khanhphv/PC-cloud/releases/tag/pc-client-v0.2.0) | Máy của người thuê, Windows 10/11 x64 |
-| PC Cloud Agent | [`pc-agent-v0.4.0`](https://github.com/Khanhphv/PC-cloud/releases/tag/pc-agent-v0.4.0) | PC Windows 10/11 x64 có GPU NVIDIA cho thuê |
+| PC Cloud (app người thuê) | [`/download/client`](https://server.pc-gaming.cloud/download/client) | Máy của người thuê, Windows 10/11 x64 |
+| PC Cloud Agent | [`/download/agent-setup`](https://server.pc-gaming.cloud/download/agent-setup) | PC Windows 10/11 x64 có GPU NVIDIA cho thuê |
+
+Hai link trên luôn trỏ tới bản phát hành mới nhất, nên file này không ghi số phiên bản.
 
 Các file chưa ký Authenticode. Windows SmartScreen có thể cảnh báo khi chạy: chọn **More info → Run anyway**.
 
@@ -40,7 +42,7 @@ Cần tài khoản Administrator trên máy và một tài khoản Discord. Khô
 
 Bộ cài tự tải agent và tray của đúng bản đó và kiểm SHA-256 trước khi cài. Sau đó nó:
 - Cài agent vào `C:\Program Files\PC Cloud Agent\`.
-- Tạo scheduled task `pc-agent` (quyền cao nhất) và `pc-cloud-tray` (quyền user), chạy khi đăng nhập Windows.
+- Tạo scheduled task `pc-agent` (quyền cao nhất) và `pc-cloud-tray` (quyền user), chạy khi đăng nhập Windows; `pc-agent` còn tự chạy lại trong khoảng 1 phút nếu bị crash.
 - Khởi động ngay cả hai. Agent tự cài Sunshine bản vá pilot; icon PC Cloud hiện ở khay hệ thống.
 
 Lỡ đóng trình duyệt: bấm icon PC Cloud ở khay → **Kích hoạt PC (đăng nhập Discord)**.
@@ -49,13 +51,8 @@ Lỡ đóng trình duyệt: bấm icon PC Cloud ở khay → **Kích hoạt PC (
 - **Chuyển máy cho tài khoản khác / ngừng cho thuê hẳn:** trên trang Chủ máy bấm **Gỡ máy**. PC về trạng thái chưa kích hoạt; đăng nhập Discord trên tray để gắn lại.
 - **Đổi server:** tải `pc-agent-windows-x64.exe`, `pc-cloud-tray.exe`, `install-release.ps1` vào cùng thư mục, rồi trong PowerShell Admin chạy `powershell -ExecutionPolicy Bypass -File .\install-release.ps1 -Server wss://<server>/ws`.
 - **Log:** `C:\Program Files\PC Cloud Agent\agent.log`.
-- **Gỡ cài đặt** (PowerShell Admin):
-
-  ```powershell
-  Unregister-ScheduledTask pc-agent, pc-cloud-tray -Confirm:$false; Remove-Item "$env:ProgramFiles\PC Cloud Agent" -Recurse -Force
-  ```
-
-  Sunshine được cài riêng; gỡ trong Settings → Apps nếu không dùng nữa.
+- **Gỡ cài đặt:** Settings → Apps → **PC Cloud Agent** → Uninstall, rồi bấm **Gỡ máy** trên trang Chủ máy. Bộ gỡ dọn task, rule firewall và thư mục cài, và hỏi trước khi gỡ Sunshine, Tailscale. Đang có phiên thuê thì nó từ chối gỡ. PC tự rời mạng Tailscale của PC Cloud kể cả khi bạn giữ Tailscale. Muốn dùng Sunshine cho riêng mình thì gỡ rồi cài lại bản chính hãng: agent đã thay nó bằng bản chỉ nhận phiên thuê PC Cloud, kể cả khi trước đó bạn tự cài. Log: `%TEMP%\pc-cloud-uninstall.log`.
+- **Agent bị tắt hoặc crash** thì Windows tự mở lại trong khoảng 1 phút. Muốn dừng hẳn: tắt (Disable) task `pc-agent` trong Task Scheduler, bấm End thôi thì một phút sau nó chạy lại.
 
 ## Dành cho người phát triển
 

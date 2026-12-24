@@ -3,6 +3,7 @@
         <file>gui/main.qml</file>
         <file>gui/PilotStreamView.qml</file>
         <file>gui/PilotView.qml</file>
+        <file>gui/CrashDialog.qml</file>
         <file>gui/PilotWelcome.qml</file>
         <file>gui/PilotOffers.qml</file>
         <file>gui/PilotConnect.qml</file>

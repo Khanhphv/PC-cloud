@@ -247,6 +247,8 @@ public:
     { m_PcCloudClient->setupTailscale(agent, token, attempt, allowSwitch); }
     Q_INVOKABLE bool cloudTailscaleInstalled() const { return m_PcCloudClient->tailscaleInstalled(); }
     Q_INVOKABLE void setupCloudTailscale(const QString& agentId) { m_PcCloudClient->setupTailscale(agentId); }
+    Q_INVOKABLE bool crashPending() const;
+    Q_INVOKABLE void answerCrash(bool send);
     Q_INVOKABLE void cancelCloudPair(const QString& agent);
     Q_INVOKABLE void loadPilotHost(QVariantMap details);
     Q_INVOKABLE void setPilotPair(QString token,QString attempt);

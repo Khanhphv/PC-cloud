@@ -48,6 +48,18 @@ CREATE TABLE IF NOT EXISTS device_logs (
 CREATE INDEX IF NOT EXISTS idx_device_logs_lookup ON device_logs(source, device_id, id);
 -- Danh sách thiết bị (GROUP BY source, device_id + max(recv_at)) của trang Log thiết bị, không quét cả bảng.
 CREATE INDEX IF NOT EXISTS idx_device_logs_recent ON device_logs(source, device_id, recv_at);
+-- Báo cáo crash của app người thuê và agent (src/operations/crash-reports.ts): giữ 90 ngày, có trần số dòng.
+CREATE TABLE IF NOT EXISTS crash_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL, device_id TEXT NOT NULL,
+  version TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL,
+  at INTEGER NOT NULL, recv_at INTEGER NOT NULL,
+  UNIQUE(source, device_id, at, title)
+);
+CREATE INDEX IF NOT EXISTS idx_crash_group ON crash_reports(source, title, id);
+-- Gom nhóm và dọn hạn chỉ đọc index, không phải lật qua detail (tới 16K ký tự mỗi dòng).
+CREATE INDEX IF NOT EXISTS idx_crash_list ON crash_reports(source, title, device_id, version, at);
+CREATE INDEX IF NOT EXISTS idx_crash_recv ON crash_reports(source, recv_at);
 CREATE TABLE IF NOT EXISTS agent_updates (
   agent_id TEXT PRIMARY KEY, id INTEGER NOT NULL, version TEXT NOT NULL,
   artifact TEXT NOT NULL, immediate INTEGER NOT NULL, required INTEGER NOT NULL,

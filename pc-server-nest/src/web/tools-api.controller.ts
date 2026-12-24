@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Put, Query, RawBodyRequest, Req, Re
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentSocket } from '../agent-socket';
 import { AdminSqlite } from '../operations/admin-sqlite';
+import { CrashReports } from '../operations/crash-reports';
 import { RecentLogs } from '../operations/recent-logs';
 import { replyAsync } from '../pilot/pilot-client.controller';
 import { PilotError } from '../pilot/transaction';
@@ -13,7 +14,11 @@ import { WebAuth } from './web-auth';
 const logSources = ['agent', 'client'] as const;
 type LogSource = (typeof logSources)[number];
 
-// API JSON cho menu "Công cụ server" của SPA quản trị (log server, log thiết bị, cập nhật).
+function rowId(value: unknown): number | undefined {
+  return typeof value === 'string' && /^[1-9]\d{0,14}$/.test(value) ? Number(value) : undefined;
+}
+
+// API JSON cho menu "Công cụ server" của SPA quản trị (log server, log thiết bị, crash, cập nhật).
 // Cùng phiên web + vai trò admin như WebApiController; không dùng API_TOKEN trên trình duyệt.
 // Script/CLI vẫn dùng /api/admin/* với API_TOKEN (UpdatesController).
 @Controller('api/web')
@@ -24,6 +29,7 @@ export class ToolsApiController {
     private readonly admin: AdminSqlite,
     private readonly updates: ManageUpdates,
     private readonly sockets: AgentSocket,
+    private readonly crashes: CrashReports,
   ) {}
 
   @Get('admin/logs/server')
@@ -50,8 +56,25 @@ export class ToolsApiController {
     return replyAsync(response, async () => {
       this.auth.require(request, 'admin');
       if (!logSources.includes(source as LogSource)) throw new PilotError(404, 'source unavailable');
-      const cursor = typeof before === 'string' && /^[1-9]\d{0,15}$/.test(before) ? Number(before) : undefined;
-      return this.admin.deviceLogPage(source, id, cursor, str(q));
+      return this.admin.deviceLogPage(source, id, rowId(before), str(q));
+    });
+  }
+
+  @Get('admin/crashes')
+  crashGroups(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      return this.crashes.groups();
+    });
+  }
+
+  @Get('admin/crashes/:id')
+  crashReports(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('id') id: string, @Query('before') before: unknown) {
+    return replyAsync(response, async () => {
+      this.auth.require(request, 'admin');
+      const page = this.crashes.reports(rowId(id) ?? 0, rowId(before));
+      if (!page) throw new PilotError(404, 'Không còn báo cáo này');
+      return page;
     });
   }
 

@@ -162,6 +162,8 @@ PilotView {
     Component.onCompleted: {
         termsAccepted = api.acceptedTerms()
         api.loadTerms()
+        if (ComputerManager.crashPending())
+            crashDialog.open()
         var saved = api.savedLogin()
         if (saved) {
             credential = saved
@@ -463,6 +465,10 @@ PilotView {
     function cancelNetworkSetup(message) {
         networkHost = null
         failLaunch(message)
+    }
+    CrashDialog {
+        id: crashDialog
+        onAnswered: function(send) { ComputerManager.answerCrash(send) }
     }
     Dialog {
         id: installDialog

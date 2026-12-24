@@ -56,6 +56,17 @@ Item {
             tryVerify(function() { return button.visible && button.enabled })
             mouseClick(button)
         }
+        function test_asksOnceToSendCrashReport_data() {
+            return [{tag: "gửi", button: "sendCrash", send: true}, {tag: "không gửi", button: "skipCrash", send: false}]
+        }
+        function test_asksOnceToSendCrashReport(data) {
+            ComputerManager.crashed = true
+            page = createTemporaryObject(fixture, root)
+            click(data.button)
+            compare(ComputerManager.crashAnswers, [data.send])
+            page = createTemporaryObject(fixture, root)
+            compare(findChild(page, data.button).visible, false)
+        }
         function reserve() {
             click("play0")
             compare(page.view, "connect")

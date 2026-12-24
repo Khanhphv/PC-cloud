@@ -23,6 +23,7 @@ import { Database } from './database';
 import { ClientApiController } from './hosts/client-api.controller';
 import { ListClientHosts } from './hosts/host-directory.use-case';
 import { PairHost } from './hosts/pair-host.use-case';
+import { HealthController } from './health.controller';
 import { ManageUpdates } from './updates/manage-updates.use-case';
 import { ReleaseCatalog } from './updates/release-catalog';
 import { DownloadsController } from './updates/downloads.controller';
@@ -40,6 +41,8 @@ import { requireApiToken } from './request-security';
 import { AdminController } from './operations/admin.controller';
 import { ToolsApiController } from './web/tools-api.controller';
 import { AdminSqlite } from './operations/admin-sqlite';
+import { CrashController } from './operations/crash.controller';
+import { CrashReports } from './operations/crash-reports';
 import { RecentLogs } from './operations/recent-logs';
 import { AgentQueries } from './operations/agent-queries';
 import { OperationsController } from './operations/operations.controller';
@@ -83,12 +86,12 @@ class AgentsController {
   controllers: [
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
     PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, ToolsApiController, SpaController,
-    DownloadsController, PaymentsController, BillingApiController, TermsController,
+    DownloadsController, PaymentsController, BillingApiController, TermsController, CrashController, HealthController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
     AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
-    Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, FeeRates, Rentals, RentalWatch, FinanceAdmin, FinanceQueries, MetricsRetention,
+    Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, FeeRates, Rentals, RentalWatch, FinanceAdmin, FinanceQueries, MetricsRetention, CrashReports,
     {
       provide: ListClientHosts,
       inject: [HostsSqlite, AgentSocket],

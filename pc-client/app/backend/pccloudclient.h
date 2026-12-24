@@ -49,6 +49,8 @@ public:
     // theo lô mỗi khi poll timer chạy — không đụng gì tới việc ghi PCCloud-*.log cục bộ như cũ.
     static void queueLogLine(const QString& line);
     void shipLogs();
+    // Gửi 1 báo cáo crash người thuê đã đồng ý gửi (pccloudcrash.cpp).
+    void shipCrash(const QString& dir);
 
 signals:
     void activityLogChanged();
@@ -98,4 +100,5 @@ private:
     static QMutex s_LogQueueMutex;
     static QStringList s_LogQueue; // chờ gửi; đầy thì bỏ dòng cũ nhất (mất mạng lâu)
     bool m_LogShipInFlight = false;
+    bool m_CrashInFlight = false;
 };

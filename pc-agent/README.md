@@ -15,6 +15,8 @@ Chạy tay để test:
 pc-agent.exe -server ws://127.0.0.1:8081/ws   # ws:// chỉ cho server local; server thật luôn wss://
 pc-agent.exe -once | Out-Host   # in toàn bộ số liệu + trạng thái Sunshine rồi thoát, không cài hay sửa gì
 ```
+Máy đã cài agent thì chạy `Disable-ScheduledTask pc-agent` rồi `Stop-ScheduledTask pc-agent` (PowerShell Admin) trước, xong việc thì `Enable-ScheduledTask pc-agent`. Chỉ dừng mà không tắt thì trong vòng 1 phút task mở lại agent, hai agent cùng định danh sẽ đá nhau khỏi server.
+
 `pc-agent.exe` bản Windows build dạng GUI (`-H windowsgui`) để chạy nền qua Task Scheduler không bật cửa sổ console. Chạy tay từ cmd/PowerShell thì agent tự gắn vào console của terminal, nhưng terminal không đợi agent chạy xong — thêm `| Out-Host` (PowerShell) hoặc `| more` (cmd) để terminal chờ và output không lẫn với dấu nhắc lệnh. Log đầy đủ luôn nằm trong `agent.log`.
 
 ## Tray (icon khay hệ thống)

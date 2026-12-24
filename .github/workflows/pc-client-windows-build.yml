@@ -66,3 +66,13 @@ jobs:
           name: pc-client-windows-x64
           path: pc-client/build/deploy-x64-release/*
           if-no-files-found: error
+
+      # PDB để đọc crash của bản main-build/thử nghiệm; bản phát hành có PDB riêng trong GitHub Release.
+      - name: Upload debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: pc-client-symbols-x64
+          path: pc-client/build/symbols-x64-release/PCCloudDebuggingSymbols-x64-*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90

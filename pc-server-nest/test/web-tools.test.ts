@@ -51,7 +51,7 @@ test('RecentLogs keeps the newest entries with their level', () => {
 
 test('server tools API needs an admin web session', async (t) => {
   const s = await tools(t);
-  for (const path of ['/admin/logs/server', '/admin/logs/devices', '/admin/logs/devices/agent/host-1', '/admin/updates']) {
+  for (const path of ['/admin/logs/server', '/admin/logs/devices', '/admin/logs/devices/agent/host-1', '/admin/crashes', '/admin/updates']) {
     assert.equal((await s.anonymous(path)).status, 401, path + ' không cookie');
     assert.equal((await s.owner(path)).status, 403, path + ' chủ máy');
     assert.equal((await s.admin(path)).status, 200, path + ' quản trị');

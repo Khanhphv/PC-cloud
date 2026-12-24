@@ -14,7 +14,7 @@
 
 # Điều khoản sử dụng PC Cloud
 
-**Phiên bản:** 1.0 · **Áp dụng từ:** 2026-12-23 · **Giai đoạn:** thử nghiệm (pilot)
+**Phiên bản:** 1.1 · **Áp dụng từ:** 2026-12-31 · **Giai đoạn:** thử nghiệm (pilot)
 
 PC Cloud là nền tảng cho thuê máy tính chơi game từ xa: **người thuê** điều khiển một PC Windows có GPU NVIDIA của **chủ máy** qua Internet, hình ảnh được stream thẳng từ PC đó về thiết bị của người thuê. PC Cloud chỉ đứng giữa để kết nối, giữ chỗ, tính giờ và thu hộ tiền; không sở hữu PC cho thuê và không nằm trên đường truyền hình ảnh.
 
@@ -107,6 +107,7 @@ Chúng tôi chỉ thu thập dữ liệu cần để Dịch vụ chạy và đ�
 | Discord ID | Mọi người dùng | Định danh tài khoản, phân quyền | Đến khi xóa tài khoản |
 | Cấu hình phần cứng, số liệu CPU/RAM/GPU, thời gian máy rảnh, kết quả đo mạng (kiểu NAT, tốc độ, IP public, nhà mạng), trạng thái Sunshine/Tailscale | PC của chủ máy | Hiện trạng thái PC, chọn đường kết nối, kiểm tra khách còn dùng máy | Số liệu CPU/RAM/GPU định kỳ **30 ngày**; cấu hình và kết quả đo mạng đến khi gỡ máy |
 | Log kỹ thuật của agent và app PC Cloud | Chủ máy và người thuê | Chẩn đoán lỗi trong giai đoạn thử nghiệm | Tối đa 5.000 dòng mới nhất mỗi thiết bị |
+| Báo cáo lỗi khi app hoặc agent bị tắt đột ngột: phiên bản, vị trí lỗi trong chương trình, với app có thêm các dòng log cuối. App người thuê **chỉ gửi khi bạn bấm Gửi báo cáo**; agent trên PC của chủ máy tự gửi | Người thuê và chủ máy | Sửa lỗi | **90 ngày** |
 | Phiên thuê: PC, thời điểm, phút, tiền, lý do dừng, mã lần kết nối | Người thuê và chủ máy | Tính tiền, đối soát, khiếu nại | Vĩnh viễn (sổ cái) |
 | Giao dịch ngân hàng nhận được: số tiền, giờ, mã tham chiếu, nội dung chuyển khoản, tên người chuyển do ngân hàng gửi | Người thuê | Cộng ví, đối soát | Vĩnh viễn (sổ cái) |
 | Địa chỉ trong mạng Tailscale, khóa thiết bị | Cả hai bên | Nối stream khi không đi thẳng được | Đến khi gỡ thiết bị |
@@ -152,4 +153,5 @@ Chúng tôi có thể sửa Điều khoản này. Bản mới hiện trên web v
 
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
+| 1.1 | 2026-12-31 | Mục 6: thêm báo cáo lỗi khi app hoặc agent bị tắt đột ngột |
 | 1.0 | 2026-12-23 | Bản đầu cho giai đoạn pilot có thanh toán |

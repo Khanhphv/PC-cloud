@@ -181,6 +181,8 @@ SOURCES += \
     backend/pilotapi.cpp \
     backend/pccloudclient.cpp \
     backend/pccloudlogship.cpp \
+    backend/pccloudcrash.cpp \
+    backend/crashwriter.cpp \
     backend/boxartmanager.cpp \
     backend/richpresencemanager.cpp \
     cli/commandlineparser.cpp \
@@ -230,6 +232,8 @@ HEADERS += \
     backend/pilotapi.h \
     backend/pilotheartbeat.h \
     backend/pccloudclient.h \
+    backend/pccloudcrash.h \
+    backend/crashwriter.h \
     backend/pccloudendpoint.h \
     backend/pccloudtailscale.h \
     backend/pccloudsecret.h \

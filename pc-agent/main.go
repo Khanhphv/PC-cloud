@@ -10,6 +10,9 @@
 //   - util.go:          tiện ích nhỏ (log file, agent id, chuỗi, làm tròn số).
 //   - logship.go:       gửi log agent lên server theo lô (giám sát tập trung, giai đoạn dev).
 //   - console_*.go:     console khi build GUI (-H windowsgui), ẩn cửa sổ lệnh con.
+//   - restarttrigger*.go: thêm trigger tự chạy lại sau crash cho máy cài từ bản cũ.
+//   - crashreport.go:   gửi stack trace của lần crash trước lên server.
+//   - uninstall*.go:    ghi uninstall.ps1 và mục trong Settings > Apps.
 //   - traypub.go:       ghi trạng thái cho tray (pilot-status/state.json, định dạng ở internal/traystate).
 package main
 
@@ -107,6 +110,7 @@ func main() {
 		return
 	}
 
+	captureCrashes(dir, localLog)
 	agentID, err := loadOrCreateID(filepath.Join(dir, "agent_id.txt"))
 	if err != nil {
 		log.Fatal("Không thể lưu định danh PC: ", err)
@@ -132,10 +136,14 @@ func main() {
 	}
 	go tray.run(ctx)
 	go updateTray(dir)
+	go registerUninstaller(dir)
+	go ensureRestartTrigger(dir)
 	enroll, err := newEnroller(dir, *serverURL, agentID, installKey, claim, tray)
 	if err != nil {
 		log.Fatal(err)
 	}
+
+	reportCrash(ctx, dir, agentID, enroll, 5*time.Second)
 
 	ob := newOutbox(2000)
 	logOb := newOutbox(300) // riêng cho agent.log, xem logship.go
@@ -176,7 +184,7 @@ func main() {
 	cmds := &cmdHandler{installKey: installKey, agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater, tray: tray}
 
 	go metricsLoop(ctx, agentID, ob, pings, *metricsEvery)
-	go netLoop(ctx, agentID, ob, *netEvery, stunServers, *doSpeedtest, netTrigger)
+	go netLoop(ctx, agentID, ob, *netEvery, stunServers, *doSpeedtest, netTrigger, filepath.Join(dir, "last-nettest"))
 
 	backoff := time.Second
 	rejected := false

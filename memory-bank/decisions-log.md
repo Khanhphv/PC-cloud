@@ -2,6 +2,12 @@
 
 > Nhật ký các quyết định/thay đổi quan trọng theo thời gian, mới nhất lên đầu. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì chuyển vào `CLAUDE.md` § Quyết định thiết kế, chỉ ghi ở đây một dòng trỏ tới đó. Mục từ 2026-12-17 trở về trước: xem `decisions-log-archive.md`.
 
+## 2026-12-24
+
+- **Điều khoản 1.1 đi cùng nhánh `feat/app-lifecycle` (người dùng duyệt):** thêm báo cáo lỗi vào mục 6 vì agent tự gửi. Áp dụng từ 2026-12-31 để giữ lời hứa báo trước 7 ngày ở mục 10; merge đúng ngày đó.
+- **Đánh giá quy trình làm app rồi làm 6 việc còn thiếu (người dùng yêu cầu "làm toàn bộ, 1 - 6", Claude làm, nhánh `feat/app-lifecycle`, mỗi việc 1 subagent Opus review):** (1) task `pc-agent` thêm trigger lặp mỗi phút; (2) release client kèm `pc-client-symbols-x64.zip`; (3) CI Go chạy qua `scripts/check.py`; (4) `uninstall.ps1` do agent tự đăng ký; (5) báo cáo crash không kèm dump; (6) `uptime.yml` + `/healthz`. Quyết định thiết kế: 4 mục cuối `docs/design-decisions.md`.
+- **Lỗi review bắt được đáng nhớ:** `copy` của cmd với nguồn có `*` mặc định chế độ ASCII, cắt cụt file nhị phân ở byte 0x1A mà vẫn trả mã 0 (phải `/b`); trigger lặp có thể mở lại agent cũ đúng lúc đang thay file nên bản cập nhật tốt bị rollback; bộ gỡ xóa script trước khi xóa mục Settings > Apps thì lỗi giữa chừng để lại mục chết; test gọi `debug.SetCrashOutput` phải nhả file trong `t.Cleanup`, nếu không `t.TempDir` trên Windows dọn không được và test đỏ.
+
 ## 2026-12-23
 
 - **Tạm bỏ 4 chỗ trống trong Điều khoản (người dùng quyết vì chưa có thông tin):** tên đơn vị vận hành, email, link Discord, kỳ trả chủ máy. Câu liên quan đổi thành "liên hệ quản trị PC Cloud" và "theo từng đợt"; giữ phiên bản 1.0 vì chưa công bố. Link mã nguồn client (GPL-3.0) điền `github.com/Khanhphv/PC-cloud` (đang công khai); chuyển repo sang riêng tư thì phải có chỗ khác công bố nguồn.
