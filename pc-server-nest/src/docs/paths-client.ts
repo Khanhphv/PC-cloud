@@ -115,13 +115,14 @@ export const clientPaths: Routes = {
     tag: renting, summary: 'Nhịp 30 giây khi thuê trả tiền', auth: 'renterToken',
     query: { attempt: str('Mã lần kết nối', { required: true }), state: { ...choice(['streaming', 'holding'], 'streaming: đang chơi; holding: Giữ máy'), required: true } },
     ok: obj({ status: choice(['active']), deadline: int('Hạn ngắt (Unix mili giây)') }),
-    errors: { 400: 'state không hợp lệ', 409: 'Mã lần kết nối đã cũ', 410: 'Phiên đã dừng, thôi gửi' },
+    errors: { 400: 'state không hợp lệ', 409: 'Mã lần kết nối đã cũ, hoặc thiết bị khác đang giữ phiên', 410: 'Phiên đã dừng, thôi gửi' },
   },
   'POST /api/v1/pilot/session/{action}': {
-    tag: renting, summary: 'Giữ máy, báo hình đầu, kết nối lại, hủy hoặc kết thúc', auth: 'renterToken',
+    tag: renting, summary: 'Giữ máy, báo hình đầu, kết nối lại, chuyển thiết bị, hủy hoặc kết thúc', auth: 'renterToken',
     note: '`reserve` cần `agent`; thêm `minutes` và `price` là thuê trả tiền và **giữ tiền trong ví**. Các thao tác khác cần `attempt`. `cancel` chỉ dùng được trước khi có hình. ' +
-      '`frame` bắt đầu tính giờ; `end` chốt tiền theo số phút đã dùng (ít nhất 1 phút) và trả phần còn lại.',
-    path: { action: choice(['reserve', 'cancel', 'frame', 'resume', 'end']) },
+      '`frame` bắt đầu tính giờ; `end` chốt tiền theo số phút đã dùng (ít nhất 1 phút) và trả phần còn lại. ' +
+      'Mỗi phiên chỉ một thiết bị giữ: thiết bị khác của cùng tài khoản bị 409 `session on another device` cho tới khi gọi `takeover`.',
+    path: { action: choice(['reserve', 'cancel', 'frame', 'resume', 'takeover', 'end']) },
     query: { ...sessionQuery, minutes: int('Số phút thuê trả tiền: 30 đến 480, bội của 30'), price: int('Giá mỗi giờ app đang hiện; khác giá hiện tại thì 409') },
     ok: ref('PilotSession'), errors: sessionErrors,
   },
@@ -129,12 +130,12 @@ export const clientPaths: Routes = {
   'POST /api/v1/pilot/pair': {
     tag: renting, summary: 'Ghép nối Moonlight cho phiên đang giữ', auth: 'renterToken',
     body: obj({ pin, attempt: str('Mã lần kết nối của phiên'), attempt_id: uuid4('UUID v4, mã lần ghép nối') }), replies: { 200: empty('Đã ghép nối') },
-    errors: { 400: 'PIN hoặc mã sai dạng', 401: 'Token sai dạng', 403: 'Token hết hạn, phiên chưa sẵn sàng để ghép nối, hoặc cần HTTPS', 409: 'Host offline', 502: 'Sunshine từ chối PIN, hoặc mất liên lạc với agent', 503: 'Agent không sẵn sàng', 504: 'Agent không phản hồi' },
+    errors: { 400: 'PIN hoặc mã sai dạng', 401: 'Token sai dạng', 403: 'Token hết hạn, phiên chưa sẵn sàng để ghép nối, thiết bị khác đang giữ phiên, hoặc cần HTTPS', 409: 'Host offline', 502: 'Sunshine từ chối PIN, hoặc mất liên lạc với agent', 503: 'Agent không sẵn sàng', 504: 'Agent không phản hồi' },
   },
   'POST /api/v1/pilot/hosts/{id}/headscale-key': {
     tag: renting, summary: 'Xin khóa Tailscale cho phiên đang giữ', auth: 'renterToken', headers: version, query: { attempt: str('Mã lần kết nối', { required: true }) },
     ok: ref('HeadscaleKey'), replies: upgrade,
-    errors: { 401: 'Token sai dạng', 403: 'Token hết hạn, phiên này không giữ PC đó, hoặc cần HTTPS', 409: 'Host không dùng Tailscale', 502: 'Headscale lỗi', 503: 'Server chưa cấu hình Headscale' },
+    errors: { 401: 'Token sai dạng', 403: 'Token hết hạn, phiên này không giữ PC đó, thiết bị khác đang giữ phiên, hoặc cần HTTPS', 409: 'Host không dùng Tailscale', 502: 'Headscale lỗi', 503: 'Server chưa cấu hình Headscale' },
   },
 
   // ---- Nạp tiền (src/billing) ----

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Icon } from '../icons';
 import { shortId } from '../lib/format';
-import { countGroups, fleetCsv, Pc, pcGroup, PcGroup, pcReason, pcSpecs, runEach } from '../lib/pcs';
+import { abandoned, countGroups, fleetCsv, Pc, pcGroup, PcGroup, pcReason, pcSpecs, runEach } from '../lib/pcs';
 import { filterRows } from '../lib/table';
 import { BulkBar, DataTable, ErrorText, Notice, Page, Pill, SidePanel, useConfirm, usePoll } from '../ui';
 import type { Fleet } from './admin-types';
@@ -44,7 +44,8 @@ export function FleetPage() {
   };
   const command = (list: Pc[], name: Command) => void each(list, (pc) => api(`/admin/pcs/${encodeURIComponent(pc.agent)}/${name}`, 'POST'), commandNames[name]);
   const release = async (pc: Pc) => {
-    if (!await ask('Gỡ máy', `Gỡ ${pc.name} khỏi chủ máy hiện tại? PC ngừng cho thuê, agent bị ngắt tới khi có người kích hoạt lại trên tray.`, 'Gỡ máy', true)) return;
+    if (!await ask('Gỡ máy', `Gỡ ${pc.name} khỏi chủ máy hiện tại? PC ngừng cho thuê, agent bị ngắt tới khi có người kích hoạt lại trên tray.` +
+      (pc.lease ? ' PC này chưa được dọn sau phiên thuê gần nhất: chỉ gỡ khi máy đã hỏng hoặc chủ máy không xử lý.' : ''), 'Gỡ máy', true)) return;
     await each([pc], () => api(`/admin/pcs/${encodeURIComponent(pc.agent)}`, 'DELETE'), 'Đã gỡ');
     setOpen(undefined);
   };
@@ -107,7 +108,7 @@ export function FleetPage() {
                 <Group gap="xs">
                   <Button disabled={busy || !selected.online || pcGroup(selected) === 'renting'} onClick={() => command([selected], 'refresh')}>Kiểm tra lại Sunshine</Button>
                   <Button variant="default" disabled={busy || !selected.online || pcGroup(selected) === 'renting'} onClick={() => command([selected], 'network-test')}>Test mạng</Button>
-                  {selected.owner && <Button variant="outline" color="#c4261b" disabled={busy || !!selected.lease} onClick={() => void release(selected)}>Gỡ máy</Button>}
+                  {selected.owner && <Button variant="outline" color="#c4261b" disabled={busy || (!!selected.lease && !abandoned(selected.lease, now))} onClick={() => void release(selected)}>Gỡ máy</Button>}
                 </Group>
               </PcDetails>
             </SidePanel>

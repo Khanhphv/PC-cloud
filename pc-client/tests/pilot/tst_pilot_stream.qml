@@ -124,6 +124,150 @@ Item {
             compare(root.pushed.length, 0, "ghép đôi xong sau khi hủy thì không mở stream")
         }
 
+        function test_desktopOpensOnceTheHostListsIt_data() {
+            return [{tag: "lần đầu", deadline: 0}, {tag: "đang tính giờ", deadline: Date.now() + 600000}]
+        }
+        function test_desktopOpensOnceTheHostListsIt(data) {
+            reserve()
+            answerPoll({status: data.deadline ? "active" : "pending", agent: "a", attempt: "id1", deadline: data.deadline, host: {agent_id: "a", connect_mode: "public"}}, 200)
+            ComputerManager.model.notReady = 2
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(api.last().action, "resume", "chưa mở được ngay thì chờ, không hủy phiên")
+            compare(page.view, "connect")
+            tryVerify(function() { return root.pushed.length === 1 })
+        }
+        function test_cancelWhileWaitingForDesktop() {
+            reserve()
+            answerPoll({status: "pending", agent: "a", attempt: "id1", deadline: 0, host: {agent_id: "a", connect_mode: "public"}}, 200)
+            ComputerManager.model.notReady = 2
+            ComputerManager.model.cloudPairCompleted("a", "")
+            click("cancelConnect")
+            wait(1200)
+            compare(root.pushed.length, 0)
+        }
+
+        // Hết giờ trong lúc chờ desktop: dừng chờ, không mở stream cho phiên đã hết hạn và không đụng tới lần giữ máy sau.
+        function test_expiryStopsWaitingForDesktop() {
+            var end = Date.now() + 1500
+            var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}
+            page.reload()
+            answer("", active, 200)
+            click("resumeSession")
+            answer("resume", {status: "active", agent: "a", attempt: "id1", deadline: end, host: {agent_id: "a", connect_mode: "public"}}, 200)
+            ComputerManager.model.notReady = 1000
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(page.session, "connecting")
+            tryCompare(page, "session", "expired", 4000)
+            ComputerManager.model.notReady = 0
+            wait(700)
+            compare(page.session, "expired")
+            compare(root.pushed.length, 0)
+        }
+        function test_waitingForDesktopDoesNotTouchTheNextRental() {
+            reserve()
+            answerPoll({status: "pending", agent: "a", attempt: "id1", deadline: 0, host: {agent_id: "a", connect_mode: "public"}}, 200)
+            ComputerManager.model.notReady = 1000
+            ComputerManager.model.cloudPairCompleted("a", "")
+            // Phiên này đã xong, khách giữ máy khác trước lần thử mở desktop kế tiếp.
+            page.attempt = "id2"
+            page.session = "arming"
+            wait(700)
+            compare(page.session, "arming", "vẫn hỏi trạng thái của lần giữ máy mới")
+            compare(page.launchLimit, 0)
+            ComputerManager.model.notReady = 0
+        }
+
+        // Phiên A còn 1 giây thì khách bấm Tiếp tục chơi; mode: public hoặc tailscale.
+        function resumeWithOneSecondLeft(mode) {
+            var end = Date.now() + 1000
+            page.reload()
+            answer("", {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}, 200)
+            click("resumeSession")
+            answer("resume", {status: "active", agent: "a", attempt: "id1", deadline: end, host: {agent_id: "a", connect_mode: mode}}, 200)
+        }
+        function reserveB() {
+            click("play0")
+            answer("reserve", {status: "arming", agent: "b", name: "Máy B", minutes: 30, attempt: "id2", deadline: 0}, 200)
+            compare(page.session, "arming")
+        }
+        readonly property var stateB: ({status: "available", agent: "b", name: "Máy B", minutes: 30, trial: "available",
+                                        offers: [{agent: "b", name: "Máy B", minutes: 30, price: 15000, gpu: "RTX", ram_mb: 32768, rtt_ms: 18}]})
+        function test_lateWorkOfAnExpiredSessionDoesNotCancelTheNext_data() {
+            return [{tag: "Tailscale báo lỗi", mode: "tailscale"}, {tag: "đang tìm PC", mode: "public"}]
+        }
+        function test_lateWorkOfAnExpiredSessionDoesNotCancelTheNext(data) {
+            ComputerManager.model.row = -1
+            resumeWithOneSecondLeft(data.mode)
+            tryCompare(page, "session", "expired", 4000)
+            click("leaveEnded")
+            answer("", stateB, 200)
+            reserveB()
+            ComputerManager.model.row = 0
+            ComputerManager.model.pairable = false
+            if (data.mode === "tailscale")
+                ComputerManager.cloudTailscaleSetupFinished("a", "Tailscale lỗi")
+            wait(700)
+            compare(api.requests.filter(function(r) { return r.action === "cancel" }).length, 0)
+            compare(page.session, "arming")
+        }
+        function test_latePairingOfAnExpiredSessionOpensNothing() {
+            resumeWithOneSecondLeft("public")
+            tryCompare(page, "session", "expired", 4000)
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(root.pushed.length, 0)
+            compare(page.view, "ended")
+        }
+        // Hủy lúc đang thiết lập Tailscale thì lượt đó vẫn chạy nốt: máy giữ sau phải đợi, không được báo lỗi rồi hủy.
+        function test_nextRentalWaitsForTheRunningNetworkSetup_data() {
+            return [{tag: "xong", error: ""}, {tag: "lỗi", error: "Không lấy được khóa"}, {tag: "hỏi chuyển mạng", ask: true}]
+        }
+        function test_nextRentalWaitsForTheRunningNetworkSetup(data) {
+            reserve()
+            answerPoll({status: "pending", agent: "a", attempt: "id1", deadline: 0, host: host()}, 200)
+            compare(ComputerManager.setups, 1)
+            click("cancelConnect")
+            answer("cancel", {status: "cleanup", agent: "a", name: "Máy A", attempt: "id1", deadline: 0}, 200)
+            page.reload()
+            answer("", stateB, 200)
+            reserveB()
+            answerPoll({status: "pending", agent: "b", attempt: "id2", deadline: 0, host: {agent_id: "b", connect_mode: "tailscale"}}, 200)
+            compare(ComputerManager.setups, 1, "lượt trước chưa xong thì chờ")
+            if (data.ask) ComputerManager.cloudTailscaleSwitchNeeded("a")
+            else ComputerManager.cloudTailscaleSetupFinished("a", data.error)
+            compare(ComputerManager.setups, 2, "lượt trước xong thì chạy lượt của máy mới")
+            ComputerManager.cloudTailscaleSetupFinished("b", "")
+            compare(api.last().action, "resume")
+            compare(api.last().attempt, "id2")
+        }
+
+        // Lượt cài đã hủy xong lúc app đang hỏi lại "Cài và tiếp tục" cho cùng PC: chưa trả lời thì chưa làm gì.
+        function test_oldNetworkSetupDoesNotAnswerTheInstallDialog_data() {
+            return [{tag: "xong", error: ""}, {tag: "lỗi", error: "Cài lỗi"}, {tag: "hỏi chuyển mạng", ask: true}]
+        }
+        function test_oldNetworkSetupDoesNotAnswerTheInstallDialog(data) {
+            ComputerManager.tailscaleInstalled = false
+            var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: Date.now() + 600000, offers: [], trial: "used"}
+            page.reload()
+            answer("", active, 200)
+            for (var i = 0; i < 2; i++) {
+                page.reconnect(Date.now()) // không bấm chuột: hộp hỏi cài đang đóng còn chắn nút
+                answer("resume", Object.assign({}, active, {host: host()}), 200)
+                if (i === 0) {
+                    page.startNetworkSetup(false) // như bấm "Cài và tiếp tục"
+                    page.cancelRequested()
+                    answer("", active, 200)
+                }
+            }
+            var sent = api.requests.length
+            if (data.ask) ComputerManager.cloudTailscaleSwitchNeeded("a")
+            else ComputerManager.cloudTailscaleSetupFinished("a", data.error)
+            compare(api.requests.length, sent)
+            verify(page.networkHost !== null, "lần kết nối mới vẫn chờ người dùng trả lời")
+            compare(findChild(page, "switchDialog").visible, false)
+            page.startNetworkSetup(false)
+            compare(ComputerManager.setups, 2)
+        }
+
         function test_cancelReconnectKeepsRunningSession() {
             var end = Date.now() + 600000
             var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}
@@ -272,6 +416,7 @@ Item {
             return [
                 {tag: "thiếu tiền", status: 402, error: "insufficient balance", text: "Ví không đủ tiền", left: 5000},
                 {tag: "giá đổi", status: 409, error: "price changed", text: "Giá của máy vừa đổi"},
+                {tag: "chủ máy đang dùng", status: 409, error: "host in use", text: "Chủ máy đang dùng"},
                 {tag: "giữ rồi bỏ", status: 409, error: "too many PCs awaiting cleanup", text: "giữ 2 máy"}
             ]
         }
@@ -376,6 +521,154 @@ Item {
         }
 
         // Hình đầu đã báo nhưng host mất mạng trước khi xác nhận hạn: không hủy được nữa, phải kết thúc được.
+        // ---- Phiên đang ở thiết bị khác cùng tài khoản ----
+        readonly property var elsewhere: ({error: "session on another device"})
+        function openElsewhere(extra) {
+            page.reload()
+            answer("", playing(Object.assign({other_device: true}, extra || {})), 200)
+            compare(page.view, "session")
+            verify(findChild(page, "takeOver").visible)
+            verify(!findChild(page, "resumeSession").visible)
+            verify(!findChild(page, "holdSession").visible)
+        }
+
+        function test_takeOverPairsAgainThenStreams() {
+            ComputerManager.model.paired = true   // máy này từng ghép nối, host đã xóa mà app chưa biết
+            openElsewhere()
+            verify(findChild(page, "sessionText").text.indexOf("thiết bị khác") > 0)
+            click("takeOver")
+            compare([api.last().action, api.last().attempt], ["takeover", "id1"])
+            answer("takeover", playing(), 200)
+            compare([api.last().action, api.last().attempt], ["resume", "id1"])
+            compare(page.view, "connect")
+            answer("resume", playing({host: {agent_id: "a", connect_mode: "public"}}), 200)
+            compare(ComputerManager.model.pairs, 1, "phải ghép nối lại để host ngắt thiết bị cũ")
+            compare(root.pushed.length, 0)
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(root.pushed.length, 1)
+            // Thoát stream rồi chơi tiếp: đã ghép nối ở lần này, không ghép lại.
+            page.streamClosed(page.deadline, true)
+            answer("", playing(), 200)
+            click("resumeSession")
+            answer("resume", playing({host: {agent_id: "a", connect_mode: "public"}}), 200)
+            compare(ComputerManager.model.pairs, 1)
+            compare(root.pushed.length, 2)
+        }
+
+        function test_waitingSessionElsewhereDoesNotPoll_data() {
+            return [{tag: "arming"}, {tag: "committing"}, {tag: "pending"}]
+        }
+        function test_waitingSessionElsewhereDoesNotPoll(data) {
+            openElsewhere({status: data.tag, deadline: 0, rental: null})
+            var sent = api.requests.length
+            wait(1200)
+            compare(api.requests.length, sent, "không hỏi liên tục vào lời từ chối")
+        }
+
+        function test_endFromAnotherDevice() {
+            openElsewhere()
+            click("endSession")
+            tryVerify(function() { return findChild(page, "endDialog").opened })
+            findChild(page, "endDialog").accept()
+            compare(api.last().action, "takeover")
+            compare(ComputerManager.pendingEnd, "", "chưa nhận được phiên thì chưa có gì để gửi lại")
+            answer("takeover", playing(), 200)
+            compare([api.last().action, api.last().attempt], ["end", "id1"])
+            answer("end", {status: "expired", agent: "a", attempt: "id1", deadline: 1, rental: rental({status: "settled", end_reason: "end"})}, 200)
+            compare(page.view, "ended")
+        }
+
+        function test_streamTakenByAnotherDevice() {
+            openSession()
+            page.streamClosed(page.deadline, true)
+            answer("", playing({other_device: true}), 200)
+            compare(page.view, "session")
+            verify(findChild(page, "takeOver").visible)
+            compare(page.notice, "")
+        }
+
+        function test_actionsRefusedAfterTheSessionMoved() {
+            // Bấm Tiếp tục chơi đúng lúc phiên vừa chuyển đi.
+            openSession()
+            click("resumeSession")
+            answer("resume", elsewhere, 409)
+            answer("", playing({other_device: true}), 200)
+            verify(findChild(page, "takeOver").visible)
+            compare(page.notice, "", "màn phiên đã nói rõ lý do")
+            // Kết thúc bấm lúc mất mạng, gửi lại khi phiên đã ở thiết bị khác: không đóng phiên của thiết bị đó.
+            openSession()
+            page.endRequested()
+            answer("end", {}, 0)
+            page.reload()
+            answer("end", elsewhere, 409)
+            compare(ComputerManager.pendingEnd, "")
+            compare(page.receiptAttempt, "", "phiên vẫn chạy nên chưa có biên nhận")
+            answer("", playing({other_device: true}), 200)
+            verify(findChild(page, "takeOver").visible)
+        }
+
+        function test_lostTakeoverReplyStillPairsAgain() {
+            ComputerManager.model.paired = true
+            openElsewhere()
+            click("takeOver")
+            answer("takeover", {}, 0)
+            // Server đã chuyển phiên, chỉ mất câu trả lời.
+            page.lookupRequested()
+            answer("", playing(), 200)
+            click("resumeSession")
+            answer("resume", playing({host: {agent_id: "a", connect_mode: "public"}}), 200)
+            compare(ComputerManager.model.pairs, 1)
+            compare(root.pushed.length, 0)
+        }
+
+        function test_lostTakeoverReplyStillEnds_data() {
+            return [{tag: "đang chơi", state: {}}, {tag: "chờ hình", state: {status: "arming", deadline: 0, rental: null}}]
+        }
+        function test_lostTakeoverReplyStillEnds(data) {
+            openElsewhere(data.state)
+            page.takeoverRequested(true)
+            answer("takeover", {}, 0)
+            page.reload()
+            answer("", playing(data.state), 200)
+            compare([api.last().action, api.last().attempt], ["end", "id1"])
+        }
+
+        // Yêu cầu chưa tới nơi thì phiên vẫn của thiết bị kia: không tự giành.
+        function test_lostTakeoverRequestDoesNotEnd_data() { return test_lostTakeoverReplyStillEnds_data() }
+        function test_lostTakeoverRequestDoesNotEnd(data) {
+            openElsewhere(data.state)
+            page.takeoverRequested(true)
+            answer("takeover", {}, 0)
+            page.reload()
+            answer("", playing(Object.assign({other_device: true}, data.state)), 200)
+            compare(api.last().action, "")
+            verify(findChild(page, "takeOver").visible)
+        }
+
+        function test_messagesMatchTheOtherDevice() {
+            // Bấm Hủy sau khi phiên đã chuyển đi: phiên vẫn chạy, không được nói là đã hủy.
+            reserve()
+            click("cancelConnect")
+            answer("cancel", elsewhere, 409)
+            answer("", playing({other_device: true}), 200)
+            verify(findChild(page, "takeOver").visible)
+            compare(page.notice, "")
+            // Kết thúc hộ mà mất mạng: thiết bị kia có thể vẫn đang chơi.
+            page.takeoverRequested(true)
+            answer("takeover", playing(), 200)
+            answer("end", {}, 0)
+            verify(page.notice.indexOf("Thiết bị kia") > 0, page.notice)
+        }
+
+        function test_takeOverWithoutNetworkKeepsTheScreen() {
+            openElsewhere()
+            click("takeOver")
+            answer("takeover", {}, 0)
+            compare(page.view, "session")
+            verify(findChild(page, "takeOver").enabled)
+            verify(page.notice.length > 0)
+        }
+
         function test_committingCanBeEnded() {
             paidList(20000)
             page.rentOffer("a", 60)

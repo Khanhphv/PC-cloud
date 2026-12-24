@@ -11,8 +11,9 @@ import (
 )
 
 // hostLoop: kiểm tra/cài/cấu hình Sunshine định kỳ và gửi trạng thái về server.
+// recoverPilot: dọn phiên pilot quá hạn còn sót. Thử lại sau mỗi lần kiểm tra vì Sunshine có thể vừa được sửa xong.
 func hostLoop(ctx context.Context, agentID string, ob *outbox, mgr *hostsetup.Manager,
-	every time.Duration, refresh <-chan struct{}, tray *trayPublisher) {
+	every time.Duration, refresh <-chan struct{}, tray *trayPublisher, recoverPilot func() error) {
 
 	run := func() {
 		st := mgr.Ensure(ctx)
@@ -34,6 +35,9 @@ func hostLoop(ctx context.Context, agentID string, ob *outbox, mgr *hostsetup.Ma
 		}
 		ob.Push(envelope(agentID, proto.TypeHostStatus, st))
 		tray.SetHost(st)
+		if err := recoverPilot(); err != nil {
+			log.Print("pilot recovery: ", err)
+		}
 	}
 	select {
 	case <-time.After(3 * time.Second):

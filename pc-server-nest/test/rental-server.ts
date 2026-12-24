@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -22,6 +23,7 @@ export const price = 12_000; // 200 đ/phút
 export const renterId = '300000000000000000';
 export const otherId = '301000000000000000';
 export const ownerId = '200000000000000000';
+export const adminId = '100000000000000000';
 
 // Server thật có bật thanh toán, agent giả kết nối WebSocket, và các hàm tua thời gian của phiên thuê.
 // extra: thêm tuỳ chọn Settings (vd releaseCatalog/updateKey cho test cập nhật).
@@ -85,8 +87,11 @@ export async function server(t: TestContext, options: { payments?: boolean; open
     const token = randomBytes(32);
     db().prepare('INSERT INTO pilot_logins VALUES(?,?,?,unixepoch()+9999)').run(createHash('sha256').update(token).digest(), discord, 'renter-' + discord);
     if (funds) app.get(Ledger).append({ book: 'renter', account: discord, kind: 'topup', amount: funds, ref: 'bank-' + discord });
-    return async (path: string, method = 'POST') => {
-      const response = await fetch(await app.getUrl() + '/api/v1/pilot' + path, { method, headers: { ...secure, Authorization: 'Bearer ' + token.toString('hex') } });
+    return async (path: string, method = 'POST', body?: object) => {
+      const response = await fetch(await app.getUrl() + '/api/v1/pilot' + path, {
+        method, body: body && JSON.stringify(body),
+        headers: { ...secure, Authorization: 'Bearer ' + token.toString('hex'), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      });
       const text = await response.text();
       return { status: response.status, body: response.ok && text ? JSON.parse(text) : text };
     };
@@ -96,9 +101,9 @@ export async function server(t: TestContext, options: { payments?: boolean; open
   // Web với cookie phiên của một tài khoản; vai trò lấy từ DB như thật.
   const web = (discord: string) => {
     db().prepare('INSERT INTO pilot_web_sessions VALUES(?,?,unixepoch()+9999) ON CONFLICT DO NOTHING').run(createHash('sha256').update('web-' + discord).digest(), discord);
-    return async (path: string, body?: object) => {
+    return async (path: string, body?: object, method = body ? 'POST' : 'GET') => {
       const response = await fetch(await app.getUrl() + '/api/web' + path, {
-        method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+        method, body: body && JSON.stringify(body),
         headers: { ...secure, Cookie: '__Host-pc-web=web-' + discord, 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
       });
       const text = await response.text();
@@ -138,7 +143,7 @@ export async function server(t: TestContext, options: { payments?: boolean; open
   const tick = (since = 0) => app.get(RentalWatch).tick(Date.now(), since);
   const wallet = async () => (await renter('/wallet', 'GET')).body;
   return {
-    app: () => app, db, feed, login, web, renter, lease, ack, reserve, play, rewind, row, tick, wallet, agents, connect,
+    app: () => app, url: () => 'http://127.0.0.1:' + (app.getHttpServer().address() as AddressInfo).port, db, feed, login, web, renter, lease, ack, reserve, play, rewind, row, tick, wallet, agents, connect,
     grants: () => db().prepare('SELECT count(*) AS n FROM pilot_grants').get()!.n,
     earned: () => app.get(Ledger).balance('owner', ownerId),
     restart: async () => {

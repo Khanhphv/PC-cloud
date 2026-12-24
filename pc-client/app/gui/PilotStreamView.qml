@@ -66,6 +66,7 @@ PilotView {
         stopConnecting()
         awaiting = ""
         lookupValid = false
+        endWanted = ""
         pendingEnd = ""
         foreignEnds = []
         launchError = ""
@@ -73,6 +74,7 @@ PilotView {
         offers = []
         session = "none"
         attempt = ""
+        otherDevice = false
         liveAttempt = ""
         trial = ""
         wallet = null
@@ -188,6 +190,31 @@ PilotView {
         catalog = "loading"
         send(attempt ? "resume" : "reserve")
     }
+    // Nhận phiên từ thiết bị khác rồi vào luồng kết nối thường, hoặc kết thúc nó.
+    // endWanted: mã phiên nhận về chỉ để kết thúc. Nhớ tới khi biết chắc, vì trả lời của takeover có thể bị mất.
+    property string endWanted: ""
+    // Đang kết thúc hộ thiết bị khác: thiết bị đó chưa chắc đã ngừng chơi.
+    property string endingElsewhere: ""
+    // Phiên vừa nhận về: host chỉ ngắt thiết bị cũ khi máy này ghép nối, nên phải ghép nối dù app nhớ là đã ghép.
+    property string repairFor: ""
+    onTakeoverRequested: function(thenEnd) {
+        endWanted = thenEnd ? attempt : ""
+        repairFor = attempt
+        launchError = notice = ""
+        catalog = "loading"
+        send("takeover")
+    }
+    function tookOver() {
+        otherDevice = false
+        if (endWanted === attempt) {
+            endWanted = ""
+            endingElsewhere = attempt
+            endRequested()
+            return
+        }
+        session = "connecting"
+        desktopRequested()
+    }
     // Thao tác đang chờ trả lời. Các yêu cầu chạy song song, trả lời có thể về sai thứ tự: chỉ nhận
     // trả lời của thao tác mới nhất, nếu không app vẫn mở stream sau khi người thuê đã bấm Hủy.
     property string awaiting: ""
@@ -204,11 +231,16 @@ PilotView {
         else
             api.request(action, credential, attempt, pcName)
     }
+    // Hết giờ thì việc kết nối đang dở không được chạy tiếp: nó sẽ hủy nhầm lần giữ máy sau.
+    onSessionChanged: if (session === "expired") stopConnecting()
     // Bỏ lần kết nối đang dở.
     function stopConnecting() {
         networkHost = null
+        networkQueued = false
         discovery.stop()
         discoveryLimit = 0
+        launching.stop()
+        launchLimit = 0
         if (pairing) {
             pairing = false
             ComputerManager.setPilotPair("", "")
@@ -316,7 +348,7 @@ PilotView {
             // Không có câu trả lời rõ ràng mà phiên vẫn còn giờ: giữ màn phiên để chơi tiếp hoặc kết thúc được.
             var unclear = status === 200 ? !state.status : [401, 402, 403, 409, 410].indexOf(status) < 0
             if (unclear && page.attempt && page.deadline > Date.now() &&
-                    (action === "" || action === "resume")) {
+                    (action === "" || action === "resume" || action === "takeover")) {
                 page.session = "disconnected"
                 page.catalog = "ready"
                 page.notice = qsTr("Mất kết nối tới PC Cloud, app đang thử lại. Phiên của bạn vẫn còn.")
@@ -364,6 +396,22 @@ PilotView {
                 page.catalog = status === 403 ? "signedOut" : "error"
                 return
             }
+            if (action === "takeover") {
+                page.tookOver()
+                return
+            }
+            if (page.endWanted !== "") {
+                var mine = page.endWanted === page.attempt && !page.otherDevice &&
+                        ["arming", "pending", "committing", "disconnected"].indexOf(page.session) >= 0
+                if (mine) {
+                    page.tookOver()
+                    return
+                }
+                page.endWanted = ""
+            }
+            // Màn phiên đã nói phiên đang ở thiết bị khác: câu báo của thao tác vừa bị từ chối không còn đúng.
+            if (page.otherDevice)
+                page.launchError = ""
             // Lần tải trước có thể đã ghi đè bằng "Không kết nối được": trả lại kết quả của thao tác (hoặc xoá).
             page.notice = page.launchError
             if (action && state.host && (page.session === "pending" || page.session === "disconnected") &&
@@ -379,7 +427,8 @@ PilotView {
         if (status < 200 || (status >= 300 && status < 400) || status === 429 || status >= 500) {
             var ended = rental, text = qsTr("Đã ghi nhận bạn kết thúc phiên nhưng chưa báo được tới PC Cloud. App sẽ tự gửi lại khi có mạng.")
             if (ended !== null)
-                text += " " + (ended.holding ? qsTr("Bạn đang giữ máy nên tiền vẫn tính tới lúc gửi được.") : qsTr("Tiền chỉ tính tới lúc bạn thoát stream."))
+                text += " " + (endingElsewhere === pendingEnd ? qsTr("Thiết bị kia có thể vẫn đang chơi nên tiền vẫn tính tới lúc gửi được.") :
+                               ended.holding ? qsTr("Bạn đang giữ máy nên tiền vẫn tính tới lúc gửi được.") : qsTr("Tiền chỉ tính tới lúc bạn thoát stream."))
             notice = text
             session = "none"
             liveAttempt = ""
@@ -401,6 +450,14 @@ PilotView {
             reload()
             return
         }
+        if (status === 409 && state.error === "session on another device") {
+            // Phiên đã chuyển đi trước khi yêu cầu này tới nơi: không đóng phiên của thiết bị kia.
+            api.removePendingEnd(pendingEnd)
+            pendingEnd = nextEnd()
+            launchError = notice = ""
+            reload()
+            return
+        }
         var id = pendingEnd, paid = rental !== null || !!state.rental
         api.removePendingEnd(id)
         pendingEnd = nextEnd()
@@ -419,14 +476,27 @@ PilotView {
         reload()
     }
     property var networkHost: null
+    // App chỉ thiết lập Tailscale được từng lượt, và lượt đã bỏ vẫn chạy nốt. Lượt sau xếp hàng đợi nó xong.
+    // Còn đang hỏi cài (installDialog) thì lượt mới chưa bắt đầu, nên kết quả về lúc đó là của lượt đã bỏ.
+    property bool networkBusy: false
+    property bool networkQueued: false
+    // Một lượt vừa xong. Trả true nếu đó là lượt đã bỏ và lượt đang đợi được chạy thay.
+    function networkIdle() {
+        networkBusy = false
+        if (!networkQueued) return false
+        startNetworkSetup(false)
+        return true
+    }
     Connections {
         target: ComputerManager
         function onCloudTailscaleSwitchNeeded(agent) {
+            if (page.networkIdle() || installDialog.visible) return
             if (!page.networkHost || agent !== page.networkHost.agent_id)
                 return
             switchDialog.open()
         }
         function onCloudTailscaleSetupFinished(agent, error) {
+            if (page.networkIdle() || installDialog.visible) return
             if (!page.networkHost || agent !== page.networkHost.agent_id)
                 return
             page.networkHost = null
@@ -460,6 +530,9 @@ PilotView {
 
     function startNetworkSetup(allowSwitch) {
         connectStage = "network"
+        networkQueued = networkBusy
+        if (networkQueued) return
+        networkBusy = true
         ComputerManager.setupPilotTailscale(pcName, credential, attempt, allowSwitch)
     }
     function cancelNetworkSetup(message) {
@@ -489,6 +562,7 @@ PilotView {
     }
     Dialog {
         id: switchDialog
+        objectName: "switchDialog"
         anchors.centerIn: parent
         modal: true
         title: qsTr("Chuyển mạng Tailscale?")
@@ -526,6 +600,7 @@ PilotView {
             page.pairing = false
             ComputerManager.setPilotPair("", "")
             if (error) { page.notice = error; page.failLaunch(); return }
+            page.repairFor = ""
             page.launchDesktop()
         }
     }
@@ -541,7 +616,7 @@ PilotView {
             return
         }
         discoveryLimit = 0
-        if (!deadline || !computers.isPaired(row)) {
+        if (!deadline || repairFor === attempt || !computers.isPaired(row)) {
             ComputerManager.setPilotPair(credential, attempt)
             pairing = computers.pairComputerViaPcCloud(row, computers.generatePinString())
             if (pairing) {
@@ -555,6 +630,18 @@ PilotView {
         }
         launchDesktop()
     }
+    // Ghép nối xong (hoặc vừa thấy PC) thì phải đợi lần hỏi máy kế tiếp, khoảng 3 giây một lần, app mới biết là
+    // đã ghép nối và có mục Desktop. Báo lỗi ngay sẽ hủy luôn phiên chưa lên hình.
+    property double launchLimit: 0
+    Timer {
+        id: launching
+        interval: 500
+        onTriggered: {
+            // Hết giờ hoặc đã sang lần giữ máy khác thì thôi.
+            if (page.session === "connecting") page.launchDesktop()
+            else page.launchLimit = 0
+        }
+    }
     property string launchError: ""
     function failLaunch(message) {
         launchError = message || notice
@@ -565,10 +652,14 @@ PilotView {
     function launchDesktop() {
         var desktop = computers.createPilotDesktop(pcName, deadline)
         if (!desktop) {
+            if (!launchLimit) launchLimit = Date.now() + 15000
+            if (Date.now() < launchLimit) { session = "connecting"; launching.restart(); return }
+            launchLimit = 0
             notice = qsTr("Không mở được màn hình của PC. Hãy thử lại hoặc chọn PC khác.")
             failLaunch()
             return
         }
+        launchLimit = 0
         session = "connecting"
         connectStage = "frame"
         desktop.setPilotAttempt(credential, attempt)

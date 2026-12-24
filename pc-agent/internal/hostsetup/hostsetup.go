@@ -569,6 +569,9 @@ func (m *Manager) sunshineStatus(ctx context.Context) proto.SunshineStatus {
 
 // Pair nhập PIN do Moonlight hiển thị để ghép nối thiết bị của khách.
 func (m *Manager) Pair(ctx context.Context, req proto.PairRequest) error {
+	// Server chờ 20 giây rồi báo lỗi cho người thuê (agent-socket.ts): dừng trước đó để hai bên cùng một kết quả.
+	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	defer cancel()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	pin, name := req.PIN, req.Name
@@ -590,6 +593,10 @@ func (m *Manager) Pair(ctx context.Context, req proto.PairRequest) error {
 		if id != "" {
 			payload["pairing_id"] = id
 		}
+	}
+	// Thiết bị mới đã tới được host: giờ mới ngắt thiết bị cũ của phiên thuê. Không ngắt được thì không nhận thêm.
+	if err := m.replacePilotDevice(ctx, name); err != nil {
+		return err
 	}
 	body, _ := json.Marshal(payload)
 	code, resp, err := m.api(ctx, "POST", "/api/pin", body)

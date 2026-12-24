@@ -199,7 +199,13 @@ func (u *agentUpdater) check(job updateRequest) error {
 	return nil
 }
 
+// Rảnh: không có phiên thuê nào đang giữ máy và Sunshine không stream. Phải xét cả phiên thuê vì lúc chờ hình hoặc
+// khách tạm thoát stream thì Sunshine vẫn báo rảnh. Phiên quá hạn mà dọn chưa xong thì không chặn: bản cập nhật có
+// thể chính là thứ sửa được nó.
 func (u *agentUpdater) sunshineIdle(ctx context.Context) bool {
+	if g, err := readGuard(u.dir); err == nil && g.Attempt != "" && g.Phase != "cleaned" && g.Until > time.Now().UnixMilli() {
+		return false
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://127.0.0.1:%d/serverinfo", u.port), nil)
 	if err != nil {
 		return false

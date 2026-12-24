@@ -69,7 +69,7 @@ export class PilotClientController {
   @Get('session')
   session(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Query() query: Record<string, unknown>) {
     reply(response, () => this.sessions.execute({
-      renter: this.renter(request), method: 'GET', action: '',
+      ...this.login(request), method: 'GET', action: '',
       agent: text(query.agent), attempt: text(query.attempt), catalog: query.catalog === '1',
     }));
   }
@@ -87,16 +87,21 @@ export class PilotClientController {
   // Nhịp 30 giây của app khi đang thuê trả tiền: state=streaming (đang chơi) hoặc holding (Giữ máy).
   @Post('session/alive')
   alive(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Query() query: Record<string, unknown>) {
-    reply(response, () => this.rentals.alive(this.discordId(this.renter(request)), text(query.attempt) ?? '', text(query.state)));
+    reply(response, () => {
+      const { renter, device } = this.login(request);
+      const attempt = text(query.attempt) ?? '';
+      this.sessions.requireDevice(renter, device, attempt);
+      return this.rentals.alive(this.discordId(renter), attempt, text(query.state));
+    });
   }
 
   @Post('session/:action')
   act(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Param('action') action: string, @Query() query: Record<string, unknown>) {
     reply(response, () => {
-      const renter = this.renter(request);
-      if (!['reserve', 'cancel', 'frame', 'resume', 'end'].includes(action)) throw new PilotError(404, 'not found');
+      const login = this.login(request);
+      if (!['reserve', 'cancel', 'frame', 'resume', 'takeover', 'end'].includes(action)) throw new PilotError(404, 'not found');
       return this.sessions.execute({
-        renter, method: 'POST', action: action as SessionAction, agent: text(query.agent), attempt: text(query.attempt),
+        ...login, method: 'POST', action: action as SessionAction, agent: text(query.agent), attempt: text(query.attempt),
         minutes: whole(query.minutes), price: whole(query.price),
       });
     });
@@ -128,6 +133,8 @@ export class PilotClientController {
       const result = await this.sockets.pair(agent, { pin, name: 'pc-cloud-' + attempt, attempt_id: pairId });
       this.events.record(attempt, agent, 'client', 'pair', result.status === 200 ? 'ghép nối thành công' : 'ghép nối lỗi ' + result.status);
       if (result.status !== 200) throw new PilotError(result.status, 'pair failed');
+      // Trong lúc chờ host, phiên có thể đã chuyển sang thiết bị khác hoặc đã dừng.
+      if (!this.sessions.pairTarget(hash, attempt)) throw new PilotError(403, 'pair denied');
       return null;
     });
   }
@@ -159,12 +166,17 @@ export class PilotClientController {
     });
   }
 
-  private renter(request: IncomingMessage): string {
+  // Người thuê và thiết bị (lần đăng nhập) đang gọi.
+  private login(request: IncomingMessage): { renter: string; device: Buffer } {
     this.requireTLS(request);
-    const hash = deviceTokenHash(request.headers.authorization);
-    const renter = hash && this.accounts.renterForDevice(hash);
-    if (!renter) throw new PilotError(401, 'unauthorized');
-    return renter;
+    const device = deviceTokenHash(request.headers.authorization);
+    const renter = device && this.accounts.renterForDevice(device);
+    if (!device || !renter) throw new PilotError(401, 'unauthorized');
+    return { renter, device };
+  }
+
+  private renter(request: IncomingMessage): string {
+    return this.login(request).renter;
   }
 
   private discordId(renter: string): string {

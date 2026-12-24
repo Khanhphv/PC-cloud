@@ -2,9 +2,11 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (`AGENTS.md` § Memory bank, quy tắc 5). Lịch sử: `decisions-log.md`; bản cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-24 (Claude: sửa tray báo nhầm, đã merge và phát hành `pc-agent-v0.5.4`; client mới nhất là `pc-client-v0.4.1`).
+Cập nhật lần cuối: 2026-12-24 (Claude: nhánh `feat/one-device-session` xong code, chưa push; client mới nhất đã phát hành là `pc-client-v0.4.1`, agent `pc-agent-v0.5.4`).
 
 ## Trọng tâm hiện tại
+
+**Chờ người dùng quyết: nhánh `feat/one-device-session`** (mỗi phiên một thiết bị, ẩn PC khi có người ngồi tại máy, 18 lỗi đã sửa; báo cáo `docs/bug-report-2026-12.md`). Chưa push nên chưa có CI Windows. Thứ tự: push + CI → gắn tag phát hành agent, rồi client, ngay trên nhánh → mới merge `main` (server tự lên production; app cũ không có nút chuyển thiết bị nên có thể bị khóa khỏi phiên). Nghiệm thu thêm: bước 6–7 của `docs/pilot-windows-run.md`.
 
 **Mọi thứ đã code và đã lên production, nhưng chưa có gì chạy thật đầu-cuối trên Windows.** Server Nest tự deploy từ `main`. Thanh toán đã **bật** trên production từ 2026-12-22 11:04 UTC theo quyết định của người dùng, bỏ qua 4 điều kiện trong `docs/payments.md` (chưa có phiên thật, chưa đổi mật khẩu admin, chưa kiểm `enc_sessions`, chưa hỏi pháp lý) — 4 điều này giờ là nợ phải trả. **Backup ngoài EC2: người dùng quyết bỏ hẳn (2026-12-23), không đề xuất lại.** Trọng tâm kế tiếp: **một lượt nghiệm thu đầu-cuối trên host thật.**
 
@@ -38,11 +40,10 @@ Cập nhật lần cuối: 2026-12-24 (Claude: sửa tray báo nhầm, đã merg
 
 ## Đang làm: đa ngôn ngữ (Anh, Việt, Trung giản thể)
 
-Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `feat/api-docs`). **Task 1–3 xong 2026-12-24 (PR 1, đã mở, chưa merge):** toàn bộ web trừ khu quản trị, lỗi từ server (`src/error-texts.ts`), trang kích hoạt, `advice_code`, điều khoản en/zh; test Node 190 pass, đã review Opus và sửa hết lỗi, đã xem ba ngôn ngữ trên trình duyệt. Merge PR 31 (`feat/api-docs`) trước. Merge là lên production, người dùng phải duyệt. Tiếp theo: Task 4 (app client).
+Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `feat/api-docs`). **Task 1–3 xong 2026-12-24 (đã merge, PR 32):** toàn bộ web trừ khu quản trị, lỗi từ server (`src/error-texts.ts`), trang kích hoạt, `advice_code`, điều khoản en/zh; test Node 190 pass, đã review Opus và sửa hết lỗi, đã xem ba ngôn ngữ trên trình duyệt. Tiếp theo: Task 4 (app client).
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
-- **Swagger cho server (2026-12-24, nhánh `feat/api-docs`, đã push, đã review Opus và sửa hết):** `/api/docs` chỉ quản trị web, tài liệu viết tay ở `pc-server-nest/src/docs/`. Còn: mở PR, chờ CI, người dùng duyệt merge (merge là lên production).
 - **Tray báo nhầm "Cần xử lý" rồi "Sẵn sàng" (2026-12-24): xong code.** Đã merge `main` 605d0a9, server production đã chạy bản sửa, đã phát hành `pc-agent-v0.5.4`; CI Windows xanh. Còn: cài 0.5.4 lên host thật, theo dõi tray 10–15 phút (2–3 lượt `Ensure`).
 - `pc-server/dashboard.go` lệch `gofmt` (Go cũ, không CI). Vài chỗ `pccloudclient.cpp` chỉ check `reply->error()`. `Ensure()` (pc-agent) giữ `m.mu` lâu có thể làm `Pair()` trễ.
 - Headscale: `HEADSCALE_CLIENT_API_KEY` hết hạn ~2027-03-10; chưa có ACL cho user `pccloud-client`.

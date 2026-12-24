@@ -53,7 +53,8 @@ export const schemas: Record<string, Schema> = {
     agent: str(), name: str('Tên PC'), minutes: int(), attempt: str('Mã lần kết nối, 32 ký tự hex; rỗng khi chưa giữ máy'), deadline: ms('Hạn ngắt'),
     rental: ref('Receipt'), host: ref('Host'), offers: list(ref('Offer')),
     trial: choice(['closed', 'available', 'reserved', 'cleanup', 'used'], 'Lượt thử tự động'), wallet: ref('Wallet'),
-  }, ['agent', 'name', 'minutes', 'attempt', 'deadline', 'rental', 'host', 'offers', 'trial', 'wallet']),
+    other_device: bool('true khi thiết bị khác của cùng tài khoản đang giữ phiên: phải `takeover` trước khi làm gì khác'),
+  }, ['other_device', 'agent', 'name', 'minutes', 'attempt', 'deadline', 'rental', 'host', 'offers', 'trial', 'wallet']),
 
   // ---- PC và phiên trên web ----
   Pc: obj({
@@ -63,7 +64,7 @@ export const schemas: Record<string, Schema> = {
     lease: { oneOf: [obj({ attempt: str(), phase, until: ms('Hạn') }), { type: 'null' }] },
     online: bool(), ready: bool(), desktop: bool('Sunshine có mục Desktop'), pilot_lease_gate: bool('Sunshine bản vá tự kiểm tra hạn'),
     state: choice(['offline', 'renting', 'needs_action', 'closed', 'ready']), status: str('Trạng thái bằng tiếng Việt'), advice: str('Việc cần làm, tiếng Việt'),
-    advice_code: choice(['', 'link_account', 'clean_desktop', 'install_patched_sunshine', 'agent_offline', 'check_sunshine'], 'Mã của advice để dịch'),
+    advice_code: choice(['', 'link_account', 'clean_desktop', 'install_patched_sunshine', 'agent_offline', 'check_sunshine', 'in_use'], 'Mã của advice để dịch'),
   }),
   Grant: obj({
     discord_id: str(), agent: str(), minutes: int(), name: str('Tên PC'), attempt: nullable(str()), deadline: ms('Hạn ngắt'), wait_until: ms('Hạn chờ hình'), phase,

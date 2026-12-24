@@ -2,7 +2,7 @@
 
 Theo [kế hoạch pilot](pc-cloud-pilot-plan.md). Ô đã tích ở phần triển khai nghĩa là thay đổi đã có trong cây làm việc hiện tại. Phần nghiệm thu ở cuối có trạng thái riêng. Khi bắt đầu một task, cập nhật dòng **Đang làm**. Khi đạt kết quả ghi trên dòng đó, tích ô và cập nhật task tiếp theo trong cùng thay đổi. Với thay đổi hành vi, viết hoặc cập nhật UT theo [AGENTS.md](../AGENTS.md).
 
-**Đang làm:** không còn task code. Sunshine bản vá đã build, phát hành (`sunshine-pilot-v2026.1216.54335-pc1`) và ghim SHA trong `pc-agent-v0.5.2`; còn thử cài đè trên host thật (`/serverinfo` có `PcCloudLeaseGate`), chặn V04. Mọi luồng server đã chuyển sang `pc-server-nest` (link bên dưới trỏ sang Nest; server Go cũ chỉ để đối chiếu).
+**Đang làm:** không còn task code (giới hạn một thiết bị mỗi phiên xong 2026-12-24 ở nhánh `feat/one-device-session`, chờ merge). Sunshine bản vá đã build, phát hành (`sunshine-pilot-v2026.1216.54335-pc1`) và ghim SHA trong `pc-agent-v0.5.2`; còn thử cài đè trên host thật (`/serverinfo` có `PcCloudLeaseGate`), chặn V04. Mọi luồng server đã chuyển sang `pc-server-nest` (link bên dưới trỏ sang Nest; server Go cũ chỉ để đối chiếu).
 
 **Tiếp theo:** nghiệm thu V02–V05 trong một lượt chạy thật trên host RTX 5070, theo `memory-bank/activeContext.md` § Tiếp theo mục 4.
 
@@ -60,4 +60,5 @@ Theo [kế hoạch pilot](pc-cloud-pilot-plan.md). Ô đã tích ở phần tri�
 - [ ] V02 · Chạy UT mới và toàn suite cho từng module trên bản code cuối; ghi lệnh và kết quả.
 - [ ] V03 · Xác nhận kết quả CI Linux và Windows trên cùng bản build.
 - [ ] V04 · Đo trên hai mạng thật: đúng Desktop, hình đầu, ngắt khi dừng agent và từ chối ghép nối cũ. Ghi timeout, ngưỡng heartbeat và sai số đã thống nhất.
+- [ ] V04b · Chuyển phiên giữa hai thiết bị và ẩn PC khi chủ máy đang dùng, theo bước 6 và 7 của [phiếu đo](pilot-windows-run.md). Code xong 2026-12-24, cần bản agent và app mới.
 - [ ] V05 · Chạy các ca còn lại trong mục 7 của kế hoạch với một quản trị, một chủ máy, hai người thuê; ghi kết quả bàn giao và phục hồi sau lỗi.

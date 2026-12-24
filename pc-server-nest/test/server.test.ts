@@ -206,9 +206,12 @@ test('a flooding agent cannot fill the database and stays connected for control 
   const medium = payload('metrics', { junk: 'a'.repeat(60_000) });
   for (let i = 0; i < 20; i++) evil.send(big);
   for (let i = 0; i < 300; i++) evil.send(medium);
-  // Message điều khiển gửi sau cùng vẫn được xử lý.
-  evil.send(payload('hello', { machine: { hostname: 'evil-pc' } }));
-  await eventually(() => assert.equal(db.prepare("SELECT hostname FROM agents WHERE agent_id='evil'").get()?.hostname, 'evil-pc'));
+  // Message điều khiển gửi sau cùng vẫn được xử lý. Gửi lại như agent thật: 36 MB ở trên vượt hạn mức 32 MB, phần còn
+  // dư tùy tốc độ máy nên có lúc không đủ cho một message, phải chờ hạn mức hồi lại.
+  await eventually(() => {
+    evil.send(payload('hello', { machine: { hostname: 'evil-pc' } }));
+    assert.equal(db.prepare("SELECT hostname FROM agents WHERE agent_id='evil'").get()?.hostname, 'evil-pc');
+  });
   const stored = Number(db.prepare("SELECT coalesce(sum(length(raw)),0) AS bytes FROM metrics").get()!.bytes);
   assert.ok(stored > 0 && stored <= 8.5e6, `đã lưu ${stored} byte`);
   assert.equal(evil.readyState, WebSocket.OPEN);
