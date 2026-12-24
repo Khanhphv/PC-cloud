@@ -2,6 +2,23 @@
 
 > Các mục cũ chuyển ra từ `decisions-log.md` khi file chính vượt ngưỡng ~60-80 dòng (xem `CLAUDE.md` § Memory bank, quy tắc 4). Không còn ai cần tra nhanh — chỉ đọc khi phải tra lịch sử cũ.
 
+## 2026-12-18
+
+- **Bộ cài `pc-agent-v0.5.0` dừng giữa chừng:** `install-release.ps1` gán `$trayExe` đè tham số `$TrayExe` (PowerShell không phân biệt hoa thường) nên chép tray lên chính nó. Đã sửa + thêm kiểm tra trong `test-agent-setup.ps1`; cần phát hành bản agent mới.
+- **Overlay nhắc giờ và cảnh báo mạng trong stream đổi sang tiếng Việt có dấu, font Be Vietnam Pro (SIL OFL, nhúng trong app)**; overlay thông số giữ ModeSeven. Thay quyết định "chữ không dấu" bên dưới.
+- **API phiên pilot thêm field, không đổi field cũ:** `offers[].ram_mb`, `trial`, `name`, `minutes`; `pilot.status` thêm `phase`, `until`, `attempt`, `enabled`. App/tray cũ và mới chạy được với server cũ/mới.
+- **Tray không gửi lệnh "đã dọn"/"mở cho thuê", chỉ mở đúng PC trên web:** người thuê điều khiển chính desktop đó, phần mềm họ để lại có thể tự bấm xác nhận.
+- **Số liệu "Lên hình hôm nay" tính từ `attempt_events`, không từ `pilot_sessions`** (giữ lại cùng PC thì dòng phiên cũ bị ghi đè); khách tự hủy không tính là lỗi.
+- **Web `/app/` đổi từ Cloudscape tối sang Mantine 9 sáng, cam `#ff5a1f`; bỏ web cho người thuê (chỉ dùng app)** (người dùng chốt theo bản thiết kế trên canvas, trang "Mantine · Hướng 2"). Làm trên nhánh `feat/web-mantine`. Chữ trên nút cam là màu mực: trắng chỉ đạt 3:1.
+- **MSI client cài thẳng (không qua bundle) phải tự có mặc định `ADDDESKTOPSHORTCUT=1`**: thiếu thì lỗi 1406 ghi `DesktopShortcutInstallState`. CI cài thử MSI (`.github/scripts/smoke-install-msi.ps1`) ở build client và trước khi phát hành. Phát hành `pc-client-v0.3.1`.
+- **Review Opus nhánh agent-enroll → sửa trước khi phát hành:** dọn rác enroll không xoá PC đã từng kết nối (chống chiếm `agent_id`), claim đổi khi gia hạn token/gỡ máy, rate limit enroll 300/phút theo IP (IPv6 theo /64) + agent theo `Retry-After`. Còn để sau: ký `PCCloudAgentSetup.cmd` (hiện chỉ GitHub bảo đảm file này, 3 file bên trong ghim SHA-256).
+- **Server tự đọc GitHub Releases (`PC_CLOUD_RELEASE_REPO`, mặc định `Khanhphv/PC-cloud`, 10 phút/lần), chỉ nhận descriptor ký đúng khóa và đúng phiên bản tag; `RELEASE_CATALOG` vẫn ghi đè.** Khóa công khai mặc định nằm trong `main.ts`. Link tải cố định `/download/agent-setup`, `/download/client`.
+- **Tray tự cập nhật bằng cách nhúng `pc-cloud-tray.exe` vào gói agent (build tag `embedtray`)** thay vì thêm tray vào descriptor ký: không đổi định dạng chữ ký/server, chữ ký agent phủ luôn tray.
+- **Client: "Tự động" ngôn ngữ = tiếng Việt; đăng nhập app nhớ 30 ngày trượt (token DPAPI); cập nhật không bắt buộc tải ngầm, cài khi mở app lần sau; overlay nhắc giờ dùng chữ không dấu (font ModeSeven không có glyph tiếng Việt).**
+- **Bỏ token agent dùng chung; agent tự kích hoạt bằng đăng nhập Discord của chủ máy, ai có Discord cũng kích hoạt được, không cần duyệt; token máy 24h tự gia hạn, Gỡ máy thu hồi** (người dùng chốt; chi tiết `docs/design-decisions.md`). Token hard-code trong `pc-agent/main.go` (repo public, có trong release v0.4.0) đã bỏ.
+- **Release chính thức đầu tiên: `pc-agent-v0.4.0` + `pc-client-v0.2.0`** (tag trên `main` `15651e8`, workflow `pc-cloud-release.yml`). Khoá ký Ed25519 mới: khoá riêng ở máy dev `~/.pc-cloud/release-signing.pem` (phải sao lưu), secret `PC_CLOUD_SIGNING_KEY` (env `pc-cloud-release`); biến repo `PC_CLOUD_UPDATE_KEY=qAfKPk6ev2GToN6kTMmeR1Won6D2545NIH/Kz0EqecI=`, `PC_CLOUD_SERVER_URL=https://server.pc-cloud.vsharp.net:8443`. Server chưa đặt `PC_CLOUD_UPDATE_KEY`/`RELEASE_CATALOG` nên chưa phát cập nhật tự động.
+- **Đăng ký tự do cho người thuê, tùy chọn `PC_CLOUD_OPEN_SIGNUP` (mặc định tắt)** (người dùng chọn: tự đăng ký + lượt tự động, 1 lượt/tài khoản Discord, làm trên nhánh `feat/web-cloudscape`). Ai đăng nhập Discord cũng thành người thuê; giữ PC chưa cấp thì tự tạo lượt; chưa lên hình thì chuyển PC được sau khi dọn; thu hồi thì chặn tự đăng ký lại. Chi tiết `docs/design-decisions.md`. `npm test` 32 pass trong Docker `node:24`.
+
 ## 2026-12-17
 
 - **UI web `/app/` dùng Cloudscape** (người dùng muốn giống AWS Console, chọn làm toàn bộ): viết lại 6 trang bằng component Cloudscape, giữ nguyên API/router/`lib/format.ts`; `confirm()` thành Modal, timeline phiên mở ở split panel; CSP SPA thêm `font-src 'self' data:`. Chi tiết `docs/design-decisions.md`. Nhánh `feat/web-cloudscape`.

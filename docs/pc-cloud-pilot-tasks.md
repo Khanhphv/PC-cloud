@@ -2,7 +2,7 @@
 
 Theo [kế hoạch pilot](pc-cloud-pilot-plan.md). Ô đã tích ở phần triển khai nghĩa là thay đổi đã có trong cây làm việc hiện tại. Phần nghiệm thu ở cuối có trạng thái riêng. Khi bắt đầu một task, cập nhật dòng **Đang làm**. Khi đạt kết quả ghi trên dòng đó, tích ô và cập nhật task tiếp theo trong cùng thay đổi. Với thay đổi hành vi, viết hoặc cập nhật UT theo [AGENTS.md](../AGENTS.md).
 
-**Đang làm:** không còn task code. Sunshine bản vá đã build, phát hành (`sunshine-pilot-v2026.1216.54335-pc1`) và ghim SHA trong `pc-agent-v0.5.2`; còn thử cài đè trên host thật (`/serverinfo` có `PcCloudLeaseGate`), chặn V04. Mọi luồng server đã chuyển sang `pc-server-nest` (link bên dưới trỏ sang Nest; server Go cũ chỉ để đối chiếu).
+**Đang làm:** không còn task code (giới hạn một thiết bị mỗi phiên xong 2026-12-24 ở nhánh `feat/one-device-session`, chờ merge). Sunshine bản vá đã build, phát hành (`sunshine-pilot-v2026.1216.54335-pc1`) và ghim SHA trong `pc-agent-v0.5.2`; còn thử cài đè trên host thật (`/serverinfo` có `PcCloudLeaseGate`), chặn V04. Mọi luồng server đã chuyển sang `pc-server-nest` (link bên dưới trỏ sang Nest; server Go cũ chỉ để đối chiếu).
 
 **Tiếp theo:** nghiệm thu V02–V05 trong một lượt chạy thật trên host RTX 5070, theo `memory-bank/activeContext.md` § Tiếp theo mục 4.
 
