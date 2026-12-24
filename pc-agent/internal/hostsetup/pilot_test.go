@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"pc-agent/internal/proto"
 )
@@ -17,6 +18,7 @@ import (
 type pairedSunshine struct {
 	clients  []map[string]string // name, uuid
 	reject   string              // lệnh ghi bị Sunshine từ chối
+	unlisted bool                // Sunshine không trả được danh sách client
 	pending  bool                // đã có yêu cầu ghép nối đang chờ PIN
 	commands []string
 }
@@ -35,6 +37,9 @@ func (f *pairedSunshine) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "GET /api/clients/list":
 		b, _ := json.Marshal(map[string]any{"named_certs": f.clients})
 		body = string(b)
+		if f.unlisted {
+			body = `{"status":true}`
+		}
 	default:
 		var input struct {
 			UUID    string `json:"uuid"`
@@ -96,6 +101,45 @@ func TestPilotPairReplacesPreviousDevice(t *testing.T) {
 				t.Fatalf("commands = %q, want %q", f.commands, tc.want)
 			}
 		})
+	}
+}
+
+func TestPilotPairStopsEveryPreviousDevice(t *testing.T) {
+	const name = "pc-cloud-0123456789abcdef0123456789abcdef"
+	f := &pairedSunshine{pending: true, clients: []map[string]string{{"name": name, "uuid": "one"}, {"name": name, "uuid": "two"}}}
+	m := f.manager(t)
+	if err := m.Pair(context.Background(), proto.PairRequest{AttemptID: "pair-1", PIN: "0123", Name: name}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"clients/update one enabled=false", "clients/unpair one", "clients/update two enabled=false", "clients/unpair two", "pin"}
+	if !slices.Equal(f.commands, want) {
+		t.Fatalf("commands = %q, want %q", f.commands, want)
+	}
+
+	// Không đọc được danh sách thì không biết còn ai trong máy: từ chối thay vì để hai thiết bị cùng vào.
+	f.commands, f.unlisted = nil, true
+	if err := m.Pair(context.Background(), proto.PairRequest{AttemptID: "pair-1", PIN: "0123", Name: name}); err == nil || len(f.commands) > 0 {
+		t.Fatalf("error %v, commands %q", err, f.commands)
+	}
+}
+
+// Server bỏ cuộc sau 20 giây. Agent phải dừng trước đó, không thì PIN vẫn được gửi khi người thuê đã thấy báo lỗi.
+func TestPairGivesUpBeforeTheServerDoes(t *testing.T) {
+	f := &pairedSunshine{pending: true}
+	m := f.manager(t)
+	next := insecureClient.Transport
+	var limit time.Duration
+	insecureClient = &http.Client{Transport: pairTestTransport(func(r *http.Request) (*http.Response, error) {
+		if end, ok := r.Context().Deadline(); ok && r.Method+r.URL.Path == "POST/api/pin" {
+			limit = time.Until(end)
+		}
+		return next.RoundTrip(r)
+	})}
+	if err := m.Pair(context.Background(), proto.PairRequest{AttemptID: "pair-1", PIN: "0123", Name: "Living room"}); err != nil {
+		t.Fatal(err)
+	}
+	if limit <= 0 || limit >= 20*time.Second {
+		t.Fatalf("PIN request may run for %v", limit)
 	}
 }
 
