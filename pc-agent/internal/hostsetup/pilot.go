@@ -9,9 +9,7 @@ import (
 func (m *Manager) EndPilotDesktop(ctx context.Context, attempt string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.creds == nil {
-		m.creds = m.loadCreds()
-	}
+	m.currentCreds()
 	action := func(path string, body []byte) error {
 		code, b, err := m.api(ctx, "POST", path, body)
 		var result struct{ Status bool }

@@ -199,7 +199,10 @@ func Compose(in Inputs) State {
 		}
 		// Trạng thái server chỉ còn ý nghĩa khi đang kết nối; nặng hơn local thì lấy của server
 		// (vd chưa liên kết tài khoản, desktop chưa dọn — agent không tự biết được).
-		if sl := LevelOf(s.Status); sl != "" && in.Conn == ConnConnected && severity[sl] > severity[level] {
+		// Chưa xong lần kiểm tra host đầu (vừa bật máy, Sunshine có thể chưa lên) thì chưa tin "Cần xử lý"
+		// của server, trừ việc chủ máy phải làm: liên kết tài khoản, dọn desktop.
+		starting := in.Host == nil && s.Account != "" && s.Phase != "dirty"
+		if sl := LevelOf(s.Status); sl != "" && in.Conn == ConnConnected && severity[sl] > severity[level] && !starting {
 			level, advice = sl, s.Advice
 		}
 	}

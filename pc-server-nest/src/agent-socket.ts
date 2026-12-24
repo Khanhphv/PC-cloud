@@ -7,7 +7,7 @@ import { AgentQuota } from './agent-quota';
 import { Settings } from './settings';
 import { ManageUpdates } from './updates/manage-updates.use-case';
 import { Telemetry } from './telemetry';
-import type { HostHealth, LiveHost } from './hosts/host-directory.use-case';
+import { HostHealth, LiveHost, mergeHealth } from './hosts/host-directory.use-case';
 import type { PairCommand, PairRelay } from './hosts/pair-host.use-case';
 import { UpdateHostStatus } from './hosts/update-host-status.use-case';
 import { isSecure, peerAddress } from './request-security';
@@ -213,10 +213,10 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
           const health = message.data as Partial<HostHealth> | undefined;
           if (typeof health?.uuid === 'string' && typeof health.api_ok === 'boolean' &&
               Number.isInteger(health.port)) {
-            connection.health = {
+            connection.health = mergeHealth(connection.health, {
               uuid: health.uuid, api_ok: health.api_ok, port: health.port!, received: Date.now(),
               desktop: health.desktop === true, pilot_lease_gate: health.pilot_lease_gate === true,
-            };
+            });
             this.telemetry.touch(agentId);
           }
           const status = this.pilotHosts.trayStatus(agentId, this.live(agentId));

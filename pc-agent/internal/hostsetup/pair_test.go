@@ -55,7 +55,8 @@ func TestPairSubmitsSunshinePairingID(t *testing.T) {
 		}
 		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
-	manager := &Manager{creds: &creds{User: "user", Pass: "password"}}
+	manager := &Manager{}
+	manager.creds.Store(&creds{User: "user", Pass: "password"})
 	if err := manager.Pair(context.Background(), proto.PairRequest{AttemptID: attempt, PIN: "0123", Name: "Client PC"}); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +106,8 @@ func TestPairPendingRequestErrorsAndLegacyFallback(t *testing.T) {
 				}
 				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
-			manager := &Manager{creds: &creds{User: "user", Pass: "password"}}
+			manager := &Manager{}
+			manager.creds.Store(&creds{User: "user", Pass: "password"})
 			err := manager.Pair(context.Background(), proto.PairRequest{AttemptID: attempt, PIN: "0123"})
 			if tc.wantError == "" {
 				if err != nil || posts != 1 {

@@ -18,6 +18,18 @@ export interface HostHealth {
   pilot_lease_gate?: boolean;
 }
 
+// Quá hạn này không có health tốt nào thì host không còn được coi là sẵn sàng.
+const healthTtlMs = 25_000;
+
+// Agent gửi health rỗng khi không đo được: API Sunshine không trả lời, hoặc agent <= 0.5.3 đang bận
+// kiểm tra Sunshine (Manager.Ensure giữ khóa, 5 phút một lần). Một lần rỗng chưa phải là hỏng, nên giữ lần đo tốt
+// gần nhất tới khi hết hạn, tránh báo "Cần xử lý" rồi "Sẵn sàng" và ẩn PC khỏi danh sách thuê.
+// Giữ nguyên `received` cũ để nhiều lần rỗng liên tiếp không kéo dài hạn.
+export function mergeHealth(previous: HostHealth | undefined, next: HostHealth): HostHealth {
+  const blank = !next.api_ok && !next.uuid;
+  return blank && previous?.api_ok && next.received - previous.received < healthTtlMs ? previous : next;
+}
+
 export interface HostDirectoryStore {
   grantedHosts(client: string): HostRecord[];
 }
@@ -47,7 +59,7 @@ export class ListClientHosts {
   }
 }
 
-// Máy sẵn sàng cho Moonlight: agent online qua kênh TLS, health mới (<25s) khớp
+// Máy sẵn sàng cho Moonlight: agent online qua kênh TLS, health mới (healthTtlMs) khớp
 // cổng Sunshine và có đường vào public/tailscale.
 export function describeHost(host: HostRecord, live: LiveHost | undefined) {
   const health = live?.health;
@@ -56,7 +68,7 @@ export function describeHost(host: HostRecord, live: LiveHost | undefined) {
     uuid: health?.uuid ?? '',
     online: !!live,
     ready: !!(live?.secure && health?.api_ok && health.uuid && health.port === host.port &&
-      Date.now() - health.received < 25_000 && host.address &&
+      Date.now() - health.received < healthTtlMs && host.address &&
       (host.connect_mode === 'public' || host.connect_mode === 'tailscale')),
   };
 }

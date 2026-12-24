@@ -206,7 +206,8 @@ export class PilotHosts {
     const owner = String(row.owner);
     const health = connection?.health;
     const { status, advice } = pcStatus({
-      owner, phase, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate, hasHealth: !!health,
+      owner, phase, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate,
+      hasHealth: !!health?.api_ok, // API không trả lời thì chưa biết bản Sunshine có vá hay không
     });
     const enabled = !!row.enabled;
     const state = !described.online ? 'offline' : rentingPhases.has(phase) ? 'renting'

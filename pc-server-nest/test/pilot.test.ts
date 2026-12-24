@@ -393,6 +393,29 @@ async function rentablePc(t: TestContext) {
   return { ...server, admin, owner, agent, renter, renter2 };
 }
 
+test('a blank health report from a busy agent keeps the PC ready for tray, owner and renters', async (t) => {
+  t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
+  const { owner, agent, renter } = await rentablePc(t);
+  const statuses = () => agent.messages.filter((m) => m.type === 'pilot.status').map((m) => m.data);
+  assert.equal(statuses().at(-1)?.status, 'Sẵn sàng');
+
+  // Agent đang kiểm tra Sunshine (Manager.Ensure giữ khóa) nên Health() trả struct rỗng.
+  const seen = statuses().length;
+  health(agent, { uuid: '', api_ok: false, port: 0, desktop: false, pilot_lease_gate: false });
+  await eventually(() => assert.ok(statuses().length > seen));
+  assert.equal(statuses().at(-1)?.status, 'Sẵn sàng');
+  assert.equal((await owner('/host/pcs')).body[0].state, 'ready');
+  assert.equal((await renter('/session/reserve?agent=host-1', 'POST')).status, 200, 'người thuê vẫn giữ được máy');
+
+  // Báo cáo đọc được API mà thiếu bản vá là lỗi thật: phải hiện ngay.
+  health(agent, { pilot_lease_gate: false });
+  await eventually(() => assert.equal(statuses().at(-1)?.advice, 'Cài bản Sunshine dành cho pilot có kiểm tra hạn tại host.'));
+
+  // API Sunshine không trả lời thì chưa biết có bản vá hay không: không khuyên cài lại Sunshine.
+  health(agent, { uuid: 'uuid-1', api_ok: false, pilot_lease_gate: false });
+  await eventually(() => assert.match(String(statuses().at(-1)?.advice), /^Kiểm tra Sunshine/));
+});
+
 test('renter session runs reserve, pair, first frame, deadline, stop and owner cleanup with a timeline', { timeout: 20_000 }, async (t) => {
   t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
   const { url, admin, owner, agent, renter, renter2 } = await rentablePc(t);

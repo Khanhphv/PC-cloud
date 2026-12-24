@@ -38,6 +38,7 @@ Cập nhật lần cuối: 2026-12-24 (Claude: vòng đời app trên đã merge
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **`fix/busy-host-health` (2026-12-24, người dùng duyệt merge vào `main` khi CI xanh):** tray hết báo nhầm "Cần xử lý" rồi "Sẵn sàng", sửa cả server lẫn agent; Node 163 pass, Go pass trên Linux (Docker, `-race`) + vet Windows. Phần server tự deploy; phần agent chỉ có tác dụng khi phát hành bản sau 0.5.3 (chưa phát hành). Còn: chạy thử trên host thật.
 - `pc-server/dashboard.go` lệch `gofmt` (Go cũ, không CI). Vài chỗ `pccloudclient.cpp` chỉ check `reply->error()`. `Ensure()` (pc-agent) giữ `m.mu` lâu có thể làm `Pair()` trễ.
 - Headscale: `HEADSCALE_CLIENT_API_KEY` hết hạn ~2027-03-10; chưa có ACL cho user `pccloud-client`.
 - Lộ trình mục 4 (đo UDP) ghi "tạm hoãn" nhưng có số liệu lag thật từ 2026-12-01 (`progress.md`); cần chốt khi nào làm.
