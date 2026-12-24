@@ -177,6 +177,69 @@ Item {
             ComputerManager.model.notReady = 0
         }
 
+        // Phiên A còn 1 giây thì khách bấm Tiếp tục chơi; mode: public hoặc tailscale.
+        function resumeWithOneSecondLeft(mode) {
+            var end = Date.now() + 1000
+            page.reload()
+            answer("", {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}, 200)
+            click("resumeSession")
+            answer("resume", {status: "active", agent: "a", attempt: "id1", deadline: end, host: {agent_id: "a", connect_mode: mode}}, 200)
+        }
+        function reserveB() {
+            click("play0")
+            answer("reserve", {status: "arming", agent: "b", name: "Máy B", minutes: 30, attempt: "id2", deadline: 0}, 200)
+            compare(page.session, "arming")
+        }
+        readonly property var stateB: ({status: "available", agent: "b", name: "Máy B", minutes: 30, trial: "available",
+                                        offers: [{agent: "b", name: "Máy B", minutes: 30, price: 15000, gpu: "RTX", ram_mb: 32768, rtt_ms: 18}]})
+        function test_lateWorkOfAnExpiredSessionDoesNotCancelTheNext_data() {
+            return [{tag: "Tailscale báo lỗi", mode: "tailscale"}, {tag: "đang tìm PC", mode: "public"}]
+        }
+        function test_lateWorkOfAnExpiredSessionDoesNotCancelTheNext(data) {
+            ComputerManager.model.row = -1
+            resumeWithOneSecondLeft(data.mode)
+            tryCompare(page, "session", "expired", 4000)
+            click("leaveEnded")
+            answer("", stateB, 200)
+            reserveB()
+            ComputerManager.model.row = 0
+            ComputerManager.model.pairable = false
+            if (data.mode === "tailscale")
+                ComputerManager.cloudTailscaleSetupFinished("a", "Tailscale lỗi")
+            wait(700)
+            compare(api.requests.filter(function(r) { return r.action === "cancel" }).length, 0)
+            compare(page.session, "arming")
+        }
+        function test_latePairingOfAnExpiredSessionOpensNothing() {
+            resumeWithOneSecondLeft("public")
+            tryCompare(page, "session", "expired", 4000)
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(root.pushed.length, 0)
+            compare(page.view, "ended")
+        }
+        // Hủy lúc đang thiết lập Tailscale thì lượt đó vẫn chạy nốt: máy giữ sau phải đợi, không được báo lỗi rồi hủy.
+        function test_nextRentalWaitsForTheRunningNetworkSetup_data() {
+            return [{tag: "xong", error: ""}, {tag: "lỗi", error: "Không lấy được khóa"}, {tag: "hỏi chuyển mạng", ask: true}]
+        }
+        function test_nextRentalWaitsForTheRunningNetworkSetup(data) {
+            reserve()
+            answerPoll({status: "pending", agent: "a", attempt: "id1", deadline: 0, host: host()}, 200)
+            compare(ComputerManager.setups, 1)
+            click("cancelConnect")
+            answer("cancel", {status: "cleanup", agent: "a", name: "Máy A", attempt: "id1", deadline: 0}, 200)
+            page.reload()
+            answer("", stateB, 200)
+            reserveB()
+            answerPoll({status: "pending", agent: "b", attempt: "id2", deadline: 0, host: {agent_id: "b", connect_mode: "tailscale"}}, 200)
+            compare(ComputerManager.setups, 1, "lượt trước chưa xong thì chờ")
+            if (data.ask) ComputerManager.cloudTailscaleSwitchNeeded("a")
+            else ComputerManager.cloudTailscaleSetupFinished("a", data.error)
+            compare(ComputerManager.setups, 2, "lượt trước xong thì chạy lượt của máy mới")
+            ComputerManager.cloudTailscaleSetupFinished("b", "")
+            compare(api.last().action, "resume")
+            compare(api.last().attempt, "id2")
+        }
+
         function test_cancelReconnectKeepsRunningSession() {
             var end = Date.now() + 600000
             var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}

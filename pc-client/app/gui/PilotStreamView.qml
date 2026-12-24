@@ -231,9 +231,12 @@ PilotView {
         else
             api.request(action, credential, attempt, pcName)
     }
+    // Hết giờ thì việc kết nối đang dở không được chạy tiếp: nó sẽ hủy nhầm lần giữ máy sau.
+    onSessionChanged: if (session === "expired") stopConnecting()
     // Bỏ lần kết nối đang dở.
     function stopConnecting() {
         networkHost = null
+        networkQueued = false
         discovery.stop()
         discoveryLimit = 0
         launching.stop()
@@ -473,14 +476,26 @@ PilotView {
         reload()
     }
     property var networkHost: null
+    // App chỉ thiết lập Tailscale được từng lượt, và lượt đã bỏ vẫn chạy nốt. Lượt sau xếp hàng đợi nó xong.
+    property bool networkBusy: false
+    property bool networkQueued: false
+    // Một lượt vừa xong. Trả true nếu đó là lượt đã bỏ và lượt đang đợi được chạy thay.
+    function networkIdle() {
+        networkBusy = false
+        if (!networkQueued) return false
+        startNetworkSetup(false)
+        return true
+    }
     Connections {
         target: ComputerManager
         function onCloudTailscaleSwitchNeeded(agent) {
+            if (page.networkIdle()) return
             if (!page.networkHost || agent !== page.networkHost.agent_id)
                 return
             switchDialog.open()
         }
         function onCloudTailscaleSetupFinished(agent, error) {
+            if (page.networkIdle()) return
             if (!page.networkHost || agent !== page.networkHost.agent_id)
                 return
             page.networkHost = null
@@ -514,6 +529,9 @@ PilotView {
 
     function startNetworkSetup(allowSwitch) {
         connectStage = "network"
+        networkQueued = networkBusy
+        if (networkQueued) return
+        networkBusy = true
         ComputerManager.setupPilotTailscale(pcName, credential, attempt, allowSwitch)
     }
     function cancelNetworkSetup(message) {
