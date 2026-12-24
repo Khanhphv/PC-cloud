@@ -38,6 +38,7 @@ import { IssueHeadscaleKey } from './hosts/issue-headscale-key.use-case';
 import { probeSunshine } from './hosts/sunshine-tcp';
 import { UpdateHostStatus } from './hosts/update-host-status.use-case';
 import { requireApiToken } from './request-security';
+import { DocsController } from './docs/docs.controller';
 import { AdminController } from './operations/admin.controller';
 import { ToolsApiController } from './web/tools-api.controller';
 import { AdminSqlite } from './operations/admin-sqlite';
@@ -87,6 +88,7 @@ class AgentsController {
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
     PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, ToolsApiController, SpaController,
     DownloadsController, PaymentsController, BillingApiController, TermsController, CrashController, HealthController,
+    DocsController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,

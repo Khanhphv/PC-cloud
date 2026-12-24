@@ -18,6 +18,7 @@
     "marked": "^18.4.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "swagger-ui-dist": "^5.36.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {
@@ -35,5 +36,8 @@
     "react-dom": "^19.3.1",
     "typescript": "~5.9.3",
     "vite": "^6.4.6"
+  },
+  "scarfSettings": {
+    "enabled": false
   }
 }

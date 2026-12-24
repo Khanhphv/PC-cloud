@@ -106,6 +106,12 @@ Khi tìm đường public, NestJS ưu tiên IP public quan sát được ở ser
 - **Bản phát hành:** server tự đọc GitHub Releases của `PC_CLOUD_RELEASE_REPO` (mặc định `Khanhphv/PC-cloud`, rỗng = tắt) 10 phút/lần, lấy tag `pc-agent-v*`/`pc-client-v*` cao nhất và chỉ nhận descriptor `*-release.json` có chữ ký Ed25519 hợp lệ (khóa mặc định là khóa công khai của repo, đổi bằng `PC_CLOUD_UPDATE_KEY`) và đúng phiên bản của tag; bản lỗi bị bỏ qua, giữ bản đã biết. `RELEASE_CATALOG` (file danh mục đã ký) vẫn ghi đè từng component. Link tải cố định: `/download/agent-setup` (bộ cài 1 chạm của chủ máy) và `/download/client` (MSI app PC Cloud). Đặt `TZ_OFFSET` để đổi múi giờ báo cáo mặc định UTC+7.
 - Route `/api/public/hosts*` của client thử nghiệm cũ mặc định tắt. Đặt `PC_CLOUD_LEGACY_PUBLIC=1` trong môi trường thử nghiệm cần hỗ trợ route cũ. API tải thông tin phát hành `/api/public/updates/:component` dùng riêng và luôn khả dụng.
 
+### Swagger
+
+Đăng nhập web bằng tài khoản quản trị rồi mở `/api/docs`. Trang mô tả toàn bộ API JSON và gọi thử được ngay; tài liệu OpenAPI 3.1 ở `/api/docs/openapi.json`. Người khác nhận 401/403, `API_TOKEN` cũng không mở được. **Nút Execute gọi API thật** bằng phiên quản trị của bạn, kể cả route tiền.
+
+Nội dung viết tay ở `src/docs/paths-*.ts` và `src/docs/schemas.ts`, vì controller tự kiểm body và tự ghi response nên `@nestjs/swagger` không suy ra được gì ngoài đường dẫn. Thêm, đổi hoặc xóa route thì sửa ở đó; `test/docs.test.ts` đỏ khi có route chưa mô tả, khai sai kiểu xác thực hoặc response GET khác schema. Body và mã lỗi không được máy kiểm, phải tự đối chiếu với code. Trang HTML không cần mô tả thì thêm vào `undocumented` trong test.
+
 ## Chạy container và chuẩn bị chuyển lưu lượng
 
 Từ thư mục gốc repo, tạo image staging và chạy với một volume riêng:
