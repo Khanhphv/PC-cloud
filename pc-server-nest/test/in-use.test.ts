@@ -20,6 +20,11 @@ test('a PC somebody is using at the desk is hidden from new renters but never fr
     assert.equal(await offers(), seen, why);
   }
 
+  // Đồng hồ PC nhảy lùi sau khi khởi động lại: mẫu mới nhận mới là mẫu đúng, dù giờ ghi trên đó cũ hơn.
+  measure(600);
+  s.db().prepare("INSERT INTO metrics(agent_id,ts,recv_at,raw,encoding,idle_sec) VALUES('host-1',?,?,'{}',0,0)").run(Math.floor(Date.now() / 1000) - 7 * 3600, Math.floor(Date.now() / 1000));
+  assert.equal(await offers(), 0, 'giờ PC chậm');
+
   measure(10);
   const refused = await s.reserve();
   assert.deepEqual([refused.status, refused.body], [409, 'host in use\n']);

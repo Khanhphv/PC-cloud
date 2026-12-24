@@ -30,7 +30,11 @@ func TestPilotRecoveryRetriesAfterHostSetup(t *testing.T) {
 		if left, err := readGuard(dir); err != nil || left != stuck {
 			t.Errorf("guard = %+v, %v", left, err)
 		}
-		if tries++; tries == 2 {
+		// Phải chạy sau lần kiểm tra của chính lượt này, để dọn được ngay khi Sunshine vừa được sửa.
+		if tries++; len(ob.q) != tries {
+			t.Errorf("attempt %d ran after %d host checks", tries, len(ob.q))
+		}
+		if tries == 2 {
 			cancel()
 		}
 		return context.DeadlineExceeded

@@ -96,7 +96,10 @@ export class PilotHosts {
   // Đang có người ngồi tại PC. Chỉ dùng khi cho thuê mới: lúc có khách thì chuột phím của khách cũng tính vào đây.
   // Không đo được (-1), chưa có hoặc số đo cũ thì không chặn.
   inUse(agent: string, now = Math.floor(Date.now() / 1000)): boolean {
-    const row = this.db.prepare('SELECT idle_sec, recv_at FROM metrics WHERE agent_id=? ORDER BY ts DESC, id DESC LIMIT 1').get(agent);
+    // Theo thứ tự nhận chứ không theo ts: đồng hồ PC có thể nhảy lùi. Chỉ dò các dòng mới nhất (60 giây của hơn 1000
+    // PC); dấu + ép SQLite đi theo id thay vì sắp xếp mọi số đo của PC đó.
+    const row = this.db.prepare(`SELECT idle_sec, recv_at FROM metrics
+      WHERE id>(SELECT max(id) FROM metrics)-5000 AND +agent_id=? ORDER BY id DESC LIMIT 1`).get(agent);
     const idle = Number(row?.idle_sec ?? -1);
     return idle >= 0 && idle < inUseSeconds && now - Number(row?.recv_at) <= idleFreshSeconds;
   }
@@ -134,13 +137,14 @@ export class PilotHosts {
   // chưa kích hoạt, tắt cho thuê. Nơi gọi thu hồi token + ngắt WebSocket.
   // Còn phiên thuê thì không gỡ. Riêng quản trị gỡ được PC bỏ dở việc dọn (hỏng hẳn, cài lại Windows, chủ máy bỏ mặc):
   // không thì lease kẹt mãi và người thuê bị tính là đang giữ máy đó. PC đã gỡ không tự quay lại danh sách thuê, và
-  // host còn dữ liệu phiên cũ thì tự từ chối phiên mới tới khi dọn xong. 'cleanup' phải quá hạn phiên: trước đó host
-  // mất liên lạc với server có thể vẫn đang phục vụ khách. Tiền của phiên do RentalWatch chốt.
+  // host còn dữ liệu phiên cũ thì tự từ chối phiên mới tới khi dọn xong. Chưa 'dirty' thì phải quá hạn phiên: trước đó
+  // host mất liên lạc với server có thể vẫn đang phục vụ khách. Quá hạn thì phase nào cũng tính, vì chỉ agent đang
+  // kết nối mới làm lease chuyển sang 'cleanup'. Tiền của phiên do RentalWatch chốt.
   release(agent: string, owner?: string) {
     transaction(this.db, () => {
       const lease = this.db.prepare('SELECT attempt,phase,until_ms FROM pilot_leases WHERE agent=?').get(agent);
       if (lease) {
-        const abandoned = lease.phase === 'dirty' || (lease.phase === 'cleanup' && Number(lease.until_ms) <= Date.now());
+        const abandoned = lease.phase === 'dirty' || Number(lease.until_ms) <= Date.now();
         if (owner || !abandoned) throw new PilotError(409, 'PC đang có phiên thuê hoặc chờ xác nhận sạch', 'pc_has_session');
         this.db.prepare('DELETE FROM pilot_leases WHERE agent=?').run(agent);
         this.events.record(String(lease.attempt), agent, 'admin', 'release', 'quản trị gỡ PC khi chưa dọn xong');

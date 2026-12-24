@@ -33,7 +33,7 @@ export function PcDetails({ pc, scope, children }: { pc: Pc; scope: 'admin' | 'h
           {' '}· agent {pc.agent_version || '—'}
         </Text>
       </div>
-      <Callout tone={status.tone} title={status.label}>{group === 'ready' ? undefined : pcReason(pc, Date.now(), scope === 'host')}</Callout>
+      <Callout tone={status.tone} title={status.label}>{group === 'ready' && !pc.advice ? undefined : pcReason(pc, Date.now(), scope === 'host')}</Callout>
       <section>
         <div className="eyebrow">{t('panel.readiness')}</div>
         <dl className="checks">

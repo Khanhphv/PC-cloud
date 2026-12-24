@@ -31,6 +31,31 @@ test('an admin can remove a PC that never came back to clean up, which frees its
   assert.equal((await remove('host-3')).status, 409, 'PC đang có người giữ');
 });
 
+test('a PC that died in the middle of a session can be removed once its time is up', async (t) => {
+  const s = await server(t, { pcs: ['host-1', 'host-2'], openSignup: true });
+  s.db().prepare('INSERT INTO pilot_admins(discord) VALUES(?) ON CONFLICT DO NOTHING').run(adminId);
+  const remove = (agent: string) => s.web(adminId)('/admin/pcs/' + agent, undefined, 'DELETE');
+  const attempt = await s.play();
+  s.rewind(attempt, 20);
+  assert.equal((await remove('host-1')).status, 409, 'còn giờ thì host có thể vẫn đang phục vụ khách');
+  s.rewind(attempt, 60, 60);
+  s.tick();
+  const { status, charged } = s.row(attempt);
+  assert.equal(status, 'settled');
+  assert.equal(s.lease()!.phase, 'running', 'agent mất rồi thì không ai chuyển lease sang dọn');
+  assert.equal((await remove('host-1')).status, 200);
+  s.tick();
+  assert.equal(s.row(attempt).charged, charged);
+
+  // Lượt thử miễn phí kẹt ở PC chết lúc chờ hình: gỡ PC xong thì dùng được ở máy khác.
+  assert.equal((await s.renter('/session/reserve?agent=host-2')).status, 200);
+  s.ack('host-2');
+  s.db().prepare('UPDATE pilot_leases SET until_ms=1').run();
+  s.db().prepare('UPDATE pilot_sessions SET wait_until=1 WHERE deadline=0').run();
+  assert.equal((await remove('host-2')).status, 200);
+  assert.equal((await s.renter('/session?catalog=1', 'GET')).body.trial, 'available');
+});
+
 test('removing a PC mid-cleanup still settles the paid session that ran on it', async (t) => {
   const s = await server(t);
   const attempt = await s.play();

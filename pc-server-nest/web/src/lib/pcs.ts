@@ -48,7 +48,7 @@ export function countGroups(pcs: PcState[]): Record<PcGroup, number> {
 
 // Bỏ dở việc dọn: quản trị gỡ được PC (cùng điều kiện với PilotHosts.release).
 export function abandoned(lease: { phase: string; until: number }, now: number): boolean {
-  return lease.phase === 'dirty' || (lease.phase === 'cleanup' && lease.until <= now);
+  return lease.phase === 'dirty' || lease.until <= now;
 }
 
 // PC cần người xử lý: lỗi hoặc chờ dọn (số cạnh menu Đội máy).

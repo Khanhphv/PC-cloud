@@ -60,4 +60,5 @@ Theo [kế hoạch pilot](pc-cloud-pilot-plan.md). Ô đã tích ở phần tri�
 - [ ] V02 · Chạy UT mới và toàn suite cho từng module trên bản code cuối; ghi lệnh và kết quả.
 - [ ] V03 · Xác nhận kết quả CI Linux và Windows trên cùng bản build.
 - [ ] V04 · Đo trên hai mạng thật: đúng Desktop, hình đầu, ngắt khi dừng agent và từ chối ghép nối cũ. Ghi timeout, ngưỡng heartbeat và sai số đã thống nhất.
+- [ ] V04b · Chuyển phiên giữa hai thiết bị và ẩn PC khi chủ máy đang dùng, theo bước 6 và 7 của [phiếu đo](pilot-windows-run.md). Code xong 2026-12-24, cần bản agent và app mới.
 - [ ] V05 · Chạy các ca còn lại trong mục 7 của kế hoạch với một quản trị, một chủ máy, hai người thuê; ghi kết quả bàn giao và phục hồi sau lỗi.
