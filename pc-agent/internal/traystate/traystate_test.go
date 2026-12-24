@@ -90,6 +90,27 @@ func TestComposeMergesServerStatus(t *testing.T) {
 	}
 }
 
+// Vừa bật máy: Sunshine có thể chưa lên nên server báo "Cần xử lý", agent thì chưa kiểm tra xong.
+// Chờ kết quả lần kiểm tra đầu thay vì báo lỗi rồi báo sẵn sàng ngay sau đó.
+func TestComposeWaitsForFirstHostCheck(t *testing.T) {
+	notReady := ServerStatus{Status: "Cần xử lý", Advice: "Kiểm tra Sunshine", Account: "owner#1"}
+	if st := Compose(Inputs{Pilot: true, Conn: ConnConnected, Server: &notReady}); st.Level != LevelChecking || st.Advice != "" {
+		t.Fatalf("chưa kiểm tra xong: %+v", st)
+	}
+	if st := Compose(Inputs{Pilot: true, Conn: ConnConnected, Host: healthyHost(), Server: &notReady}); st.Level != LevelAttention {
+		t.Fatalf("kiểm tra xong mà server vẫn báo lỗi thì phải hiện: %+v", st)
+	}
+	// Việc chủ máy phải làm, không phụ thuộc Sunshine: hiện ngay.
+	unlinked, dirty := notReady, notReady
+	unlinked.Account = ""
+	dirty.Phase = "dirty"
+	for _, s := range []ServerStatus{unlinked, dirty} {
+		if st := Compose(Inputs{Pilot: true, Conn: ConnConnected, Server: &s}); st.Level != LevelAttention {
+			t.Errorf("phải hiện ngay: %+v", st)
+		}
+	}
+}
+
 func TestChecks(t *testing.T) {
 	st := Compose(Inputs{Conn: ConnConnected})
 	if c := check(t, st, "sunshine"); c.Level != CheckPending {

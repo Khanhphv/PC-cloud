@@ -51,23 +51,27 @@ func hasUniqueDesktop(raw []byte) bool {
 }
 
 // Probe only the local API and GameStream identity. Installation runs independently.
+//
+// Không lấy m.mu: Ensure giữ khóa này lâu (quét firewall, Tailscale, cài đặt) mà health phải phản
+// ánh Sunshine, không phải việc agent đang bận. Chỉ đọc nên không ghi lại creds nạp từ file: ghi
+// có thể đè lên lúc configure đang bỏ tài khoản cũ để tạo lại.
 func (m *Manager) Health(ctx context.Context) Health {
-	if !m.mu.TryLock() {
-		return Health{}
+	c := m.creds.Load()
+	if c == nil && m.cfg.Mode != "off" {
+		c = m.loadCreds()
 	}
-	defer m.mu.Unlock()
-	uuid, gate, port, ok := m.serverInfo(ctx)
+	uuid, gate, port, ok := m.serverInfo(ctx, c)
 	if !ok {
 		return Health{}
 	}
-	appStatus, apps, appErr := m.api(ctx, "GET", "/api/apps", nil)
+	appStatus, apps, appErr := m.apiAs(ctx, c, "GET", "/api/apps", nil)
 	return Health{UUID: uuid, PilotLeaseGate: gate, Port: port, APIOK: true, Desktop: appErr == nil && appStatus == 200 && hasUniqueDesktop(apps)}
 }
 
 // serverInfo: API quản trị Sunshine đăng nhập được (ok) + uuid/cổng kiểm hạn từ /serverinfo
-// (cổng HTTP GameStream). Gọi khi đã giữ m.mu.
-func (m *Manager) serverInfo(ctx context.Context) (uuid string, gate bool, port int, ok bool) {
-	if m.creds == nil {
+// (cổng HTTP GameStream). Không cần giữ m.mu.
+func (m *Manager) serverInfo(ctx context.Context, c *creds) (uuid string, gate bool, port int, ok bool) {
+	if c == nil {
 		return "", false, 0, false
 	}
 	base := m.baseURL()
@@ -75,7 +79,7 @@ func (m *Manager) serverInfo(ctx context.Context) (uuid string, gate bool, port 
 	if err != nil || web <= 1 || web > 65535 {
 		return "", false, 0, false
 	}
-	status, _, err := m.api(ctx, "GET", "/api/config", nil)
+	status, _, err := m.apiAs(ctx, c, "GET", "/api/config", nil)
 	if err != nil || status != 200 {
 		return "", false, 0, false
 	}

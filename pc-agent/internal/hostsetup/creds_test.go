@@ -13,9 +13,9 @@ func TestLogCredsUsesConfiguredLogger(t *testing.T) {
 	var buf bytes.Buffer
 	credsLog := log.New(&buf, "", 0)
 	m := &Manager{
-		cfg:   Config{ShowCreds: true, CredsLog: credsLog, Dir: "."},
-		creds: &creds{User: "pcagent", Pass: "secret123"},
+		cfg: Config{ShowCreds: true, CredsLog: credsLog, Dir: "."},
 	}
+	m.creds.Store(&creds{User: "pcagent", Pass: "secret123"})
 	m.logCreds(47989)
 	if !bytes.Contains(buf.Bytes(), []byte("pass=secret123")) {
 		t.Fatalf("mật khẩu không được ghi qua CredsLog: %q", buf.String())
@@ -27,9 +27,9 @@ func TestLogCredsRespectsShowCreds(t *testing.T) {
 	var buf bytes.Buffer
 	credsLog := log.New(&buf, "", 0)
 	m := &Manager{
-		cfg:   Config{ShowCreds: false, CredsLog: credsLog, Dir: "."},
-		creds: &creds{User: "pcagent", Pass: "secret123"},
+		cfg: Config{ShowCreds: false, CredsLog: credsLog, Dir: "."},
 	}
+	m.creds.Store(&creds{User: "pcagent", Pass: "secret123"})
 	m.logCreds(47989)
 	if buf.Len() != 0 {
 		t.Fatalf("không được ghi gì khi ShowCreds=false, được: %q", buf.String())

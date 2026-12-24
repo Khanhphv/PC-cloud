@@ -83,9 +83,10 @@ type Config struct {
 }
 
 type Manager struct {
-	cfg         Config
-	mu          sync.Mutex
-	creds       *creds
+	cfg Config
+	mu  sync.Mutex
+	// creds: chỉ ghi khi giữ m.mu. Atomic để Health đọc được trong lúc Ensure giữ m.mu lâu.
+	creds       atomic.Pointer[creds]
 	credsLogged *creds    // creds đã in ra log gần nhất, để chỉ in lại khi đổi
 	upgradeAt   time.Time // lần gần nhất thử nâng cấp Sunshine, để không cài lại liên tục khi lỗi
 	// pilotLinked: server báo PC đã liên kết tài khoản chủ máy (pilot.status có account). Chỉ
@@ -320,7 +321,7 @@ func pilotUpgradeAction(apiOK, gate, linked, digestPinned bool, tries int, last,
 // Không có cổng thì server không cấp lượt pilot cho máy này (PilotLeaseGate=false). Cài đè
 // restart service nên stream đang chạy (nếu có) bị ngắt.
 func (m *Manager) upgradeIfUnpatched(ctx context.Context) error {
-	_, gate, _, ok := m.serverInfo(ctx)
+	_, gate, _, ok := m.serverInfo(ctx, m.creds.Load())
 	switch pilotUpgradeAction(ok, gate, m.pilotLinked.Load(), m.cfg.SunshineMSI != DefaultSunshineMSI || validSHA256(m.cfg.SunshineSHA256),
 		m.pilotTries, m.lastUpgrade(), time.Now()) {
 	case pilotNone:
@@ -341,7 +342,7 @@ func (m *Manager) upgradeIfUnpatched(ctx context.Context) error {
 	m.pilotErr = m.installSunshine(ctx)
 	if m.pilotErr == nil {
 		m.waitAPI(ctx, 40*time.Second)
-		if _, gate, _, ok := m.serverInfo(ctx); !ok || !gate {
+		if _, gate, _, ok := m.serverInfo(ctx, m.creds.Load()); !ok || !gate {
 			m.pilotErr = errors.New("cài xong nhưng Sunshine vẫn chưa quảng bá PcCloudLeaseGate, xem sunshine-install.log")
 		}
 	}
@@ -425,16 +426,13 @@ func (m *Manager) configure(ctx context.Context, host string) error {
 	needRestart := false
 
 	// 1) tài khoản quản trị
-	if m.creds == nil {
-		m.creds = m.loadCreds()
-	}
-	if m.creds != nil {
+	if m.currentCreds() != nil {
 		if code, _, _ := m.api(ctx, "GET", "/api/config", nil); code == http.StatusUnauthorized {
 			log.Println("sunshine: tài khoản đã lưu không còn đúng, tạo lại")
-			m.creds = nil
+			m.creds.Store(nil)
 		}
 	}
-	if m.creds == nil {
+	if m.creds.Load() == nil {
 		c := &creds{User: adminUser, Pass: randomPass(24)}
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		cmd := exec.CommandContext(cctx, exe, "--creds", c.User, c.Pass)
@@ -448,7 +446,7 @@ func (m *Manager) configure(ctx context.Context, host string) error {
 		if err := m.saveCreds(c); err != nil {
 			return fmt.Errorf("lưu tài khoản: %w", err)
 		}
-		m.creds = c
+		m.creds.Store(c)
 		needRestart = true
 		log.Println("sunshine: đã tạo tài khoản quản trị cho agent")
 	}
@@ -490,15 +488,16 @@ func (m *Manager) configure(ctx context.Context, host string) error {
 // log tập trung gửi lên server — cô lập theo đường ghi, xem Config.CredsLog) trên máy host, không
 // nằm trong HostStatus gửi lên server.
 func (m *Manager) logCreds(port int) {
-	if !m.cfg.ShowCreds || m.creds == nil || m.credsLogged == m.creds {
+	c := m.creds.Load()
+	if !m.cfg.ShowCreds || c == nil || m.credsLogged == c {
 		return
 	}
 	if port <= 0 {
 		port = defaultPort
 	}
 	m.cfg.CredsLog.Printf("sunshine: [DEV] tài khoản quản trị: user=%s pass=%s | web UI: https://localhost:%d (file mã hóa: %s)",
-		m.creds.User, m.creds.Pass, port+1, filepath.Join(m.cfg.Dir, credsFile))
-	m.credsLogged = m.creds
+		c.User, c.Pass, port+1, filepath.Join(m.cfg.Dir, credsFile))
+	m.credsLogged = c
 }
 
 func (m *Manager) waitAPI(ctx context.Context, max time.Duration) {
@@ -532,10 +531,7 @@ func (m *Manager) sunshineStatus(ctx context.Context) proto.SunshineStatus {
 		s.Error = "không tìm thấy service"
 		return s
 	}
-	if m.creds == nil {
-		m.creds = m.loadCreds()
-	}
-	if m.creds == nil {
+	if m.currentCreds() == nil {
 		s.Error = "agent chưa có tài khoản quản trị Sunshine"
 		return s
 	}
@@ -582,10 +578,7 @@ func (m *Manager) Pair(ctx context.Context, req proto.PairRequest) error {
 	if name == "" {
 		name = "pcagent-client"
 	}
-	if m.creds == nil {
-		m.creds = m.loadCreds()
-	}
-	if m.creds == nil {
+	if m.currentCreds() == nil {
 		return errors.New("agent chưa có tài khoản quản trị Sunshine")
 	}
 	payload := map[string]string{"pin": pin, "name": name}
@@ -691,7 +684,12 @@ func (m *Manager) baseURL() string {
 }
 
 func (m *Manager) api(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
-	if m.creds == nil {
+	return m.apiAs(ctx, m.creds.Load(), method, path, body)
+}
+
+// apiAs gọi API bằng đúng tài khoản c, không đọc trạng thái có thể đổi của Manager.
+func (m *Manager) apiAs(ctx context.Context, c *creds, method, path string, body []byte) (int, []byte, error) {
+	if c == nil {
 		return 0, nil, errors.New("chưa có tài khoản")
 	}
 	do := func(method, path string, body []byte, csrf string) (int, []byte, error) {
@@ -699,7 +697,7 @@ func (m *Manager) api(ctx context.Context, method, path string, body []byte) (in
 		if err != nil {
 			return 0, nil, err
 		}
-		req.SetBasicAuth(m.creds.User, m.creds.Pass)
+		req.SetBasicAuth(c.User, c.Pass)
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
@@ -813,6 +811,14 @@ func ensureConf(path string, want map[string]confRule) (bool, error) {
 }
 
 // ---------- lưu tài khoản (mã hóa DPAPI trên Windows) ----------
+
+// currentCreds: tài khoản đang dùng, chưa có trong bộ nhớ thì nạp từ file. Gọi khi đã giữ m.mu.
+func (m *Manager) currentCreds() *creds {
+	if m.creds.Load() == nil {
+		m.creds.Store(m.loadCreds())
+	}
+	return m.creds.Load()
+}
 
 func (m *Manager) loadCreds() *creds {
 	b, err := os.ReadFile(filepath.Join(m.cfg.Dir, credsFile))
