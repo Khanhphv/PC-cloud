@@ -73,6 +73,7 @@ PilotView {
         offers = []
         session = "none"
         attempt = ""
+        otherDevice = false
         liveAttempt = ""
         trial = ""
         wallet = null
@@ -187,6 +188,26 @@ PilotView {
         notice = ""
         catalog = "loading"
         send(attempt ? "resume" : "reserve")
+    }
+    // Nhận phiên từ thiết bị khác rồi vào luồng kết nối thường, hoặc kết thúc nó.
+    property bool endAfterTakeover: false
+    // Phiên vừa nhận về: host chỉ ngắt thiết bị cũ khi máy này ghép nối, nên phải ghép nối dù app nhớ là đã ghép.
+    property string repairFor: ""
+    onTakeoverRequested: function(thenEnd) {
+        endAfterTakeover = thenEnd
+        launchError = notice = ""
+        catalog = "loading"
+        send("takeover")
+    }
+    function tookOver() {
+        otherDevice = false
+        repairFor = attempt
+        if (endAfterTakeover) {
+            endRequested()
+            return
+        }
+        session = "connecting"
+        desktopRequested()
     }
     // Thao tác đang chờ trả lời. Các yêu cầu chạy song song, trả lời có thể về sai thứ tự: chỉ nhận
     // trả lời của thao tác mới nhất, nếu không app vẫn mở stream sau khi người thuê đã bấm Hủy.
@@ -316,7 +337,7 @@ PilotView {
             // Không có câu trả lời rõ ràng mà phiên vẫn còn giờ: giữ màn phiên để chơi tiếp hoặc kết thúc được.
             var unclear = status === 200 ? !state.status : [401, 402, 403, 409, 410].indexOf(status) < 0
             if (unclear && page.attempt && page.deadline > Date.now() &&
-                    (action === "" || action === "resume")) {
+                    (action === "" || action === "resume" || action === "takeover")) {
                 page.session = "disconnected"
                 page.catalog = "ready"
                 page.notice = qsTr("Mất kết nối tới PC Cloud, app đang thử lại. Phiên của bạn vẫn còn.")
@@ -364,6 +385,10 @@ PilotView {
                 page.catalog = status === 403 ? "signedOut" : "error"
                 return
             }
+            if (action === "takeover") {
+                page.tookOver()
+                return
+            }
             // Lần tải trước có thể đã ghi đè bằng "Không kết nối được": trả lại kết quả của thao tác (hoặc xoá).
             page.notice = page.launchError
             if (action && state.host && (page.session === "pending" || page.session === "disconnected") &&
@@ -398,6 +423,14 @@ PilotView {
             // Của tài khoản đăng nhập trước trên máy này: vẫn lưu, người đó đăng nhập lại thì gửi.
             foreignEnds = foreignEnds.concat([pendingEnd])
             pendingEnd = nextEnd()
+            reload()
+            return
+        }
+        if (status === 409 && state.error === "session on another device") {
+            // Phiên đã chuyển đi trước khi yêu cầu này tới nơi: không đóng phiên của thiết bị kia.
+            api.removePendingEnd(pendingEnd)
+            pendingEnd = nextEnd()
+            launchError = notice = ""
             reload()
             return
         }
@@ -526,6 +559,7 @@ PilotView {
             page.pairing = false
             ComputerManager.setPilotPair("", "")
             if (error) { page.notice = error; page.failLaunch(); return }
+            page.repairFor = ""
             page.launchDesktop()
         }
     }
@@ -541,7 +575,7 @@ PilotView {
             return
         }
         discoveryLimit = 0
-        if (!deadline || !computers.isPaired(row)) {
+        if (!deadline || repairFor === attempt || !computers.isPaired(row)) {
             ComputerManager.setPilotPair(credential, attempt)
             pairing = computers.pairComputerViaPcCloud(row, computers.generatePinString())
             if (pairing) {

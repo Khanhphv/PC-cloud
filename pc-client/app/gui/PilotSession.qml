@@ -44,7 +44,7 @@ Flickable {
                     Layout.fillWidth: true
                     spacing: 8
                     Label {
-                        text: root.ended ? qsTr("Phiên đã kết thúc") : root.running ? qsTr("Phiên của bạn · đã thoát stream") : qsTr("Phiên của bạn · chưa lên hình")
+                        text: root.ended ? qsTr("Phiên đã kết thúc") : root.app.otherDevice ? qsTr("Phiên của bạn · đang ở thiết bị khác") : root.running ? qsTr("Phiên của bạn · đã thoát stream") : qsTr("Phiên của bạn · chưa lên hình")
                         color: root.app.accent
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
@@ -66,6 +66,7 @@ Flickable {
                         objectName: "sessionText"
                         text: root.paidEnd ? root.app.receiptTitle + " · " + root.app.endedText(root.app.receipt) :
                               root.ended ? qsTr("Cảm ơn bạn đã dùng PC Cloud! Phiên trên %1 đã đóng.").arg(root.app.pcTitle) :
+                              root.app.otherDevice ? qsTr("Phiên này đang mở trên thiết bị khác dùng tài khoản của bạn. Mỗi phiên chỉ chơi được trên một thiết bị: chuyển sang đây thì thiết bị kia bị ngắt, giờ và tiền không đổi.") :
                               root.running && root.app.holding ? qsTr("Đang giữ máy và vẫn tính tiền theo phút. Không chơi nữa thì bấm Kết thúc phiên.") :
                               root.running && root.paid ? qsTr("Không chơi nữa thì bấm Kết thúc phiên để dừng tính tiền ngay. Không chọn gì thì phiên tự kết thúc sau khoảng 10 phút, và chỉ tính tiền tới lúc bạn thoát stream. Nếu chơi tiếp thì khoảng nghỉ vẫn tính tiền.") :
                               root.running ? qsTr("Giờ vẫn chạy khi bạn thoát stream. Quay lại trước khi hết giờ để chơi tiếp.") :
@@ -93,8 +94,17 @@ Flickable {
                     Layout.fillWidth: !root.wide
                     spacing: 8
                     Button {
+                        objectName: "takeOver"
+                        visible: !root.ended && root.app.otherDevice
+                        enabled: root.app.catalog === "ready"
+                        text: qsTr("Chuyển sang thiết bị này")
+                        highlighted: true
+                        Layout.fillWidth: true
+                        onClicked: root.app.takeoverRequested(false)
+                    }
+                    Button {
                         objectName: "resumeSession"
-                        visible: !root.ended
+                        visible: !root.ended && !root.app.otherDevice
                         enabled: root.app.catalog === "ready"
                         text: qsTr("Tiếp tục chơi")
                         highlighted: true
@@ -103,7 +113,7 @@ Flickable {
                     }
                     Button {
                         objectName: "holdSession"
-                        visible: root.paid && root.running && !root.app.holding
+                        visible: root.paid && root.running && !root.app.holding && !root.app.otherDevice
                         enabled: root.app.catalog === "ready"
                         text: qsTr("Giữ máy (vẫn tính tiền)")
                         Layout.fillWidth: true

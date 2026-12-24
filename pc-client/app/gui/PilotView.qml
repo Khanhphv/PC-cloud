@@ -85,6 +85,8 @@ Page {
     property bool serverBacked: false
     property var offers: []
     property string attempt: ""
+    // Thiết bị khác cùng tài khoản đang giữ phiên: phải chuyển sang đây mới chơi hoặc kết thúc được.
+    property bool otherDevice: false
     property string credential: ""
     signal discordRequested()
     signal discordCancelled()
@@ -92,6 +94,8 @@ Page {
     signal desktopRequested()
     signal logoutRequested()
     signal endRequested()
+    // thenEnd: nhận phiên về chỉ để kết thúc nó.
+    signal takeoverRequested(bool thenEnd)
     signal cancelRequested()
 
     // Hiển thị thẻ PC (hàm thuần để test).
@@ -267,6 +271,7 @@ Page {
             showReceipt(attempt, state.attempt === attempt && state.rental ? state.rental : null)
         if (state.trial !== undefined)
             trial = state.trial
+        otherDevice = false
         // Hết giờ thì giữ màn "Hết giờ thuê" tới khi người thuê bấm chọn máy khác, kể cả khi
         // server đã chuyển sang lượt còn lại ở PC khác.
         if (attempt !== "" && attempt === liveAttempt && deadline > 0 && deadline <= now &&
@@ -309,6 +314,11 @@ Page {
         if (["arming","committing","cleanup"].indexOf(state.status)>=0) session=state.status
         if (session === "disconnected")
             tick(now)
+        // Phiên ở thiết bị khác luôn dừng ở màn phiên: "arming" hay "committing" sẽ tự hỏi server mỗi giây.
+        if (state.other_device && ["arming", "pending", "committing", "disconnected"].indexOf(session) >= 0) {
+            otherDevice = true
+            session = "disconnected"
+        }
         return true
     }
 
@@ -529,9 +539,10 @@ Page {
         Label {
             width: parent.width
             wrapMode: Text.Wrap
-            text: pilot.rental ? qsTr("PC sẽ được trả ngay. Bạn chỉ trả tiền cho số phút đã dùng, phần còn lại về ví.") :
-                                 qsTr("PC sẽ được trả ngay, thời gian còn lại không giữ được.")
+            text: (pilot.otherDevice ? qsTr("Thiết bị đang chơi sẽ bị ngắt.") + " " : "") +
+                  (pilot.rental ? qsTr("PC sẽ được trả ngay. Bạn chỉ trả tiền cho số phút đã dùng, phần còn lại về ví.") :
+                                  qsTr("PC sẽ được trả ngay, thời gian còn lại không giữ được."))
         }
-        onAccepted: pilot.endRequested()
+        onAccepted: pilot.otherDevice ? pilot.takeoverRequested(true) : pilot.endRequested()
     }
 }

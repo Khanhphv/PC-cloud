@@ -376,6 +376,101 @@ Item {
         }
 
         // Hình đầu đã báo nhưng host mất mạng trước khi xác nhận hạn: không hủy được nữa, phải kết thúc được.
+        // ---- Phiên đang ở thiết bị khác cùng tài khoản ----
+        readonly property var elsewhere: ({error: "session on another device"})
+        function openElsewhere(extra) {
+            page.reload()
+            answer("", playing(Object.assign({other_device: true}, extra || {})), 200)
+            compare(page.view, "session")
+            verify(findChild(page, "takeOver").visible)
+            verify(!findChild(page, "resumeSession").visible)
+            verify(!findChild(page, "holdSession").visible)
+        }
+
+        function test_takeOverPairsAgainThenStreams() {
+            ComputerManager.model.paired = true   // máy này từng ghép nối, host đã xóa mà app chưa biết
+            openElsewhere()
+            verify(findChild(page, "sessionText").text.indexOf("thiết bị khác") > 0)
+            click("takeOver")
+            compare([api.last().action, api.last().attempt], ["takeover", "id1"])
+            answer("takeover", playing(), 200)
+            compare([api.last().action, api.last().attempt], ["resume", "id1"])
+            compare(page.view, "connect")
+            answer("resume", playing({host: {agent_id: "a", connect_mode: "public"}}), 200)
+            compare(ComputerManager.model.pairs, 1, "phải ghép nối lại để host ngắt thiết bị cũ")
+            compare(root.pushed.length, 0)
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(root.pushed.length, 1)
+            // Thoát stream rồi chơi tiếp: đã ghép nối ở lần này, không ghép lại.
+            page.streamClosed(page.deadline, true)
+            answer("", playing(), 200)
+            click("resumeSession")
+            answer("resume", playing({host: {agent_id: "a", connect_mode: "public"}}), 200)
+            compare(ComputerManager.model.pairs, 1)
+            compare(root.pushed.length, 2)
+        }
+
+        function test_waitingSessionElsewhereDoesNotPoll_data() {
+            return [{tag: "arming"}, {tag: "committing"}, {tag: "pending"}]
+        }
+        function test_waitingSessionElsewhereDoesNotPoll(data) {
+            openElsewhere({status: data.tag, deadline: 0, rental: null})
+            var sent = api.requests.length
+            wait(1200)
+            compare(api.requests.length, sent, "không hỏi liên tục vào lời từ chối")
+        }
+
+        function test_endFromAnotherDevice() {
+            openElsewhere()
+            click("endSession")
+            tryVerify(function() { return findChild(page, "endDialog").opened })
+            findChild(page, "endDialog").accept()
+            compare(api.last().action, "takeover")
+            compare(ComputerManager.pendingEnd, "", "chưa nhận được phiên thì chưa có gì để gửi lại")
+            answer("takeover", playing(), 200)
+            compare([api.last().action, api.last().attempt], ["end", "id1"])
+            answer("end", {status: "expired", agent: "a", attempt: "id1", deadline: 1, rental: rental({status: "settled", end_reason: "end"})}, 200)
+            compare(page.view, "ended")
+        }
+
+        function test_streamTakenByAnotherDevice() {
+            openSession()
+            page.streamClosed(page.deadline, true)
+            answer("", playing({other_device: true}), 200)
+            compare(page.view, "session")
+            verify(findChild(page, "takeOver").visible)
+            compare(page.notice, "")
+        }
+
+        function test_actionsRefusedAfterTheSessionMoved() {
+            // Bấm Tiếp tục chơi đúng lúc phiên vừa chuyển đi.
+            openSession()
+            click("resumeSession")
+            answer("resume", elsewhere, 409)
+            answer("", playing({other_device: true}), 200)
+            verify(findChild(page, "takeOver").visible)
+            compare(page.notice, "", "màn phiên đã nói rõ lý do")
+            // Kết thúc bấm lúc mất mạng, gửi lại khi phiên đã ở thiết bị khác: không đóng phiên của thiết bị đó.
+            openSession()
+            page.endRequested()
+            answer("end", {}, 0)
+            page.reload()
+            answer("end", elsewhere, 409)
+            compare(ComputerManager.pendingEnd, "")
+            compare(page.receiptAttempt, "", "phiên vẫn chạy nên chưa có biên nhận")
+            answer("", playing({other_device: true}), 200)
+            verify(findChild(page, "takeOver").visible)
+        }
+
+        function test_takeOverWithoutNetworkKeepsTheScreen() {
+            openElsewhere()
+            click("takeOver")
+            answer("takeover", {}, 0)
+            compare(page.view, "session")
+            verify(findChild(page, "takeOver").enabled)
+            verify(page.notice.length > 0)
+        }
+
         function test_committingCanBeEnded() {
             paidList(20000)
             page.rentOffer("a", 60)

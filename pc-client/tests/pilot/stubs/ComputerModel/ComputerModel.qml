@@ -7,8 +7,10 @@ QtObject {
     Component.onCompleted: ComputerManager.model = model
     function initialize(manager) {}
     function indexOfAgent(agent) { return 0 }
-    function isPaired(row) { return false }
+    property bool paired: false
+    property int pairs: 0
+    function isPaired(row) { return paired }
     function generatePinString() { return "1234" }
-    function pairComputerViaPcCloud(row, pin) { return true }
+    function pairComputerViaPcCloud(row, pin) { pairs++; return true }
     function createPilotDesktop(agent, deadline) { return {setPilotAttempt: function() {}} }
 }
