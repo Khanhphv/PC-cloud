@@ -25,6 +25,7 @@ const trayStatusDir = "pilot-status"
 type trayPublisher struct {
 	path           string
 	login, manage  string // chỉ có ở chế độ pilot
+	terms          string // trang Điều khoản sử dụng, cùng host
 	loginBase      string
 	mu             sync.Mutex
 	in             traystate.Inputs
@@ -51,6 +52,7 @@ func newTrayPublisher(dir, server, claim, agentID string) (*trayPublisher, error
 		p.login = base + "/pilot/connect#" + claim
 		p.loginBase = base + "/pilot/connect#"
 		p.manage = base + "/owner"
+		p.terms = base + "/terms"
 	}
 	return p, nil
 }
@@ -129,7 +131,7 @@ func (p *trayPublisher) run(ctx context.Context) {
 
 func (p *trayPublisher) writeLocked() {
 	st := traystate.Compose(p.in)
-	st.Login, st.Manage, st.Updated = p.login, p.manage, p.now().Unix()
+	st.Login, st.Manage, st.Terms, st.Updated = p.login, p.manage, p.terms, p.now().Unix()
 	err := writeTrayState(p.path, st)
 	msg := ""
 	if err != nil {

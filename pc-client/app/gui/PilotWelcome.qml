@@ -132,6 +132,18 @@ Flickable {
                     Layout.preferredHeight: 40
                     onClicked: root.app.serverBacked ? root.app.discordRequested() : root.app.login()
                 }
+                Label {
+                    objectName: "welcomeTerms"
+                    visible: !root.waiting
+                    text: qsTr("Khi đăng nhập, bạn đồng ý <a href=\"terms\">Điều khoản sử dụng</a> của PC Cloud.")
+                    textFormat: Text.StyledText
+                    color: "#9d9d9d"
+                    linkColor: root.app.accent
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                    onLinkActivated: root.app.openTerms()
+                }
                 RowLayout {
                     visible: root.waiting
                     Layout.fillWidth: true

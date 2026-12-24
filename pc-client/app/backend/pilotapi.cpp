@@ -219,6 +219,37 @@ void PilotApi::loadTopupQr(QString token, double amount)
     });
 }
 
+// Điều khoản sử dụng: server phát cùng nội dung cho web (/terms) và app. Không cần token, không cần HTTPS
+// (chỉ là văn bản công khai); QML so `version` với bản đã đồng ý để bắt đồng ý lại khi điều khoản đổi.
+void PilotApi::loadTerms()
+{
+    QNetworkRequest req(QUrl(PcCloudClient::serverUrl() + "/api/public/terms"));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    req.setTransferTimeout(8000);
+    auto reply = network->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        const auto terms = QJsonDocument::fromJson(reply->readAll()).object();
+        const int status = httpStatus(reply);
+        const bool ok = status == 200 && terms["version"].isString() && !terms["version"].toString().isEmpty() &&
+                terms["markdown"].isString() && !terms["markdown"].toString().isEmpty();
+        emit termsLoaded(ok ? terms.toVariantMap() : QVariantMap(), ok ? 200 : status == 200 ? 0 : status);
+        reply->deleteLater();
+    });
+}
+
+static const char* termsKey = "pccloud/termsAccepted";
+
+QString PilotApi::acceptedTerms() const
+{
+    return QSettings().value(termsKey).toString();
+}
+
+void PilotApi::rememberTerms(QString version)
+{
+    if (!version.isEmpty())
+        QSettings().setValue(termsKey, version);
+}
+
 static const char* pendingEndKey = "pccloud/pilotPendingEnds";
 
 QStringList PilotApi::pendingEnds() const

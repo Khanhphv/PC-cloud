@@ -71,7 +71,8 @@ func texts(items []menuItem) (all string, def uintptr) {
 
 func TestTrayMenuPutsTodoFirst(t *testing.T) {
 	off := false
-	base := traystate.State{AgentID: "pc 1", Account: "1", Login: "https://s.example/pilot/connect#ab", Manage: "https://s.example/owner"}
+	base := traystate.State{AgentID: "pc 1", Account: "1", Login: "https://s.example/pilot/connect#ab", Manage: "https://s.example/owner",
+		Terms: "https://s.example/terms"}
 	cases := []struct {
 		name  string
 		edit  func(*traystate.State)
@@ -92,16 +93,19 @@ func TestTrayMenuPutsTodoFirst(t *testing.T) {
 		if def != c.def || items[3].Text != c.first {
 			t.Errorf("%s: mặc định=%d, dòng đầu=%q", c.name, def, items[3].Text)
 		}
+		if strings.Count(all, "Điều khoản sử dụng") != 1 {
+			t.Errorf("%s: mục Điều khoản phải có đúng 1 lần trong Hỗ trợ: %s", c.name, all)
+		}
 		if strings.Count(all, "đăng nhập Discord")+strings.Count(all, "Đăng nhập lại Discord") != 1 {
 			t.Errorf("%s: mục đăng nhập phải có đúng 1 lần: %s", c.name, all)
 		}
 	}
 	// Chưa có dữ liệu agent hoặc link không an toàn: không có mục mở web.
 	bad := base
-	bad.Manage, bad.Login = "http://s.example/owner", ""
+	bad.Manage, bad.Login, bad.Terms = "http://s.example/owner", "", "http://s.example/terms"
 	for _, st := range []*traystate.State{nil, &bad} {
 		all, _ := texts(trayMenu(st, traystate.View{Level: traystate.ViewCleaning}))
-		if strings.Contains(all, "web") || strings.Contains(all, "quản lý") {
+		if strings.Contains(all, "web") || strings.Contains(all, "quản lý") || strings.Contains(all, "Điều khoản") {
 			t.Errorf("không được có mục mở web: %s", all)
 		}
 		for _, b := range dialogButtons(st, traystate.View{Level: traystate.ViewCleaning}) {

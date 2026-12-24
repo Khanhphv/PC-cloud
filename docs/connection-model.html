@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC Cloud — Mô hình kết nối</title>
+<meta name="claude:search" content="Sơ đồ kiến trúc kết nối của PC Cloud, nền tảng cho thuê máy tính chơi game từ xa. Trang gồm bốn hình vẽ: các thành phần và đường kết nối giữa PC host, VPS Singapore và máy khách; cách server chọn đường stream (IP public hay Tailscale); trình tự một phiên thuê từ giữ máy, ghép nối PIN tới hết hạn; bảng cổng và hostname. Dạng tài liệu kỹ thuật tĩnh, chỉ đọc.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --fg: #1d1d1f;
+    --bg: #ffffff;
+    --muted: #6b7280;
+    --line: #d4d4d8;
+    --card: #f6f6f7;
+    --accent: #ff5a1f;      /* cam PC Cloud */
+    --stream: #0f8a5f;      /* đường stream */
+    --control: #2563eb;     /* control-plane Tailscale */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fg: #e7e7ea;
+      --bg: #141416;
+      --muted: #9ca3af;
+      --line: #3f3f46;
+      --card: #1f1f23;
+      --stream: #34c38f;
+      --control: #60a5fa;
+    }
+  }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); }
+  body {
+    font: 15px/1.55 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    padding: 32px 20px 64px;
+  }
+  main { max-width: 1180px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; }
+  p.lead { color: var(--muted); margin: 0 0 8px; }
+  p { margin: 8px 0; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--card); padding: 1px 5px; border-radius: 4px; }
+  figure { margin: 14px 0 0; }
+  figure svg { display: block; max-width: 100%; height: auto; }
+  figcaption { color: var(--muted); font-size: 13.5px; margin-top: 10px; }
+  svg text { font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: currentColor; }
+  .box { fill: var(--card); stroke: var(--line); stroke-width: 1.2; }
+  .group { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 5 4; }
+  .caddy { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+  .t  { font-size: 13px; }
+  .ts { font-size: 11.5px; fill: var(--muted); }
+  .tb { font-size: 13.5px; font-weight: 600; }
+  .tg { font-size: 14px; font-weight: 700; }
+  .ln { stroke: currentColor; stroke-width: 1.4; fill: none; }
+  .ln-dash { stroke: currentColor; stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
+  .ln-stream { stroke: var(--stream); stroke-width: 3; fill: none; }
+  .ln-stream-dash { stroke: var(--stream); stroke-width: 2; fill: none; stroke-dasharray: 6 5; }
+  .ln-ctl { stroke: var(--control); stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
+  .lbl { font-size: 11.5px; }
+  .lbl-stream { font-size: 12px; font-weight: 600; fill: var(--stream); }
+  .lbl-ctl { font-size: 11.5px; fill: var(--control); }
+  .pill { fill: var(--bg); stroke: var(--line); stroke-width: 1; }
+  .decision { fill: var(--card); stroke: var(--accent); stroke-width: 1.4; }
+  .life { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 4 4; }
+  .act { fill: var(--card); stroke: var(--line); stroke-width: 1; }
+  .host-shade { fill: var(--accent); opacity: .07; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px 22px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 28px; height: 0; border-top: 3px solid currentColor; vertical-align: middle; margin-right: 8px; }
+  .legend .s::before { border-color: var(--stream); }
+  .legend .c::before { border-color: var(--control); border-top-style: dashed; }
+  .legend .n::before { border-color: var(--fg); border-top-width: 1.5px; }
+  .legend .d::before { border-color: var(--fg); border-top-width: 1.5px; border-top-style: dashed; }
+</style>
+</head>
+<body>
+<main>
+<h1>PC Cloud — Mô hình kết nối</h1>
+<p class="lead">Vẽ theo code tại <code>main</code> ngày 2026-12-23: <code>pc-agent</code>, <code>pc-server-nest</code>, <code>pc-client</code>, <code>pc-server/headscale</code>. Server chỉ điều phối; stream game đi thẳng giữa máy khách và PC host.</p>
+
+<div class="legend">
+  <span class="s">Stream Moonlight ↔ Sunshine (không qua server)</span>
+  <span class="c">Control-plane Tailscale (Headscale, STUN, DERP)</span>
+  <span class="n">HTTPS / WebSocket tới server</span>
+  <span class="d">Lệnh / kiểm tra ngược từ server</span>
+</div>
+
+<h2>1. Ai nối với ai</h2>
+<figure>
+<svg viewBox="0 0 1400 800" role="img" aria-label="Ba cụm: PC host Windows bên trái, VPS Singapore ở giữa với Caddy là khung bao, máy khách bên phải. Tray, agent và app khách đều tự gọi HTTPS hoặc WebSocket vào Caddy rồi tới pc-server-nest; Tailscale ở hai đầu đăng ký với Headscale và dùng derper làm STUN hoặc relay; server chỉ gọi ngược một thứ là probe TCP cổng Sunshine; stream Moonlight đi thẳng từ app khách tới Sunshine trên host, không qua server.">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+    <marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--stream)"/>
+    </marker>
+    <marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--control)"/>
+    </marker>
+  </defs>
+
+  <!-- ===== PC host ===== -->
+  <rect class="group" x="20" y="60" width="280" height="630" rx="10"/>
+  <text class="tg" x="40" y="86">PC host (Windows + GPU NVIDIA)</text>
+
+  <rect class="box" x="40" y="105" width="240" height="70" rx="6"/>
+  <text class="tb" x="52" y="126">Tailscale client (MSI ghim SHA)</text>
+  <text class="ts" x="52" y="144">agent tự cài khi server bảo,</text>
+  <text class="ts" x="52" y="160">join Headscale bằng pre-auth key</text>
+
+  <rect class="box" x="40" y="285" width="240" height="70" rx="6"/>
+  <text class="tb" x="52" y="306">pc-cloud-tray.exe</text>
+  <text class="ts" x="52" y="324">quyền user thường · mở trình duyệt</text>
+  <text class="ts" x="52" y="340">đọc pilot-status/state.json</text>
+
+  <rect class="box" x="40" y="375" width="240" height="100" rx="6"/>
+  <text class="tb" x="52" y="396">pc-agent.exe (quyền cao nhất)</text>
+  <text class="ts" x="52" y="414">enroll → token 24h → WSS /ws</text>
+  <text class="ts" x="52" y="430">hello · metrics 15s · host.status 5m</text>
+  <text class="ts" x="52" y="446">host.health 8s · agent.log 2s</text>
+  <text class="ts" x="52" y="462">network: STUN + speedtest</text>
+
+  <!-- agent -> sunshine -->
+  <line class="ln" x1="80" y1="475" x2="80" y2="538" marker-end="url(#a)"/>
+  <text class="lbl" x="90" y="491">gọi 127.0.0.1:47990: /api/pin,</text>
+  <text class="lbl" x="90" y="505">unpair, apps/close</text>
+  <text class="lbl" x="90" y="519">sunshine.conf upnp · Firewall</text>
+  <text class="lbl" x="90" y="533">ghi pilot-guard.json (hạn thuê)</text>
+
+  <rect class="box" x="40" y="540" width="240" height="130" rx="6"/>
+  <text class="tb" x="52" y="561">Sunshine bản vá pilot</text>
+  <text class="ts" x="52" y="579">TCP 47984 · 47989 · 48010</text>
+  <text class="ts" x="52" y="595">UDP 47998–48000 · 48002 · 48010</text>
+  <text class="ts" x="52" y="611">web/API chỉ 127.0.0.1:47990</text>
+  <text class="ts" x="52" y="629">lease gate: đọc pilot-guard.json</text>
+  <text class="ts" x="52" y="645">mỗi kết nối, từ chối khi hết hạn,</text>
+  <text class="ts" x="52" y="661">chạy cả khi agent chết</text>
+
+  <!-- ===== VPS: khung = Caddy ===== -->
+  <rect class="caddy" x="560" y="60" width="360" height="555" rx="10"/>
+  <text class="tg" x="580" y="84">VPS Singapore · khung = Caddy :443</text>
+
+  <rect class="box" x="580" y="100" width="320" height="70" rx="6"/>
+  <text class="tb" x="592" y="121">Headscale (control-plane tự host)</text>
+  <text class="ts" x="592" y="139">headscale.pc-gaming.cloud · chỉ trao đổi key/IP</text>
+  <text class="ts" x="592" y="155">pre-auth key do Nest xin (POST /api/v1/preauthkey)</text>
+
+  <rect class="box" x="580" y="190" width="320" height="80" rx="6"/>
+  <text class="tb" x="592" y="211">derper — relay dự phòng</text>
+  <text class="ts" x="592" y="229">DERP: HTTP :3340 sau Caddy (derp.pc-gaming.cloud)</text>
+  <text class="ts" x="592" y="245">STUN 3478/udp đi thẳng, không qua Caddy</text>
+  <text class="ts" x="592" y="261">chỉ dùng khi 2 Tailscale không hole-punch được</text>
+
+  <rect class="box" x="580" y="300" width="320" height="230" rx="6"/>
+  <text class="tb" x="592" y="321">pc-server-nest :8080 (NestJS)</text>
+  <text class="ts" x="592" y="339">server.pc-gaming.cloud · chỉ Caddy gọi vào</text>
+  <text class="ts" x="592" y="357">WebSocket agent /ws</text>
+  <text class="ts" x="592" y="373">POST /api/v1/agents/enroll (token 24h)</text>
+  <text class="ts" x="592" y="389">API app khách /api/v1/* · /api/v1/pilot/*</text>
+  <text class="ts" x="592" y="405">web /api/web/* · SPA /app/ · /pilot/*</text>
+  <text class="ts" x="592" y="421">webhook SePay /api/v1/payments/sepay</text>
+  <text class="ts" x="592" y="441">SQLite data/pcdata.db</text>
+  <text class="ts" x="592" y="461">gọi ra: probe TCP, Headscale API, discord.com</text>
+
+  <text class="ts" x="580" y="585">Caddy gắn X-PC-Cloud-Peer (IP thật) · :8443 cho bản cũ</text>
+  <text class="ts" x="580" y="601">chỉ STUN 3478/udp đi thẳng vào derper, không qua Caddy</text>
+
+  <!-- ===== máy khách ===== -->
+  <rect class="group" x="1100" y="60" width="280" height="630" rx="10"/>
+  <text class="tg" x="1120" y="86">Máy khách (Windows)</text>
+
+  <rect class="box" x="1120" y="105" width="240" height="70" rx="6"/>
+  <text class="tb" x="1132" y="126">Tailscale client (tùy chọn)</text>
+  <text class="ts" x="1132" y="144">app tự cài + join khi host</text>
+  <text class="ts" x="1132" y="160">ở chế độ tailscale</text>
+
+  <rect class="box" x="1120" y="190" width="240" height="74" rx="6"/>
+  <text class="tb" x="1132" y="211">Trình duyệt hệ thống</text>
+  <text class="ts" x="1132" y="229">OAuth Discord (PKCE) → redirect về</text>
+  <text class="ts" x="1132" y="245">127.0.0.1:47831/discord/callback</text>
+
+  <rect class="box" x="1120" y="400" width="240" height="150" rx="6"/>
+  <text class="tb" x="1132" y="421">App PC Cloud (moonlight-qt)</text>
+  <text class="ts" x="1132" y="439">POST /api/v1/clients/enroll → token</text>
+  <text class="ts" x="1132" y="455">GET /hosts 10s · SSE /hosts/events</text>
+  <text class="ts" x="1132" y="471">/pilot/discord · /pilot/session/*</text>
+  <text class="ts" x="1132" y="487">/pilot/pair {pin} · …/headscale-key</text>
+  <text class="ts" x="1132" y="503">/clients/logs 10s (đều dưới /api/v1)</text>
+  <text class="ts" x="1132" y="523">Moonlight: pair + stream thẳng</text>
+  <text class="ts" x="1132" y="539">tới address server trả về</text>
+
+  <!-- browser -> app loopback -->
+  <line class="ln" x1="1240" y1="264" x2="1240" y2="398" marker-end="url(#a)"/>
+  <text class="lbl" x="1248" y="325">code + verifier</text>
+  <text class="lbl" x="1248" y="340">qua loopback</text>
+
+  <!-- ===== dây bên trái (host → VPS) ===== -->
+  <line class="ln-ctl" x1="280" y1="125" x2="558" y2="125" marker-end="url(#ac)"/>
+  <text class="lbl-ctl" x="290" y="117">đăng ký node: tailscale up --login-server</text>
+  <path class="ln-ctl" d="M280,155 L420,155 L420,230 L558,230" marker-end="url(#ac)"/>
+  <text class="lbl-ctl" x="290" y="169">STUN · relay</text>
+  <text class="lbl-ctl" x="290" y="183">khi không P2P</text>
+
+  <line class="ln" x1="280" y1="320" x2="558" y2="320" marker-end="url(#a)"/>
+  <text class="lbl" x="290" y="312">mở trình duyệt /pilot/connect#claim</text>
+  <text class="lbl" x="290" y="334">(chủ máy đăng nhập Discord → kích hoạt PC)</text>
+
+  <line class="ln" x1="280" y1="425" x2="558" y2="425" marker-end="url(#a)"/>
+  <text class="lbl" x="290" y="417">HTTPS enroll → token 24h → WSS /ws</text>
+  <text class="lbl" x="290" y="439">lệnh xuống: sunshine.pair · tailscale.setup</text>
+  <text class="lbl" x="290" y="453">pilot.lease · host.refresh · agent.update</text>
+
+  <path class="ln-dash" d="M580,500 L400,500 L400,600 L282,600" marker-end="url(#a)"/>
+  <text class="lbl" x="408" y="492">TCP probe :47989</text>
+  <text class="lbl" x="408" y="514">→ IP public của agent</text>
+  <text class="lbl" x="408" y="552">quyết định</text>
+  <text class="lbl" x="408" y="566">connect_mode</text>
+
+  <!-- ===== dây bên phải (máy khách → VPS) ===== -->
+  <line class="ln-ctl" x1="1120" y1="125" x2="922" y2="125" marker-end="url(#ac)"/>
+  <text class="lbl-ctl" x="932" y="117">đăng ký node (key server cấp)</text>
+  <path class="ln-ctl" d="M1120,155 L1000,155 L1000,230 L922,230" marker-end="url(#ac)"/>
+  <text class="lbl-ctl" x="1008" y="169">STUN · relay</text>
+  <text class="lbl-ctl" x="1008" y="183">khi không P2P</text>
+
+  <line class="ln" x1="1120" y1="450" x2="922" y2="450" marker-end="url(#a)"/>
+  <text class="lbl" x="932" y="442">HTTPS API /api/v1/*</text>
+  <text class="lbl" x="932" y="464">token thiết bị + token Discord</text>
+
+  <!-- ===== STREAM ===== -->
+  <path class="ln-stream" d="M160,670 L160,710 L1240,710 L1240,552" marker-start="url(#as)" marker-end="url(#as)"/>
+  <text class="lbl-stream" x="700" y="702" text-anchor="middle">STREAM MOONLIGHT ↔ SUNSHINE: đi thẳng, không qua server</text>
+  <text class="lbl" x="700" y="736" text-anchor="middle">(A) connect_mode = public: tới IP public của host, cổng mở nhờ UPnP (sunshine.conf) hoặc port-forward tay</text>
+  <text class="lbl" x="700" y="753" text-anchor="middle">(B) connect_mode = tailscale: tới IP 100.64.x.x của host; Tailscale thử P2P trực tiếp, thất bại (CGNAT) mới đi vòng qua derper</text>
+  <text class="lbl" x="700" y="776" text-anchor="middle">Mọi kết nối tới Sunshine bị bản vá kiểm pilot-guard.json: chỉ client đang có hạn thuê hợp lệ mới được pair/stream.</text>
+</svg>
+<figcaption>Hình 1. Ba cụm và các đường nối. Khung cam của VPS là Caddy: mọi HTTPS/WebSocket từ hai phía đều vào cổng 443 rồi được chia theo hostname tới Nest, Headscale hay derper. Mũi tên đen: thiết bị chủ động gọi ra. Nét đứt đen: điều duy nhất server gọi ngược (probe TCP cổng Sunshine); lệnh xuống agent đi trên WebSocket đã mở. Nét đứt xanh: control-plane Tailscale. Đường xanh lá: stream game, không qua VPS trừ khi phải relay qua derper.</figcaption>
+</figure>
+
+<h2>2. Server chọn đường kết nối như thế nào</h2>
+<p>Chạy mỗi lần agent gửi <code>host.status</code> (5 phút một lần, hoặc ngay khi có lệnh <code>host.refresh</code>). Mã: <code>pc-server-nest/src/hosts/update-host-status.use-case.ts</code>, <code>public-address.ts</code>, <code>sunshine-tcp.ts</code>.</p>
+<figure>
+<svg viewBox="0 0 1180 340" role="img" aria-label="Luồng quyết định: Sunshine có chạy không; nếu có, lấy IP public từ WebSocket hoặc STUN, probe TCP cổng Sunshine từ EC2; mở thì chế độ public, không thì nếu agent có IP Tailscale thì chế độ tailscale, không nữa thì none và server gửi lệnh cài Tailscale.">
+  <defs>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+
+  <rect class="box" x="20" y="120" width="170" height="60" rx="6"/>
+  <text class="tb" x="105" y="145" text-anchor="middle">host.status từ agent</text>
+  <text class="ts" x="105" y="163" text-anchor="middle">sunshine · tailscale.ip · firewall</text>
+
+  <line class="ln" x1="190" y1="150" x2="238" y2="150" marker-end="url(#b)"/>
+
+  <rect class="decision" x="240" y="115" width="150" height="70" rx="6"/>
+  <text class="tb" x="315" y="145" text-anchor="middle">Sunshine</text>
+  <text class="tb" x="315" y="163" text-anchor="middle">đang chạy?</text>
+
+  <line class="ln" x1="315" y1="185" x2="315" y2="268" marker-end="url(#b)"/>
+  <text class="lbl" x="322" y="230">không</text>
+  <rect class="box" x="230" y="270" width="170" height="44" rx="6"/>
+  <text class="t" x="315" y="291" text-anchor="middle">mode = none</text>
+  <text class="ts" x="315" y="306" text-anchor="middle">reason: "Sunshine chưa chạy"</text>
+
+  <line class="ln" x1="390" y1="150" x2="438" y2="150" marker-end="url(#b)"/>
+  <text class="lbl" x="400" y="142">có</text>
+
+  <rect class="box" x="440" y="100" width="220" height="100" rx="6"/>
+  <text class="tb" x="550" y="123" text-anchor="middle">Ứng viên IP public</text>
+  <text class="ts" x="550" y="141" text-anchor="middle">1) IP peer của WebSocket agent</text>
+  <text class="ts" x="550" y="156" text-anchor="middle">(X-PC-Cloud-Peer do Caddy gắn)</text>
+  <text class="ts" x="550" y="172" text-anchor="middle">2) không public → địa chỉ STUN</text>
+  <text class="ts" x="550" y="188" text-anchor="middle">loại 10/8, 100.64/10, 192.168/16</text>
+
+  <line class="ln" x1="660" y1="150" x2="708" y2="150" marker-end="url(#b)"/>
+
+  <rect class="decision" x="710" y="100" width="170" height="100" rx="6"/>
+  <text class="tb" x="795" y="130" text-anchor="middle">EC2 mở được TCP</text>
+  <text class="tb" x="795" y="148" text-anchor="middle">tới IP:port Sunshine?</text>
+  <text class="ts" x="795" y="168" text-anchor="middle">(mặc định 47989)</text>
+  <text class="ts" x="795" y="184" text-anchor="middle">probe từ Singapore</text>
+
+  <line class="ln" x1="880" y1="125" x2="958" y2="62" marker-end="url(#b)"/>
+  <text class="lbl" x="905" y="84">mở</text>
+  <rect class="box" x="960" y="30" width="200" height="58" rx="6"/>
+  <text class="tb" x="1060" y="53" text-anchor="middle">mode = public</text>
+  <text class="ts" x="1060" y="71" text-anchor="middle">address = IP public đó</text>
+
+  <line class="ln" x1="880" y1="170" x2="958" y2="170" marker-end="url(#b)"/>
+  <text class="lbl" x="900" y="162">đóng</text>
+
+  <rect class="decision" x="960" y="140" width="200" height="60" rx="6"/>
+  <text class="tb" x="1060" y="165" text-anchor="middle">agent có IP Tailscale?</text>
+  <text class="ts" x="1060" y="183" text-anchor="middle">(tailscale.ip trong host.status)</text>
+
+  <line class="ln" x1="1060" y1="200" x2="1060" y2="238" marker-end="url(#b)"/>
+  <text class="lbl" x="1068" y="224">có</text>
+  <rect class="box" x="960" y="240" width="200" height="44" rx="6"/>
+  <text class="tb" x="1060" y="261" text-anchor="middle">mode = tailscale</text>
+  <text class="ts" x="1060" y="277" text-anchor="middle">address = 100.64.x.x của host</text>
+
+  <path class="ln" d="M975,200 L975,222 L700,222 L700,268" marker-end="url(#b)"/>
+  <text class="lbl" x="820" y="215">không</text>
+  <rect class="box" x="560" y="270" width="280" height="50" rx="6"/>
+  <text class="tb" x="700" y="291" text-anchor="middle">mode = none → gửi tailscale.setup</text>
+  <text class="ts" x="700" y="308" text-anchor="middle">{auth_key từ Headscale, login_server} — trừ khi Firewall đang chặn</text>
+</svg>
+<figcaption>Hình 2. Thứ tự ưu tiên: IP public (UPnP/port-forward) trước, Tailscale sau. App khách chỉ thấy host có <code>host.health</code> trong 25 giây gần nhất và <code>connect_mode</code> là <code>public</code> hoặc <code>tailscale</code>. Khi về <code>none</code> mà Firewall không chặn, server tự ra lệnh cho agent cài Tailscale (MSI ghim SHA256) và join Headscale bằng pre-auth key server vừa xin.</figcaption>
+</figure>
+
+<h2>3. Một phiên thuê: từ giữ máy tới ngắt</h2>
+<p>Bốn bên tham gia. Server chỉ trung chuyển PIN và hạn thuê; stream và việc cắt phiên khi hết giờ xảy ra trên host. Mã: <code>src/pilot/pilot-client.controller.ts</code>, <code>src/agent-socket.ts</code>, <code>pc-agent/pilot_guard*.go</code>, <code>pc-agent/sunshine/pc_cloud_lease.h</code>.</p>
+<figure>
+<svg viewBox="0 0 1180 760" role="img" aria-label="Sơ đồ trình tự với bốn cột: app khách, server, agent, Sunshine. Khách đăng nhập Discord, giữ máy; server gửi hạn arming cho agent, agent ghi pilot-guard.json; nếu host dùng Tailscale khách xin key Headscale và join; khách gửi PIN qua server, server chuyển qua WebSocket, agent nhập PIN vào Sunshine; Moonlight stream thẳng tới Sunshine, Sunshine kiểm lease; khi có hình đầu khách báo server, server chốt hạn tuyệt đối gửi committing; hết giờ agent gỡ pair và đóng app, Sunshine từ chối kết nối mới kể cả khi agent chết.">
+  <defs>
+    <marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+    <marker id="cs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--stream)"/>
+    </marker>
+  </defs>
+
+  <!-- host shade -->
+  <rect class="host-shade" x="760" y="20" width="400" height="730" rx="10"/>
+  <text class="ts" x="960" y="38" text-anchor="middle">trên PC host</text>
+
+  <!-- lifeline headers -->
+  <rect class="box" x="70" y="48" width="200" height="40" rx="6"/>
+  <text class="tb" x="170" y="73" text-anchor="middle">App khách (Moonlight)</text>
+  <rect class="box" x="410" y="48" width="200" height="40" rx="6"/>
+  <text class="tb" x="510" y="73" text-anchor="middle">pc-server-nest</text>
+  <rect class="box" x="780" y="48" width="160" height="40" rx="6"/>
+  <text class="tb" x="860" y="73" text-anchor="middle">pc-agent</text>
+  <rect class="box" x="990" y="48" width="160" height="40" rx="6"/>
+  <text class="tb" x="1070" y="73" text-anchor="middle">Sunshine (bản vá)</text>
+
+  <line class="life" x1="170" y1="88" x2="170" y2="745"/>
+  <line class="life" x1="510" y1="88" x2="510" y2="745"/>
+  <line class="life" x1="860" y1="88" x2="860" y2="745"/>
+  <line class="life" x1="1070" y1="88" x2="1070" y2="745"/>
+
+  <!-- 1 login -->
+  <line class="ln" x1="170" y1="120" x2="508" y2="120" marker-end="url(#c)"/>
+  <text class="lbl" x="340" y="112" text-anchor="middle">1. POST /api/v1/pilot/discord {code, verifier} → token Discord</text>
+  <text class="ts" x="340" y="135" text-anchor="middle">(trước đó: trình duyệt OAuth PKCE, redirect về 127.0.0.1:47831)</text>
+
+  <!-- 2 reserve -->
+  <line class="ln" x1="170" y1="170" x2="508" y2="170" marker-end="url(#c)"/>
+  <text class="lbl" x="340" y="162" text-anchor="middle">2. POST /api/v1/pilot/session/reserve (giữ máy)</text>
+
+  <line class="ln-dash" x1="510" y1="200" x2="858" y2="200" marker-end="url(#c)"/>
+  <text class="lbl" x="684" y="192" text-anchor="middle">3. WS pilot.lease {phase: arming, hạn chờ hình}</text>
+
+  <line class="ln" x1="860" y1="230" x2="1068" y2="230" marker-end="url(#c)"/>
+  <text class="lbl" x="964" y="222" text-anchor="middle">4. ghi pilot-guard.json</text>
+  <line class="ln-dash" x1="858" y1="252" x2="512" y2="252" marker-end="url(#c)"/>
+  <text class="lbl" x="684" y="268" text-anchor="middle">pilot.lease-ack · host.health 8s (đồng bộ lease)</text>
+
+  <!-- 5 headscale (optional) -->
+  <rect class="pill" x="60" y="288" width="640" height="84" rx="8"/>
+  <text class="ts" x="72" y="305">Chỉ khi host có connect_mode = tailscale</text>
+  <line class="ln" x1="170" y1="330" x2="508" y2="330" marker-end="url(#c)"/>
+  <text class="lbl" x="340" y="322" text-anchor="middle">5. POST /api/v1/pilot/hosts/:id/headscale-key → {login_server, auth_key}</text>
+  <text class="ts" x="340" y="348" text-anchor="middle">app cài Tailscale (MSI ghim) nếu thiếu, rồi tailscale up --login-server …</text>
+  <text class="ts" x="340" y="363" text-anchor="middle">(hỏi trước nếu máy khách đang ở tailnet khác, không tự đè)</text>
+
+  <!-- 6 pair -->
+  <line class="ln" x1="170" y1="395" x2="508" y2="395" marker-end="url(#c)"/>
+  <text class="lbl" x="340" y="387" text-anchor="middle">6. POST /api/v1/pilot/pair {pin, attempt}</text>
+  <line class="ln-dash" x1="510" y1="420" x2="858" y2="420" marker-end="url(#c)"/>
+  <text class="lbl" x="684" y="412" text-anchor="middle">7. WS sunshine.pair {req_id, pin, name}</text>
+  <line class="ln" x1="860" y1="445" x2="1068" y2="445" marker-end="url(#c)"/>
+  <text class="lbl" x="964" y="437" text-anchor="middle">8. POST 127.0.0.1:47990/api/pin</text>
+  <text class="ts" x="964" y="461" text-anchor="middle">từ chối nếu không có lease sống</text>
+  <line class="ln-dash" x1="858" y1="478" x2="512" y2="478" marker-end="url(#c)"/>
+  <text class="lbl" x="684" y="470" text-anchor="middle">sunshine.pair.result → trả 200/4xx cho app</text>
+
+  <!-- 9 stream -->
+  <path class="ln-stream" d="M170,520 L1068,520" marker-end="url(#cs)"/>
+  <text class="lbl-stream" x="620" y="511" text-anchor="middle">9. Moonlight pair (HTTPS 47984) + stream (RTSP 48010, UDP 47998–48010) THẲNG tới address của host</text>
+  <text class="ts" x="1070" y="544" text-anchor="middle">lease gate: đọc pilot-guard.json,</text>
+  <text class="ts" x="1070" y="558" text-anchor="middle">chỉ cho đúng client đang thuê</text>
+
+  <!-- 10 frame -->
+  <line class="ln" x1="170" y1="585" x2="508" y2="585" marker-end="url(#c)"/>
+  <text class="lbl" x="340" y="577" text-anchor="middle">10. POST /api/v1/pilot/session/frame (hình đầu) · /alive định kỳ</text>
+  <line class="ln-dash" x1="510" y1="612" x2="858" y2="612" marker-end="url(#c)"/>
+  <text class="lbl" x="684" y="604" text-anchor="middle">11. WS pilot.lease {phase: committing, hạn tuyệt đối}</text>
+  <line class="ln" x1="860" y1="640" x2="1068" y2="640" marker-end="url(#c)"/>
+  <text class="lbl" x="964" y="632" text-anchor="middle">12. cập nhật pilot-guard.json</text>
+  <text class="ts" x="964" y="656" text-anchor="middle">+ Scheduled Task -pilot-expire đúng giờ hết hạn</text>
+
+  <!-- 13 expire -->
+  <line class="ln" x1="860" y1="700" x2="1068" y2="700" marker-end="url(#c)"/>
+  <text class="lbl" x="964" y="692" text-anchor="middle">13. hết hạn: /api/clients/unpair + /api/apps/close</text>
+  <text class="ts" x="964" y="716" text-anchor="middle">agent chết vẫn an toàn: Sunshine tự từ chối kết nối mới khi lease hết</text>
+  <line class="ln-dash" x1="858" y1="738" x2="512" y2="738" marker-end="url(#c)"/>
+  <text class="lbl" x="684" y="730" text-anchor="middle">host.health (desktop sạch?) · chủ máy xác nhận "dọn xong"</text>
+</svg>
+<figcaption>Hình 3. Server không bao giờ chạm vào stream: nó chỉ chuyển PIN và hạn thuê qua WebSocket đã có sẵn với agent. Hạn thuê nằm trên đĩa của host (<code>pilot-guard.json</code>) nên Sunshine bản vá tự thực thi được kể cả khi agent hoặc server mất kết nối.</figcaption>
+</figure>
+
+<h2>4. Cổng và hostname</h2>
+<table>
+<thead><tr><th>Ở đâu</th><th>Cổng / hostname</th><th>Dùng cho</th><th>Ai gọi vào</th></tr></thead>
+<tbody>
+<tr><td rowspan="6">VPS Singapore</td><td><code>443/tcp</code> Caddy</td><td>TLS cho 4 hostname: <code>pc-gaming.cloud</code> (landing), <code>server.pc-gaming.cloud</code> (API, WS, SPA), <code>headscale.pc-gaming.cloud</code>, <code>derp.pc-gaming.cloud</code></td><td>agent, app khách, trình duyệt, Tailscale client (control + DERP)</td></tr>
+<tr><td><code>8443/tcp</code> Caddy</td><td>Tương thích bản agent/client/node Tailscale cũ; bỏ khi hết bản cũ</td><td>bản cũ</td></tr>
+<tr><td><code>80/tcp</code></td><td>ACME xin cert</td><td>Let's Encrypt</td></tr>
+<tr><td><code>3478/udp</code> derper</td><td>STUN: Tailscale hai đầu tìm IP:port công khai để hole-punch</td><td>Tailscale client trên host và máy khách</td></tr>
+<tr><td><code>8080/tcp</code> nội bộ</td><td>pc-server-nest, chỉ Caddy gọi (<code>host.docker.internal</code>)</td><td>Caddy</td></tr>
+<tr><td><code>3340/tcp</code> nội bộ</td><td>derper plain HTTP, Caddy chuyển tiếp HTTP Upgrade <code>DERP</code></td><td>Caddy</td></tr>
+<tr><td rowspan="4">PC host</td><td><code>47984/tcp</code>, <code>47989/tcp</code>, <code>48010/tcp</code></td><td>Sunshine: HTTPS pair, HTTP, RTSP — agent mở Firewall, bật UPnP; server probe 47989 từ EC2</td><td>app khách (và server khi probe)</td></tr>
+<tr><td><code>47998–48000/udp</code>, <code>48002/udp</code>, <code>48010/udp</code></td><td>Sunshine: video, audio, control, mic</td><td>app khách</td></tr>
+<tr><td><code>127.0.0.1:47990</code></td><td>Web UI/API Sunshine, chỉ local: nhập PIN, unpair, đóng app</td><td>pc-agent</td></tr>
+<tr><td>UDP WireGuard của Tailscale</td><td>Đường hầm tới máy khách khi <code>connect_mode = tailscale</code></td><td>Tailscale máy khách</td></tr>
+<tr><td>Máy khách</td><td><code>127.0.0.1:47831</code></td><td>Loopback nhận redirect OAuth Discord của app PC Cloud</td><td>trình duyệt cùng máy</td></tr>
+<tr><td>Bên ngoài</td><td><code>discord.com</code></td><td>OAuth: trình duyệt tới trang cấp quyền; server đổi code lấy Discord ID (tray và web đăng nhập phía server, app khách dùng PKCE)</td><td>trình duyệt, server</td></tr>
+</tbody>
+</table>
+<p class="lead" style="margin-top:14px">Không còn token agent dùng chung: mỗi máy tự xin token 24h qua <code>POST /api/v1/agents/enroll</code>, chờ chủ máy đăng nhập Discord trên tray (<code>/pilot/connect#claim</code>). Agent, tray và app khách đều chỉ chủ động gọi ra; server không mở kết nối ngược nào ngoài probe TCP cổng Sunshine.</p>
+</main>
+</body>
+</html>

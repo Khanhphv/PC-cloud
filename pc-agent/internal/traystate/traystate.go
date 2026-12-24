@@ -118,7 +118,9 @@ type State struct {
 	Advice       string `json:"advice"`
 	Manage       string `json:"manage"`
 	Login        string `json:"login"`
-	Updated      int64  `json:"updated"`
+	// Terms: trang Điều khoản sử dụng trên web (server phục vụ /terms), chỉ có ở chế độ pilot.
+	Terms   string `json:"terms,omitempty"`
+	Updated int64  `json:"updated"`
 }
 
 // ServerStatus: payload lệnh `pilot.status` server gửi xuống (pc-server/pilot_web.go).

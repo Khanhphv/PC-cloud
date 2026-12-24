@@ -1,4 +1,4 @@
-import { Button, Group, Modal, NumberInput, Stack, Text } from '@mantine/core';
+import { Anchor, Button, Group, Modal, NumberInput, Stack, Text } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { formatVnd } from '../lib/format';
@@ -51,7 +51,7 @@ export function TopupModal({ onClose, onReceived }: { onClose: () => void; onRec
               </Group>
               <NumberInput label="Số tiền (đ)" autoFocus hideControls allowDecimal={false} allowNegative={false} thousandSeparator="." decimalSeparator=","
                 value={amount} onChange={setAmount} onPaste={pasteAmount(setAmount)} error={error} />
-              <Text c="dimmed" fz={13}>Tiền trong ví chỉ dùng để thuê máy, không rút ra được.</Text>
+              <Text c="dimmed" fz={13}>Tiền trong ví chỉ dùng để thuê máy, không rút ra được (<Anchor href="/terms" target="_blank" inherit>Điều khoản</Anchor>, mục 5).</Text>
               <Group justify="flex-end"><Button type="submit" disabled={!!error}>Tạo mã QR</Button></Group>
             </Stack>
           </form>

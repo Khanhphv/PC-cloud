@@ -64,6 +64,11 @@ function Split({ title, description, children }: { title: string; description: R
   );
 }
 
+// /terms là trang Nest render ngoài SPA: link thường, mở tab mới.
+function TermsNote({ action }: { action: string }) {
+  return <Text c="dimmed" fz={13} mt={4}>Khi {action}, bạn đồng ý <Anchor href="/terms" target="_blank" inherit>Điều khoản sử dụng</Anchor> của PC Cloud.</Text>;
+}
+
 // Nút tự nhận vai trò chủ máy (POST /host/join).
 export function JoinHost(props: { variant?: 'default' }) {
   const [busy, setBusy] = useState(false);
@@ -90,6 +95,7 @@ function ChooseRole() {
         <Title order={2} fz={18}>Cho thuê máy của tôi</Title>
         <Text c="dimmed" fz={13} mt={4} mb="sm">Có PC Windows + GPU NVIDIA? Cho người khác thuê chơi game từ xa khi bạn không dùng.</Text>
         <JoinHost />
+        <TermsNote action="cho thuê" />
       </Paper>
       <Paper withBorder radius="lg" p="md">
         <Title order={2} fz={18}>Thuê máy chơi game</Title>
@@ -112,6 +118,7 @@ export function LoginPage({ signedIn, noRoles }: { signedIn: boolean; noRoles: b
       {signedIn ? <Button component="a" href="/app/" size="md">Vào trang quản lý</Button> : (
         <>
           <Button component="a" href="/pilot/login" size="md" color="#16150f" rightSection={<Icon name="chevron" size={16} />}>Đăng nhập bằng Discord</Button>
+          <TermsNote action="đăng nhập" />
           <Divider label="HOẶC" />
           <Paper withBorder radius="lg" p="md">
             <UnstyledButton className={passwordOpen ? 'disclosure open' : 'disclosure'} aria-expanded={passwordOpen}

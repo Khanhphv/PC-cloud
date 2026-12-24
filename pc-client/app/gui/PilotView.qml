@@ -69,6 +69,19 @@ Page {
     signal topupRequested()
     signal qrRequested(double amount)
 
+    // ---- Điều khoản sử dụng ----
+    // Server gửi {version, effective, url, markdown}; null: chưa tải được. termsStatus: -1 đang tải/chưa có kết quả,
+    // 0 lỗi mạng hoặc dữ liệu sai, còn lại là mã HTTP. termsAccepted: phiên bản đã đồng ý trên máy này (QSettings).
+    property var terms: null
+    property int termsStatus: -1
+    property string termsAccepted: ""
+    // Phải đồng ý lại khi server có phiên bản khác bản đã đồng ý. Chưa tải được điều khoản thì không chặn:
+    // màn chào đã ghi "khi đăng nhập là đồng ý", và lỗi mạng của riêng trang điều khoản không được khóa người
+    // đã trả tiền.
+    readonly property bool needsTerms: serverBacked && terms !== null && !!terms.version && terms.version !== termsAccepted
+    signal termsRequested()
+    signal termsAgreed(string version)
+
     property bool serverBacked: false
     property var offers: []
     property string attempt: ""
@@ -317,6 +330,7 @@ Page {
         rentDialog.close()
         topupDialog.close()
         endDialog.close()
+        termsDialog.close()
     }
     // Đang hỏi có kết thúc không thì đừng mở stream đè lên.
     readonly property bool confirmingEnd: endDialog.visible
@@ -386,6 +400,33 @@ Page {
     function openRent(agent) {
         rentDialog.show(agent)
     }
+    function requestTerms() {
+        termsStatus = -1
+        termsRequested()
+    }
+    // Xem tự do (từ màn chào), không bắt đồng ý.
+    function openTerms() {
+        if (terms === null)
+            requestTerms()
+        termsDialog.show(false)
+    }
+    function acceptTerms() {
+        if (terms === null || !terms.version)
+            return
+        termsAccepted = terms.version
+        termsAgreed(terms.version)
+        termsDialog.close()
+    }
+    // Đã đăng nhập và đang ở danh sách máy mà điều khoản mới chưa đồng ý: hỏi ngay, trước khi chọn máy. Không đè
+    // lên phiên đang chạy hay đang kết nối (modal che mất nút Kết thúc/Vào lại trong khi tiền vẫn chạy): hỏi khi
+    // quay về danh sách máy.
+    function checkTerms() {
+        if (needsTerms && view === "offers" && (catalog === "ready" || catalog === "empty") && !termsDialog.visible)
+            termsDialog.show(true)
+    }
+    onNeedsTermsChanged: checkTerms()
+    onCatalogChanged: checkTerms()
+    onViewChanged: checkTerms()
     function openTopup(suggested) {
         rentDialog.close()
         topupDialog.show(suggested || 0)
@@ -473,6 +514,8 @@ Page {
     PilotConnect { app: pilot; anchors.fill: parent; visible: pilot.view === "connect" }
     PilotRent { id: rentDialog; app: pilot }
     PilotWallet { id: topupDialog; app: pilot }
+    // Đóng xong mới mở lại được (đang chạy hiệu ứng đóng thì open() bị bỏ qua): bản mới tới đúng lúc vừa đồng ý.
+    PilotTerms { id: termsDialog; app: pilot; onClosed: pilot.checkTerms() }
     PilotSession { app: pilot; anchors.fill: parent; visible: pilot.view === "session" || pilot.view === "ended" }
 
     Dialog {

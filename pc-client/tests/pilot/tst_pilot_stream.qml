@@ -700,5 +700,115 @@ Item {
             SystemProperties.maximumResolutionChanged()
             compare(page.checks.map(function(c) { return c.value }), ["Có", "1920×1080 · 144 Hz", "Chưa cắm · không bắt buộc"])
         }
+
+        // Điều khoản đổi phiên bản: phải bấm Đồng ý mới dùng tiếp; đã đồng ý thì không hỏi lại.
+        function test_termsMustBeAcceptedWhenVersionChanges() {
+            compare(api.termsLoads, 1, "mở app là tải điều khoản")
+            var dialog = findChild(page, "termsDialog")
+            verify(!dialog.opened, "chưa có điều khoản thì không chặn")
+            api.termsLoaded({version: "1.0", effective: "2026-12-23", url: "/terms", markdown: "# Điều khoản\n\nNội dung."}, 200)
+            tryVerify(function() { return dialog.opened })
+            verify(dialog.mustAccept)
+            verify(inDialog("termsDialog", "termsText").text.indexOf("Nội dung") >= 0)
+            inDialog("termsDialog", "termsAccept").clicked()
+            compare(ComputerManager.termsAccepted, "1.0", "ghi nhớ phiên bản đã đồng ý")
+            tryVerify(function() { return !dialog.opened })
+            api.termsLoaded({version: "1.0", markdown: "x"}, 200)
+            verify(!page.needsTerms)
+            wait(20)
+            verify(!dialog.opened, "cùng phiên bản thì không hỏi lại")
+            api.termsLoaded({version: "1.1", markdown: "y"}, 200)
+            tryVerify(function() { return dialog.opened }, 2000, "phiên bản mới thì hỏi lại")
+            inDialog("termsDialog", "termsLogout").clicked()
+            compare(api.extras[api.extras.length - 1][0], "logout")
+            compare(page.view, "welcome")
+            tryVerify(function() { return !dialog.opened })
+        }
+
+        function test_termsAcceptedBeforeOrUnavailableDoNotBlock() {
+            ComputerManager.reset()
+            ComputerManager.termsAccepted = "1.0"
+            page = createTemporaryObject(fixture, root)
+            api = ComputerManager.api
+            page.credential = "token"
+            page.login()
+            answer("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available"}, 200)
+            var dialog = findChild(page, "termsDialog")
+            api.termsLoaded({}, 0)
+            verify(!page.needsTerms)
+            wait(20)
+            verify(!dialog.opened, "lỗi mạng của trang điều khoản không khóa người thuê")
+            compare(page.view, "offers")
+            compare(api.termsLoads, 1)
+            page.reload()
+            answer("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available"}, 200)
+            compare(api.termsLoads, 2, "danh sách máy về được thì tải lại điều khoản")
+            api.termsLoaded({version: "1.0", markdown: "x"}, 200)
+            verify(!page.needsTerms, "đã đồng ý bản này từ trước")
+            wait(20)
+            verify(!dialog.opened)
+            page.reload()
+            answer("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available"}, 200)
+            compare(api.termsLoads, 2, "đã có điều khoản thì không tải lại mỗi lần làm mới")
+        }
+
+        // Điều khoản mới tới khi đang có phiên: không đè hộp thoại lên màn phiên, hỏi khi quay về danh sách máy.
+        function test_termsWaitUntilBackOnOfferList() {
+            ComputerManager.reset()
+            page = createTemporaryObject(fixture, root)
+            api = ComputerManager.api
+            page.credential = "token"
+            page.login()
+            answer("", {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: Date.now() + 600000, offers: []}, 200)
+            compare(page.view, "session")
+            var dialog = findChild(page, "termsDialog")
+            api.termsLoaded({version: "1.0", markdown: "x"}, 200)
+            verify(page.needsTerms)
+            wait(20)
+            verify(!dialog.opened, "màn phiên phải còn bấm được Kết thúc/Vào lại")
+            page.reload()
+            answer("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available"}, 200)
+            compare(page.view, "offers")
+            tryVerify(function() { return dialog.opened })
+            verify(dialog.mustAccept)
+            // Token hết hạn khi hộp thoại đang mở: về màn chào, hộp thoại đóng theo.
+            page.reload()
+            answer("", {}, 401)
+            compare(page.view, "welcome")
+            tryVerify(function() { return !dialog.opened })
+            verify(page.notice.indexOf("hết hạn") >= 0, "giữ câu báo hết hạn đăng nhập")
+        }
+
+        function test_termsCanBeReadFromWelcomeWithoutAccepting() {
+            ComputerManager.reset()
+            page = createTemporaryObject(fixture, root)
+            api = ComputerManager.api
+            compare(page.view, "welcome")
+            compare(api.termsLoads, 1)
+            var dialog = findChild(page, "termsDialog")
+            findChild(page, "welcomeTerms").linkActivated("terms")
+            tryVerify(function() { return dialog.opened })
+            verify(!dialog.mustAccept, "xem từ màn chào thì không bắt đồng ý")
+            verify(!inDialog("termsDialog", "termsAccept").visible)
+            verify(!inDialog("termsDialog", "termsRetry").visible, "đang tải thì chưa có Thử lại")
+            api.termsLoaded({}, 0)
+            tryVerify(function() { return inDialog("termsDialog", "termsRetry").visible }, 2000, "lỗi mạng phải có Thử lại")
+            inDialog("termsDialog", "termsRetry").clicked()
+            compare(api.termsLoads, 3, "mở xem khi chưa có (2) rồi Thử lại (3)")
+            verify(!inDialog("termsDialog", "termsRetry").visible, "đang tải lại")
+            api.termsLoaded({}, 503)
+            tryVerify(function() { return inDialog("termsDialog", "termsRetry").visible })
+            inDialog("termsDialog", "termsRetry").clicked()
+            api.termsLoaded({version: "1.0", markdown: "# A"}, 200)
+            verify(!inDialog("termsDialog", "termsRetry").visible)
+            inDialog("termsDialog", "termsClose").clicked()
+            tryVerify(function() { return !dialog.opened })
+            // Đăng nhập xong mới hỏi đồng ý.
+            page.credential = "token"
+            page.login()
+            answer("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available"}, 200)
+            tryVerify(function() { return dialog.opened })
+            verify(dialog.mustAccept)
+        }
     }
 }

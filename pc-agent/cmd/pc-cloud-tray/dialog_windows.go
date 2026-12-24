@@ -215,7 +215,7 @@ func taskDialogCallback(hwnd windows.HWND, notification uint32, wParam, lParam, 
 			setElement(hwnd, d, tdeFooter, msg)
 			d.lastRefresh = time.Now().Add(3 * time.Second) // giữ thông báo vài giây
 			return sFalse
-		case actFolder, actManage, actClean, actLogin:
+		case actFolder, actManage, actClean, actLogin, actTerms:
 			a.command(hwnd, wParam)
 			return sFalse
 		}

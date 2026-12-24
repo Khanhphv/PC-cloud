@@ -16,6 +16,7 @@ const (
 	actManage
 	actCopy
 	actFolder
+	actTerms
 	actExit
 )
 
@@ -51,6 +52,9 @@ func trayMenu(st *traystate.State, v traystate.View) []menuItem {
 		items = append(items, menuItem{ID: actManage, Text: "Mở trang quản lý PC"})
 	}
 	support := []menuItem{{ID: actCopy, Text: "Sao chép chẩn đoán"}, {ID: actFolder, Text: "Mở thư mục agent"}}
+	if st != nil && traystate.SafeLink(st.Terms) {
+		support = append(support, menuItem{ID: actTerms, Text: "Điều khoản sử dụng"})
+	}
 	if login && !st.NeedsLogin {
 		label := "Đăng nhập Discord"
 		if st.Account != "" {

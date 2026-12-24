@@ -32,12 +32,13 @@
 	import nest
 }
 
-# Trang giới thiệu: chỉ phục vụ tại chỗ đúng những gì trang này cần (trang /, bundle /app/assets/* vì
-# vite base /app/, số phiên bản /api/public/updates/*, cờ /api/web/info, link tải /download/*). Mọi
-# đường dẫn khác (web app /app/..., /pilot/*, /api/*, /ws, /admin/*) chuyển hướng sang PC_SERVER_DOMAIN
-# để cookie đăng nhập, state Discord và WebSocket agent chỉ nằm ở một host.
+# Trang giới thiệu: chỉ phục vụ tại chỗ đúng những gì trang này cần (trang /, điều khoản /terms và
+# /api/public/terms, bundle /app/assets/* vì vite base /app/, số phiên bản /api/public/updates/*, cờ
+# /api/web/info, link tải /download/*). Mọi đường dẫn khác (web app /app/..., /pilot/*, /api/*, /ws,
+# /admin/*) chuyển hướng sang PC_SERVER_DOMAIN để cookie đăng nhập, state Discord và WebSocket agent
+# chỉ nằm ở một host.
 {$PC_LANDING_DOMAIN:pc-gaming.cloud} {
-	@landing path / /app/assets/* /api/public/updates/* /api/web/info /download/*
+	@landing path / /terms /api/public/terms /app/assets/* /api/public/updates/* /api/web/info /download/*
 	handle @landing {
 		import nest
 	}

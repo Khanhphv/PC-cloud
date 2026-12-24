@@ -24,6 +24,11 @@ public:
     Q_INVOKABLE void loadWallet(QString token);
     Q_INVOKABLE void loadTopup(QString token);
     Q_INVOKABLE void loadTopupQr(QString token, double amount);
+    // Điều khoản sử dụng (công khai, không token): {version, effective, url, markdown}.
+    Q_INVOKABLE void loadTerms();
+    // Phiên bản điều khoản đã đồng ý trên máy này (QSettings); rỗng: chưa bao giờ.
+    Q_INVOKABLE QString acceptedTerms() const;
+    Q_INVOKABLE void rememberTerms(QString version);
     // Các phiên đã bấm Kết thúc hoặc Hủy mà server chưa trả lời: nhớ qua lần mở app sau để gửi lại.
     // Nhiều mã vì máy dùng chung có thể còn yêu cầu của tài khoản khác.
     Q_INVOKABLE QStringList pendingEnds() const;
@@ -50,6 +55,8 @@ signals:
     void topupLoaded(QVariantMap topup, int status);
     // source: data URL của ảnh, trống nếu không tải được.
     void topupQrLoaded(double amount, QString source);
+    // status 200 kèm terms hợp lệ; khác 200 (0: lỗi mạng hoặc dữ liệu sai dạng) thì terms rỗng.
+    void termsLoaded(QVariantMap terms, int status);
 private:
     void revokeLogin(const QString& token);
     void finishLogin(const QString& token, const QString& error);
