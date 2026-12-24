@@ -27,6 +27,7 @@ Phạm vi: giới hạn một thiết bị mỗi phiên, ẩn PC khi có ngườ
 | 12 | Thấp | App báo "Đã hủy" hoặc báo sai về tiền khi phiên đang ở thiết bị khác | Bỏ câu báo cũ, thêm câu đúng cho ca này |
 | 13 | Thấp | Thiết bị cũ được báo ghép nối thành công dù phiên vừa chuyển đi | Kiểm lại quyền sau khi PC trả lời |
 | 14 | Thấp | Đồng hồ PC nhảy lùi hoặc thiếu số đo thì đoán sai có người dùng máy hay không | Lấy số đo nhận sau cùng; thiếu thì coi là không biết |
+| 15 | Thấp | Hết giờ đúng lúc app chờ mở desktop: app không dừng chờ, có thể mở stream cho phiên đã hết hạn hoặc hủy luôn lần giữ máy kế tiếp | Hết giờ hoặc đã sang phiên khác thì dừng chờ |
 
 Ngoài ra đã sửa một test server chập chờn có từ trước (khoảng 7% số lần chạy).
 
@@ -44,4 +45,6 @@ Ngoài ra đã sửa một test server chập chờn có từ trước (khoảng
 
 ## Thứ tự phát hành
 
-App cũ không có nút chuyển thiết bị, nên khách đăng nhập lại khi đang có phiên có thể bị khóa khỏi phiên đó. Agent cũ không ngắt thiết bị cũ. Vì vậy: **agent, rồi app, rồi mới để server mới chạy**. Phát hành chạy theo tag nên gắn tag được ngay trên nhánh này, xong mới merge; merge `main` là server tự lên production trong vài phút. Agent và app mới chạy được với server đang có.
+App cũ không có nút chuyển thiết bị, nên khách đăng nhập lại khi đang có phiên có thể bị khóa khỏi phiên đó. Nếu bấm **Kết thúc** ở thiết bị thứ hai bằng app cũ thì app báo đã kết thúc, trong khi **phiên vẫn chạy và vẫn tính tiền**. Agent cũ không ngắt thiết bị cũ. Vì vậy: **agent, rồi app, rồi mới để server mới chạy**. Phát hành chạy theo tag nên gắn tag được ngay trên nhánh này, xong mới merge; merge `main` là server tự lên production trong vài phút. Agent và app mới chạy được với server đang có (mới đọc code, chưa chạy thử).
+
+Khi server mới lên, đặt bản app tối thiểu trong Công cụ server để nhắc khách nâng cấp. Ô "Cập nhật bắt buộc" vẫn đóng được nên app cũ không bị chặn hẳn.
