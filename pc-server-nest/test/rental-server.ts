@@ -22,6 +22,7 @@ export const price = 12_000; // 200 đ/phút
 export const renterId = '300000000000000000';
 export const otherId = '301000000000000000';
 export const ownerId = '200000000000000000';
+export const adminId = '100000000000000000';
 
 // Server thật có bật thanh toán, agent giả kết nối WebSocket, và các hàm tua thời gian của phiên thuê.
 // extra: thêm tuỳ chọn Settings (vd releaseCatalog/updateKey cho test cập nhật).
@@ -99,9 +100,9 @@ export async function server(t: TestContext, options: { payments?: boolean; open
   // Web với cookie phiên của một tài khoản; vai trò lấy từ DB như thật.
   const web = (discord: string) => {
     db().prepare('INSERT INTO pilot_web_sessions VALUES(?,?,unixepoch()+9999) ON CONFLICT DO NOTHING').run(createHash('sha256').update('web-' + discord).digest(), discord);
-    return async (path: string, body?: object) => {
+    return async (path: string, body?: object, method = body ? 'POST' : 'GET') => {
       const response = await fetch(await app.getUrl() + '/api/web' + path, {
-        method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+        method, body: body && JSON.stringify(body),
         headers: { ...secure, Cookie: '__Host-pc-web=web-' + discord, 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
       });
       const text = await response.text();

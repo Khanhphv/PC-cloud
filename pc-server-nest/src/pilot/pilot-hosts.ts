@@ -132,10 +132,18 @@ export class PilotHosts {
 
   // Gỡ PC khỏi chủ máy (chủ máy tự gỡ, hoặc quản trị khi owner undefined): PC về trạng thái
   // chưa kích hoạt, tắt cho thuê. Nơi gọi thu hồi token + ngắt WebSocket.
+  // Còn phiên thuê thì không gỡ. Riêng quản trị gỡ được PC bỏ dở việc dọn (hỏng hẳn, cài lại Windows, chủ máy bỏ mặc):
+  // không thì lease kẹt mãi và người thuê bị tính là đang giữ máy đó. PC đã gỡ không tự quay lại danh sách thuê, và
+  // host còn dữ liệu phiên cũ thì tự từ chối phiên mới tới khi dọn xong. 'cleanup' phải quá hạn phiên: trước đó host
+  // mất liên lạc với server có thể vẫn đang phục vụ khách. Tiền của phiên do RentalWatch chốt.
   release(agent: string, owner?: string) {
     transaction(this.db, () => {
-      if (this.db.prepare('SELECT 1 FROM pilot_leases WHERE agent=?').get(agent)) {
-        throw new PilotError(409, 'PC đang có phiên thuê hoặc chờ xác nhận sạch', 'pc_has_session');
+      const lease = this.db.prepare('SELECT attempt,phase,until_ms FROM pilot_leases WHERE agent=?').get(agent);
+      if (lease) {
+        const abandoned = lease.phase === 'dirty' || (lease.phase === 'cleanup' && Number(lease.until_ms) <= Date.now());
+        if (owner || !abandoned) throw new PilotError(409, 'PC đang có phiên thuê hoặc chờ xác nhận sạch', 'pc_has_session');
+        this.db.prepare('DELETE FROM pilot_leases WHERE agent=?').run(agent);
+        this.events.record(String(lease.attempt), agent, 'admin', 'release', 'quản trị gỡ PC khi chưa dọn xong');
       }
       // Đổi claim ngẫu nhiên: claim cũ (đọc được trên desktop PC) không dùng để nhận lại PC được.
       // Agent đổi claim mới khi bị từ chối token (pc-agent/enroll.go) rồi đăng ký lại.

@@ -74,7 +74,8 @@ export const adminPaths: Routes = {
     }),
   },
   'DELETE /api/web/admin/pcs/{agent}': {
-    tag: fleet, summary: 'Gỡ PC khỏi chủ máy', auth: 'webSession', note: 'Agent bị ngắt và mất token.', ok: okReply, errors: { 404: 'PC chưa có chủ', 409: 'PC đang có phiên hoặc chờ dọn' },
+    tag: fleet, summary: 'Gỡ PC khỏi chủ máy', auth: 'webSession', note: 'Agent bị ngắt và mất token. PC bỏ dở việc dọn sau phiên (chờ chủ máy xác nhận, hoặc đã quá hạn phiên mà host không báo lại) vẫn gỡ được.',
+    ok: okReply, errors: { 404: 'PC chưa có chủ', 409: 'PC đang có phiên, hoặc vừa dừng phiên và chưa quá hạn' },
   },
   'GET /api/web/admin/pcs/{agent}/metrics': { tag: fleet, summary: 'Số liệu CPU, GPU, mạng', auth: 'webSession', query: hoursQuery, ok: list(ref('Metric')) },
   'GET /api/web/admin/pcs/{agent}/events': { tag: fleet, summary: '20 sự kiện gần nhất của PC', auth: 'webSession', ok: list(ref('AttemptEvent')) },

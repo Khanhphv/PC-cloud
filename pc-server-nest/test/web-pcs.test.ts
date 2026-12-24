@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ago, countGroups, fleetCsv, needsAttention, Pc, pcGroup, pcReason, pcSpecs, pcStatus, runEach, toCsv } from '../web/src/lib/pcs';
+import { abandoned, ago, countGroups, fleetCsv, needsAttention, Pc, pcGroup, pcReason, pcSpecs, pcStatus, runEach, toCsv } from '../web/src/lib/pcs';
 
 const now = 1_800_000_000_000;
 const pc = (extra: Partial<Pc> = {}): Pc => ({
@@ -18,6 +18,8 @@ test('waiting for cleanup is separate from needing a fix', () => {
   assert.equal(pcStatus(pc({ state: 'needs_action' })).label, 'Cần xử lý');
   assert.equal(pcGroup(pc({ state: 'kieu-moi' })), 'offline');
   const list = [pc(), pc({ state: 'needs_action' }), pc({ state: 'needs_action', lease: lease('dirty') }), pc({ state: 'renting', lease: lease('running') })];
+  const stuck = (phase: string, until: number) => abandoned({ phase, until }, 1000);
+  assert.deepEqual([stuck('dirty', 2000), stuck('cleanup', 1000), stuck('cleanup', 1001), stuck('running', 1)], [true, true, false, false]);
   assert.deepEqual(countGroups(list), { ready: 1, renting: 1, cleaning: 1, needs_action: 1, closed: 0, offline: 0 });
   assert.equal(list.filter(needsAttention).length, 2);
 });

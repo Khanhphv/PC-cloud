@@ -29,6 +29,9 @@ const heldElsewhere = `(s.device IS NOT NULL AND s.device<>? AND EXISTS(SELECT 1
 
 // Hạn chờ hình đầu sau khi giữ máy (ms).
 const waitForFrameMs = 120_000;
+// Hình đầu tới sát hạn chờ hơn mức này thì từ chối: lệnh cài hạn chơi tới host sau hạn sẽ bị host bỏ qua vĩnh viễn
+// (stale lease transition), PC bận tới hết phiên mà không ai chơi được.
+const frameMarginMs = 5_000;
 
 export interface SessionInput {
   // device: token_hash của lần đăng nhập đang gọi. Mỗi phiên chỉ một thiết bị giữ (docs/design-decisions.md).
@@ -169,6 +172,7 @@ export class PilotSessions {
     const response = {
       agent, name: this.pcName(agent), minutes, attempt: input.attempt, deadline: ended || until,
       status: status !== 'held' ? 'expired' : ended || now >= until ? 'cleanup' : 'active', rental: receipt,
+      ...(status === 'held' && !ended && now < until && this.heldElsewhere(input.renter, input.device, input.attempt ?? '') ? { other_device: true } : {}),
     };
     return input.method === 'GET' && input.catalog ? { ...response, ...this.catalog(input.renter, now) } : response;
   }
@@ -252,7 +256,7 @@ export class PilotSessions {
         throw new PilotError(409, 'host awaiting cleanup');
       }
       if (lease.attempt === s.attempt) {
-        if ((lease.phase === 'arming' || lease.phase === 'armed') && now >= lease.until) {
+        if ((lease.phase === 'arming' || lease.phase === 'armed') && now >= lease.until - (action === 'frame' ? frameMarginMs : 0)) {
           if (action) throw new PilotError(410, 'waiting deadline expired');
           s.status = 'cleanup';
         } else if (lease.phase === 'arming' || lease.phase === 'committing') {
@@ -282,6 +286,7 @@ export class PilotSessions {
         if (s.status === 'expired') throw new PilotError(410, 'trial expired');
         if (!live || s.attempt !== queryAttempt) throw new PilotError(409, 'stale attempt');
         claim();
+        this.rentals.touch(s.attempt, now); // có thời gian kết nối, không bị coi là đã bỏ máy
         break;
       case 'reserve':
         if (s.status === 'expired') throw new PilotError(410, 'trial expired');
@@ -373,9 +378,11 @@ export class PilotSessions {
 
   // Nhịp chơi và Giữ máy chỉ nhận từ thiết bị đang giữ phiên: nhịp muộn của thiết bị cũ không được tính tiền.
   requireDevice(renter: string, device: Buffer, attempt: string) {
-    if (this.db.prepare(`SELECT 1 FROM pilot_sessions s WHERE s.renter=? AND s.attempt=? AND ${heldElsewhere}`).get(renter, attempt, device)) {
-      throw new PilotError(409, 'session on another device');
-    }
+    if (this.heldElsewhere(renter, device, attempt)) throw new PilotError(409, 'session on another device');
+  }
+
+  private heldElsewhere(renter: string, device: Buffer, attempt: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM pilot_sessions s WHERE s.renter=? AND s.attempt=? AND ${heldElsewhere}`).get(renter, attempt, device);
   }
 
   // Ghép nối Moonlight cho lần kết nối đang giữ: chỉ khi host đã cài hạn (armed/running) và đúng thiết bị giữ phiên.

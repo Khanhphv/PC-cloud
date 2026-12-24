@@ -133,6 +133,8 @@ export class PilotClientController {
       const result = await this.sockets.pair(agent, { pin, name: 'pc-cloud-' + attempt, attempt_id: pairId });
       this.events.record(attempt, agent, 'client', 'pair', result.status === 200 ? 'ghép nối thành công' : 'ghép nối lỗi ' + result.status);
       if (result.status !== 200) throw new PilotError(result.status, 'pair failed');
+      // Trong lúc chờ host, phiên có thể đã chuyển sang thiết bị khác hoặc đã dừng.
+      if (!this.sessions.pairTarget(hash, attempt)) throw new PilotError(403, 'pair denied');
       return null;
     });
   }

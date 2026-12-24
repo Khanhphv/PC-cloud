@@ -14,7 +14,9 @@ test('a second device of the same account cannot touch a running paid session un
 
   const seen = (await phone('/session?catalog=1', 'GET')).body;
   assert.deepEqual([seen.status, seen.attempt, seen.other_device], ['active', attempt, true]);
+  assert.equal((await phone('/session' + query, 'GET')).body.other_device, true, 'hỏi đúng phiên trả tiền cũng phải biết');
   assert.equal((await s.renter('/session', 'GET')).body.other_device, undefined, 'thiết bị đang giữ phiên');
+  assert.equal((await s.renter('/session' + query, 'GET')).body.other_device, undefined);
   for (const action of ['resume', 'frame', 'cancel', 'end']) {
     const reply = await phone(`/session/${action}${query}`);
     assert.deepEqual([reply.status, reply.body], [409, elsewhere], action);
@@ -32,7 +34,9 @@ test('a second device of the same account cannot touch a running paid session un
     assert.deepEqual([taken.status, taken.body.status, taken.body.other_device], [200, 'active', undefined]);
   }
   assert.equal(s.db().prepare("SELECT count(*) AS n FROM attempt_events WHERE attempt=? AND kind='takeover'").get(attempt)!.n, 1);
-  assert.deepEqual(s.row(attempt), before, 'chuyển thiết bị không đổi tiền giữ, hạn hay giờ bắt đầu');
+  const { resumed_ms: resumed, ...money } = s.row(attempt);
+  assert.ok(Number(resumed) > Number(before.resumed_ms));
+  assert.deepEqual({ ...money, resumed_ms: before.resumed_ms }, { ...before }, 'chuyển thiết bị không đổi tiền giữ, hạn hay giờ bắt đầu');
 
   // Thiết bị cũ: nhịp chơi, yêu cầu Hủy và Kết thúc gửi muộn không đụng được phiên nữa.
   assert.equal((await s.renter(`/session/alive${query}&state=streaming`)).status, 409);
@@ -47,6 +51,15 @@ test('a second device of the same account cannot touch a running paid session un
     answerPair(s.agents.get('host-1')!),
   ]);
   assert.deepEqual([message.type, message.data.name], ['sunshine.pair', 'pc-cloud-' + attempt]);
+
+  // PIN của thiết bị cũ đang trên đường tới host thì phiên chuyển đi: thiết bị đó không được coi là đã ghép nối.
+  const late = once(s.agents.get('host-1')!, 'message');
+  const pairing = phone('/pair', 'POST', { ...pin, attempt });
+  const reqId = JSON.parse(String((await late)[0])).data.req_id;
+  assert.equal((await s.renter('/session/takeover' + query)).status, 200);
+  s.agents.get('host-1')!.send(JSON.stringify({ type: 'sunshine.pair.result', data: { req_id: reqId, ok: true } }));
+  assert.equal((await pairing).status, 403);
+  assert.equal((await phone('/session/takeover' + query)).status, 200);
 
   s.rewind(attempt, 10);
   assert.equal((await phone('/session/end' + query)).status, 200);
@@ -95,6 +108,25 @@ test('taking over works while the host is offline so the renter can stop paying 
   assert.equal((await phone('/session/end?attempt=' + attempt)).status, 200);
   assert.equal(s.row(attempt).end_reason, 'end');
   assert.equal((await phone('/session/takeover?attempt=' + attempt)).status, 410, 'phiên đã dừng');
+});
+
+test('a renter who takes over a session left silent gets time to connect', async (t) => {
+  const s = await server(t);
+  const phone = s.login(renterId);
+  const attempt = await s.play();
+  s.rewind(attempt, 11, 10.5);
+  s.feed('host-1', 11, 0, 0);
+  assert.equal((await phone('/session/takeover?attempt=' + attempt)).status, 200);
+  s.tick();
+  assert.equal((await phone('/session/resume?attempt=' + attempt)).status, 200);
+});
+
+test('another device cannot cancel a PC that is still waiting for the picture', async (t) => {
+  const s = await server(t);
+  const attempt = (await s.reserve()).body.attempt;
+  s.ack();
+  assert.equal((await s.login(renterId)('/session/cancel?attempt=' + attempt)).body, elsewhere);
+  assert.equal(s.lease()!.phase, 'armed');
 });
 
 test('a session reserved before the upgrade keeps working for whichever device continues it', async (t) => {
