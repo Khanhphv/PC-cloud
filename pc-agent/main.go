@@ -176,11 +176,14 @@ func main() {
 		TailscaleMSI: *tsMSI, TailscaleSHA256: *tsSHA, HasNVIDIA: hasNV, ShowCreds: *showCreds,
 		CredsLog: localLog,
 	})
-	if err := expirePilotGuard(ctx, dir, mgr); err != nil {
-		log.Fatal("pilot recovery: ", err)
+	// Lỗi ở đây không được dừng agent: Sunshine hỏng thì phải để hostLoop sửa rồi dọn lại. Trong lúc đó
+	// applyPilotGuard từ chối phiên khác vì guard chưa 'cleaned'.
+	recoverPilot := func() error { return expirePilotGuard(ctx, dir, mgr) }
+	if err := recoverPilot(); err != nil {
+		log.Print("pilot recovery: ", err)
 	}
 	hostRefresh := make(chan struct{}, 1)
-	go hostLoop(ctx, agentID, ob, mgr, *hostEvery, hostRefresh, tray)
+	go hostLoop(ctx, agentID, ob, mgr, *hostEvery, hostRefresh, tray, recoverPilot)
 	cmds := &cmdHandler{installKey: installKey, agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater, tray: tray}
 
 	go metricsLoop(ctx, agentID, ob, pings, *metricsEvery)
