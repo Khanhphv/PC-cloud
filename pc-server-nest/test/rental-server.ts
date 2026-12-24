@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -142,7 +143,7 @@ export async function server(t: TestContext, options: { payments?: boolean; open
   const tick = (since = 0) => app.get(RentalWatch).tick(Date.now(), since);
   const wallet = async () => (await renter('/wallet', 'GET')).body;
   return {
-    app: () => app, db, feed, login, web, renter, lease, ack, reserve, play, rewind, row, tick, wallet, agents, connect,
+    app: () => app, url: () => 'http://127.0.0.1:' + (app.getHttpServer().address() as AddressInfo).port, db, feed, login, web, renter, lease, ack, reserve, play, rewind, row, tick, wallet, agents, connect,
     grants: () => db().prepare('SELECT count(*) AS n FROM pilot_grants').get()!.n,
     earned: () => app.get(Ledger).balance('owner', ownerId),
     restart: async () => {

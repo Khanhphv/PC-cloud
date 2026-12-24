@@ -203,7 +203,9 @@ export class PilotSessions {
     const now = Date.now();
     const withCatalog = input.method === 'GET' && !!input.catalog;
     // App gửi lại Kết thúc sau khi đổi tài khoản: nói rõ để app giữ yêu cầu cho đúng người, không coi là đã xong.
+    // Phiên trả tiền so theo Discord ID: thu hồi rồi mời lại thì mã người thuê nội bộ (renter) đã đổi.
     if (action === 'end' && this.db.prepare(`SELECT 1 FROM pilot_sessions WHERE attempt=?1 AND renter<>?2
+        AND NOT EXISTS(SELECT 1 FROM rentals WHERE attempt=?1)
         UNION ALL SELECT 1 FROM rentals WHERE attempt=?1 AND renter IS NOT ?3`).get(queryAttempt, renter, this.discord(renter) ?? null)) {
       throw new PilotError(403, 'session of another account');
     }

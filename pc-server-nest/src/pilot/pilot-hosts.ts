@@ -147,6 +147,10 @@ export class PilotHosts {
         const abandoned = lease.phase === 'dirty' || Number(lease.until_ms) <= Date.now();
         if (owner || !abandoned) throw new PilotError(409, 'PC đang có phiên thuê hoặc chờ xác nhận sạch', 'pc_has_session');
         this.db.prepare('DELETE FROM pilot_leases WHERE agent=?').run(agent);
+        // Lượt tạo riêng cho phiên trả tiền chưa chốt xong: bỏ luôn như Rentals.close, không thì nó thành lượt miễn phí
+        // khi PC được cho thuê lại.
+        this.db.prepare(`DELETE FROM pilot_grants WHERE EXISTS(SELECT 1 FROM pilot_sessions s JOIN rentals r USING(attempt)
+          WHERE s.attempt=? AND s.renter=pilot_grants.renter AND s.agent=pilot_grants.agent)`).run(String(lease.attempt));
         this.events.record(String(lease.attempt), agent, 'admin', 'release', 'quản trị gỡ PC khi chưa dọn xong');
       }
       // Đổi claim ngẫu nhiên: claim cũ (đọc được trên desktop PC) không dùng để nhận lại PC được.
