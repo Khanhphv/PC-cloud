@@ -591,6 +591,10 @@ func (m *Manager) Pair(ctx context.Context, req proto.PairRequest) error {
 			payload["pairing_id"] = id
 		}
 	}
+	// Thiết bị mới đã tới được host: giờ mới ngắt thiết bị cũ của phiên thuê. Không ngắt được thì không nhận thêm.
+	if err := m.replacePilotDevice(ctx, name); err != nil {
+		return err
+	}
 	body, _ := json.Marshal(payload)
 	code, resp, err := m.api(ctx, "POST", "/api/pin", body)
 	if err != nil {
