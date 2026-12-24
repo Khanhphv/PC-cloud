@@ -477,6 +477,7 @@ PilotView {
     }
     property var networkHost: null
     // App chỉ thiết lập Tailscale được từng lượt, và lượt đã bỏ vẫn chạy nốt. Lượt sau xếp hàng đợi nó xong.
+    // Còn đang hỏi cài (installDialog) thì lượt mới chưa bắt đầu, nên kết quả về lúc đó là của lượt đã bỏ.
     property bool networkBusy: false
     property bool networkQueued: false
     // Một lượt vừa xong. Trả true nếu đó là lượt đã bỏ và lượt đang đợi được chạy thay.
@@ -489,13 +490,13 @@ PilotView {
     Connections {
         target: ComputerManager
         function onCloudTailscaleSwitchNeeded(agent) {
-            if (page.networkIdle()) return
+            if (page.networkIdle() || installDialog.visible) return
             if (!page.networkHost || agent !== page.networkHost.agent_id)
                 return
             switchDialog.open()
         }
         function onCloudTailscaleSetupFinished(agent, error) {
-            if (page.networkIdle()) return
+            if (page.networkIdle() || installDialog.visible) return
             if (!page.networkHost || agent !== page.networkHost.agent_id)
                 return
             page.networkHost = null
@@ -561,6 +562,7 @@ PilotView {
     }
     Dialog {
         id: switchDialog
+        objectName: "switchDialog"
         anchors.centerIn: parent
         modal: true
         title: qsTr("Chuyển mạng Tailscale?")

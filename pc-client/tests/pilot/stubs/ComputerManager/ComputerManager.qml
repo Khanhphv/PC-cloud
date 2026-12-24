@@ -18,8 +18,9 @@ QtObject {
     property var crashAnswers: []
     function crashPending() { return crashed }
     function answerCrash(send) { crashAnswers = crashAnswers.concat([send]); crashed = false }
-    function reset() { crashed = false; crashAnswers = []; setups = 0; pendingEnd = ""; savedLogin = ""; termsAccepted = "" }
-    function cloudTailscaleInstalled() { return true }
+    function reset() { tailscaleInstalled = true; crashed = false; crashAnswers = []; setups = 0; pendingEnd = ""; savedLogin = ""; termsAccepted = "" }
+    property bool tailscaleInstalled: true
+    function cloudTailscaleInstalled() { return tailscaleInstalled }
     function setupPilotTailscale(agent, token, attempt, allowSwitch) { setups++ }
     function setPilotPair(token, attempt) {}
     function loadPilotHost(host) {}

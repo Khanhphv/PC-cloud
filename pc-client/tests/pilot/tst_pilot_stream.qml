@@ -240,6 +240,34 @@ Item {
             compare(api.last().attempt, "id2")
         }
 
+        // Lượt cài đã hủy xong lúc app đang hỏi lại "Cài và tiếp tục" cho cùng PC: chưa trả lời thì chưa làm gì.
+        function test_oldNetworkSetupDoesNotAnswerTheInstallDialog_data() {
+            return [{tag: "xong", error: ""}, {tag: "lỗi", error: "Cài lỗi"}, {tag: "hỏi chuyển mạng", ask: true}]
+        }
+        function test_oldNetworkSetupDoesNotAnswerTheInstallDialog(data) {
+            ComputerManager.tailscaleInstalled = false
+            var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: Date.now() + 600000, offers: [], trial: "used"}
+            page.reload()
+            answer("", active, 200)
+            for (var i = 0; i < 2; i++) {
+                page.reconnect(Date.now()) // không bấm chuột: hộp hỏi cài đang đóng còn chắn nút
+                answer("resume", Object.assign({}, active, {host: host()}), 200)
+                if (i === 0) {
+                    page.startNetworkSetup(false) // như bấm "Cài và tiếp tục"
+                    page.cancelRequested()
+                    answer("", active, 200)
+                }
+            }
+            var sent = api.requests.length
+            if (data.ask) ComputerManager.cloudTailscaleSwitchNeeded("a")
+            else ComputerManager.cloudTailscaleSetupFinished("a", data.error)
+            compare(api.requests.length, sent)
+            verify(page.networkHost !== null, "lần kết nối mới vẫn chờ người dùng trả lời")
+            compare(findChild(page, "switchDialog").visible, false)
+            page.startNetworkSetup(false)
+            compare(ComputerManager.setups, 2)
+        }
+
         function test_cancelReconnectKeepsRunningSession() {
             var end = Date.now() + 600000
             var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}
