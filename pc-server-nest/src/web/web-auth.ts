@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PilotAccounts, Role } from '../pilot/pilot-accounts';
 import { PilotError } from '../pilot/transaction';
-import { isSecure } from '../request-security';
+import { isSecure, readCookie } from '../request-security';
 import { Settings } from '../settings';
 import { AdminAccounts } from './admin-accounts';
 
@@ -20,14 +20,6 @@ export interface WebUser {
 // phiên cũ vẫn dùng được sau khi chuyển.
 export const sessionCookie = '__Host-pc-web';
 export const stateCookie = '__Host-pc-state';
-
-export function readCookie(request: IncomingMessage, name: string): string | undefined {
-  for (const part of (request.headers.cookie ?? '').split(';')) {
-    const index = part.indexOf('=');
-    if (index > 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
-  }
-  return undefined;
-}
 
 export function setCookie(response: ServerResponse, name: string, value: string, maxAge: number) {
   const cookie = `${name}=${value}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Lax`;
@@ -77,9 +69,9 @@ export class WebAuth {
     if (!isSecure(request, this.settings.proxySecret)) throw new PilotError(403, 'HTTPS required');
     if (!sameOrigin(request)) throw new PilotError(403, 'cross-origin request');
     const user = this.user(request);
-    if (!user) throw new PilotError(401, 'login required');
-    if (user.mustChange && !allowMustChange) throw new PilotError(403, 'password change required');
-    if (role && !user.roles.includes(role)) throw new PilotError(403, role + ' access required');
+    if (!user) throw new PilotError(401, 'login required', 'login_required');
+    if (user.mustChange && !allowMustChange) throw new PilotError(403, 'password change required', 'password_change_required');
+    if (role && !user.roles.includes(role)) throw new PilotError(403, role + ' access required', 'role_required');
     return user;
   }
 }

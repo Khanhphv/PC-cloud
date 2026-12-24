@@ -34,7 +34,7 @@ code { font-family: var(--mantine-font-family-monospace); font-size: .93em; }
 
 .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); }
 
-.brand { display: flex; align-items: center; gap: 10px; color: var(--mantine-color-text); font-family: Fraunces, Georgia, serif; font-weight: 700; font-size: 20px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--mantine-color-text); font-family: var(--mantine-font-family-headings); font-weight: 700; font-size: 20px; }
 .brand-large { font-size: 22px; }
 .brand-link { text-decoration: none; }
 .brand-mark { width: 30px; height: 30px; border-radius: 6px; background: #ff5a1f; display: grid; place-items: center; }
@@ -43,6 +43,8 @@ code { font-family: var(--mantine-font-family-monospace); font-size: .93em; }
 .account { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px; border: 1px solid var(--divider); border-radius: 999px; background: #fff; }
 .account-name { display: grid; line-height: 1.2; font-size: 13px; }
 .account-name span { font-size: 11px; color: var(--text-2); }
+
+.language { width: 116px; flex: none; }
 
 .nav-group { margin-bottom: 18px; }
 .nav-group .eyebrow { font-size: 11px; padding: 4px 12px 6px; }
@@ -68,7 +70,7 @@ code { font-family: var(--mantine-font-family-monospace); font-size: .93em; }
 }
 .login-intro > div { max-width: 520px; margin: auto 0; }
 .login-intro .eyebrow { color: #9c2d04; }
-.login-headline { margin: 10px 0 0; font-family: Fraunces, Georgia, serif; font-size: 52px; font-weight: 700; letter-spacing: -.02em; line-height: 1.08; }
+.login-headline { margin: 10px 0 0; font-family: var(--mantine-font-family-headings); font-size: 52px; font-weight: 700; letter-spacing: -.02em; line-height: 1.08; }
 .login-main { flex: 1 1 440px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 48px 32px; }
 .login-box { width: 100%; max-width: 400px; }
 .disclosure { display: flex; justify-content: space-between; align-items: center; width: 100%; font-size: 14px; }
@@ -90,9 +92,11 @@ code { font-family: var(--mantine-font-family-monospace); font-size: .93em; }
 .scroll-x { max-width: 100%; overflow-x: auto; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+/* Ô số tiền: "1,250,000 VND" dài hơn "1.250.000 đ", ô hẹp thì tràn. */
+.stats.money { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
 .stat { padding: 12px 14px; border: 1px solid var(--tone-bg, var(--divider)); border-radius: 8px; background: var(--tone-bg, #fff); }
 .stat span { display: block; font-size: 12px; font-weight: 600; color: var(--tone, var(--text-2)); }
-.stat b { font-family: Fraunces, Georgia, serif; font-size: 28px; font-weight: 600; line-height: 1.2; }
+.stat b { font-family: var(--mantine-font-family-headings); font-size: 28px; font-weight: 600; line-height: 1.2; }
 .stat small { font-size: 16px; color: var(--text-2); }
 .stat em { display: block; font-size: 12px; font-style: normal; color: var(--text-2); }
 
@@ -117,7 +121,7 @@ code { font-family: var(--mantine-font-family-monospace); font-size: .93em; }
 .turn { display: inline-flex; }
 .turn.open { transform: rotate(90deg); }
 
-.wallet-stats { flex: 1 1 320px; max-width: 520px; }
+.wallet-stats { flex: 1 1 320px; min-width: 0; max-width: 520px; }
 .topup-qr { display: block; width: 240px; max-width: 100%; margin: 0 auto; }
 .topup-info { display: grid; grid-template-columns: 120px 1fr; gap: 8px; margin: 0; font-size: 13px; }
 .topup-info dt { color: var(--text-2); }
@@ -179,13 +183,14 @@ td code { white-space: nowrap; }
 
 /* Trang giới thiệu (/) */
 .landing { font-size: 15px; }
-.landing h1, .landing h2, .landing h3 { margin: 0; font-family: Fraunces, Georgia, serif; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+.landing h1, .landing h2, .landing h3 { margin: 0; font-family: var(--mantine-font-family-headings); font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
 .landing h1 { font-size: clamp(38px, 5.4vw, 64px); line-height: 1.04; }
 .landing h2 { font-size: clamp(30px, 3.4vw, 40px); margin-top: 8px; }
 .landing section { scroll-margin-top: 16px; }
 .landing-bar, .landing-hero, .landing-split, .landing-dark > div { max-width: 1200px; margin: 0 auto; padding: 72px 32px; box-sizing: border-box; display: flex; gap: 56px; flex-wrap: wrap; }
 .landing-bar { padding: 22px 32px; gap: 16px 28px; align-items: center; }
 .landing-bar > :last-child { margin-left: auto; }
+.landing-account { display: flex; align-items: center; gap: 12px; }
 .landing-bar nav { display: flex; gap: 8px 24px; flex-wrap: wrap; }
 .landing-bar nav a { color: inherit; text-decoration: none; }
 .landing-bar nav a:hover { text-decoration: underline; }
@@ -197,7 +202,7 @@ td code { white-space: nowrap; }
 .landing-tag { justify-self: start; padding: 2px 10px; border-radius: 999px; background: #fff1ea; color: #9c2d04; font-size: 12px; font-weight: 700; text-transform: uppercase; }
 .landing-actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .landing-preview { padding: 20px; background: #fff; border: 1px solid var(--divider); border-radius: 10px; box-shadow: 0 24px 60px -20px rgba(22, 21, 15, .25); }
-.landing-preview > b { font: 700 20px Fraunces, Georgia, serif; }
+.landing-preview > b { font: 700 20px var(--mantine-font-family-headings); }
 .landing-preview > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
 .landing-preview > div span { padding: 8px 10px; border-radius: 5px; background: var(--tone-bg); color: var(--tone); font-size: 11px; font-weight: 700; }
 .landing-preview > div b { display: block; color: var(--mantine-color-text); font-size: 12px; }
@@ -210,7 +215,7 @@ td code { white-space: nowrap; }
 .landing .landing-green { color: #157a42; }
 .landing-steps, .landing-list { margin: 0; padding: 0; list-style: none; }
 .landing-steps li { display: flex; gap: 16px; padding: 18px 0; border-top: 1px solid var(--divider); }
-.landing-steps li > span { width: 36px; flex: none; color: var(--tone); font: 600 34px/1 Fraunces, Georgia, serif; }
+.landing-steps li > span { width: 36px; flex: none; color: var(--tone); font: 600 34px/1 var(--mantine-font-family-headings); }
 .landing-steps b { font-size: 17px; }
 .landing-steps p { margin: 2px 0 0; }
 .landing-list { display: grid; gap: 12px; margin-top: 20px; }

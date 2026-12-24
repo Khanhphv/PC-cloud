@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { t } from '../lib/i18n';
 
 export interface Point { time: string; value: number | null }
 
@@ -37,9 +38,9 @@ export function LineChart({ title, unit, points, max }: { title: string; unit: s
   return (
     <figure className="chart">
       <figcaption><span>{title}</span><strong>{latest === undefined ? '—' : `${latest.toFixed(1)}${unit}`}</strong></figcaption>
-      {points.length === 0 ? <p className="empty">Chưa có số liệu.</p> : (
+      {points.length === 0 ? <p className="empty">{t('chart.empty')}</p> : (
         <div className="chart-plot">
-          <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${title}, ${points.length} điểm`}
+          <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t('chart.points', { title, count: points.length })}
             onPointerMove={(e) => setHover(nearest(e.clientX, e.currentTarget.getBoundingClientRect()))}
             onPointerLeave={() => setHover(undefined)}>
             {[0, 0.5, 1].map((f) => (

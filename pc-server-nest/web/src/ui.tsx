@@ -4,6 +4,8 @@ import {
 import { ClipboardEvent, Key, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from './api';
 import { Icon, IconName } from './icons';
+import { numberSeparators } from './lib/format';
+import { t } from './lib/i18n';
 import { pastedAmount } from './lib/money';
 import { compareValues, filterRows, sortRows } from './lib/table';
 
@@ -22,7 +24,7 @@ export function usePoll<T>(load: () => Promise<T>, intervalMs = 10_000) {
       setData(next);
       setError('');
     } catch (cause) {
-      if (current()) setError(cause instanceof ApiError ? cause.message : 'Không tải được dữ liệu');
+      if (current()) setError(cause instanceof ApiError ? cause.message : t('ui.loadFailed'));
     }
   }, [isLatest]);
   useEffect(() => {
@@ -66,7 +68,7 @@ export function useAction() {
       setMessage({ ok: true, text: success });
       return true;
     } catch (cause) {
-      setMessage({ ok: false, text: cause instanceof ApiError ? cause.message : 'Thao tác thất bại' });
+      setMessage({ ok: false, text: cause instanceof ApiError ? cause.message : t('ui.actionFailed') });
       return false;
     } finally {
       setBusy(false);
@@ -81,7 +83,7 @@ const dangerColor = '#c4261b';
 export function useConfirm() {
   const [pending, setPending] = useState<{ title: string; text: ReactNode; action: string; danger: boolean; resolve: (ok: boolean) => void }>();
   const [opened, setOpened] = useState(false);
-  const ask = useCallback((title: string, text: ReactNode, action = 'Xác nhận', danger = false) =>
+  const ask = useCallback((title: string, text: ReactNode, action = t('ui.confirm'), danger = false) =>
     new Promise<boolean>((resolve) => { setPending({ title, text, action, danger, resolve }); setOpened(true); }), []);
   // Component bị gỡ khi hộp đang mở (vd đổi trang) thì coi như Huỷ.
   const pendingRef = useRef(pending);
@@ -93,10 +95,10 @@ export function useConfirm() {
     setOpened(false);
   };
   const modal = (
-    <Modal opened={opened} onClose={() => close(false)} title={<b>{pending?.title}</b>} centered closeButtonProps={{ 'aria-label': 'Đóng' }}>
+    <Modal opened={opened} onClose={() => close(false)} title={<b>{pending?.title}</b>} centered closeButtonProps={{ 'aria-label': t('ui.close') }}>
       <div>{pending?.text}</div>
       <Group justify="flex-end" mt="lg" gap="xs">
-        <Button variant="default" onClick={() => close(false)}>Huỷ</Button>
+        <Button variant="default" onClick={() => close(false)}>{t('ui.cancel')}</Button>
         <Button color={pending?.danger ? dangerColor : undefined} onClick={() => close(true)}>{pending?.action}</Button>
       </Group>
     </Modal>
@@ -134,7 +136,7 @@ export function Callout({ tone, title, children, onDismiss }: { tone: Tone; titl
         {title && <b className="callout-title">{title}</b>}
         {children && <div>{children}</div>}
       </div>
-      {onDismiss && <UnstyledButton className="callout-close" aria-label="Đóng thông báo" onClick={onDismiss}>×</UnstyledButton>}
+      {onDismiss && <UnstyledButton className="callout-close" aria-label={t('ui.dismiss')} onClick={onDismiss}>×</UnstyledButton>}
     </div>
   );
 }
@@ -188,9 +190,9 @@ export function Stat({ label, value, total, hint, tone }: { label: string; value
 export function BulkBar({ count, noun, onClear, children }: { count: number; noun: string; onClear: () => void; children: ReactNode }) {
   if (!count) return null;
   return (
-    <Group gap="xs" className="bulk-bar" role="toolbar" aria-label="Thao tác hàng loạt">
-      <b>Đã chọn {count} {noun}</b>{children}
-      <Button size="xs" variant="subtle" color="gray" onClick={onClear}>Bỏ chọn</Button>
+    <Group gap="xs" className="bulk-bar" role="toolbar" aria-label={t('ui.bulkActions')}>
+      <b>{t('ui.selected', { count, noun })}</b>{children}
+      <Button size="xs" variant="subtle" color="gray" onClick={onClear}>{t('ui.clearSelection')}</Button>
     </Group>
   );
 }
@@ -207,7 +209,7 @@ export function InlineNumber({ label, value, min, max, width = 110, disabled, on
     setDraft(undefined);
   };
   return (
-    <NumberInput aria-label={label} size="xs" w={width} hideControls allowDecimal={false} allowNegative={false} thousandSeparator="." decimalSeparator=","
+    <NumberInput aria-label={label} size="xs" w={width} hideControls allowDecimal={false} allowNegative={false} {...numberSeparators()}
       clampBehavior="none" disabled={disabled} error={invalid} value={draft ?? value} onChange={setDraft} onPaste={pasteAmount(setDraft)} onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur();
@@ -229,7 +231,7 @@ export function CopyId({ value, short }: { value: string; short?: string }) {
       <CopyButton value={value}>
         {({ copied, copy }) => (
           <ActionIcon variant="subtle" color={copied ? '#157a42' : 'gray'} size="sm" onClick={copy}
-            aria-label={copied ? 'Đã sao chép' : 'Sao chép ' + value} title={copied ? 'Đã sao chép' : 'Sao chép'}>
+            aria-label={copied ? t('ui.copied') : t('ui.copyValue', { value })} title={copied ? t('ui.copied') : t('ui.copy')}>
             <Icon name={copied ? 'check' : 'copy'} size={14} />
           </ActionIcon>
         )}
@@ -252,7 +254,7 @@ export interface Selection<T> { picked: ReadonlySet<string>; onChange: (picked: 
 
 // Bảng có lọc chữ, sắp xếp theo cột có sortingField/sortingComparator, phân trang phía trình duyệt.
 // items === undefined nghĩa là đang tải lần đầu.
-export function DataTable<T>({ title, description, actions, items, columns, empty, trackBy, pageSize = 20, filter = true, filterLabel = 'Tìm…', selected, selection, variant = 'container' }: {
+export function DataTable<T>({ title, description, actions, items, columns, empty, trackBy, pageSize = 20, filter = true, filterLabel = t('ui.search'), selected, selection, variant = 'container' }: {
   title?: ReactNode; description?: ReactNode; actions?: ReactNode; items: readonly T[] | undefined; columns: Column<T>[];
   empty: ReactNode; trackBy?: keyof T | ((item: T) => string); pageSize?: number; filter?: boolean;
   filterLabel?: string; selected?: string; selection?: Selection<T>; variant?: 'container' | 'embedded';
@@ -288,7 +290,7 @@ export function DataTable<T>({ title, description, actions, items, columns, empt
               title={<>{title} {items && <span className="count">{query ? `${matched.length}/${all.length}` : all.length}</span>}</>} />
           )}
           {filter && all.length > 0 && (
-            <TextInput aria-label="Lọc bảng" placeholder={filterLabel} leftSection={<Icon name="search" size={16} />} maw={340} value={query}
+            <TextInput aria-label={t('ui.filterTable')} placeholder={filterLabel} leftSection={<Icon name="search" size={16} />} maw={340} value={query}
               onChange={(event) => { setQuery(event.currentTarget.value); setPage(1); }} />
           )}
         </div>
@@ -298,7 +300,7 @@ export function DataTable<T>({ title, description, actions, items, columns, empt
           <Table.Thead>
             <Table.Tr>
               {selection && (
-                <Table.Th w={40}><Checkbox size="xs" aria-label="Chọn tất cả" checked={pickedCount > 0 && pickedCount === keys.length}
+                <Table.Th w={40}><Checkbox size="xs" aria-label={t('ui.selectAll')} checked={pickedCount > 0 && pickedCount === keys.length}
                   indeterminate={pickedCount > 0 && pickedCount < keys.length} onChange={(event) => pick(keys, event.currentTarget.checked)} /></Table.Th>
               )}
               {columns.map((column) => (
@@ -316,7 +318,7 @@ export function DataTable<T>({ title, description, actions, items, columns, empt
             {visible.map((item, index) => (
               <Table.Tr key={keyOf(item, index)} bg={selected !== undefined && keyOf(item, index) === selected ? '#fff1ea' : undefined}>
                 {selection && (
-                  <Table.Td><Checkbox size="xs" aria-label={'Chọn ' + selection.label(item)} checked={selection.picked.has(String(keyOf(item, index)))}
+                  <Table.Td><Checkbox size="xs" aria-label={t('ui.selectItem', { name: selection.label(item) })} checked={selection.picked.has(String(keyOf(item, index)))}
                     onChange={(event) => pick([String(keyOf(item, index))], event.currentTarget.checked)} /></Table.Td>
                 )}
                 {columns.map((column) => <Table.Td key={column.id}>{column.cell(item)}</Table.Td>)}
@@ -324,7 +326,7 @@ export function DataTable<T>({ title, description, actions, items, columns, empt
             ))}
             {visible.length === 0 && (
               <Table.Tr><Table.Td colSpan={span}>
-                <Empty>{!items ? 'Đang tải…' : query ? 'Không có dòng nào khớp.' : empty}</Empty>
+                <Empty>{!items ? t('ui.loading') : query ? t('ui.noMatch') : empty}</Empty>
               </Table.Td></Table.Tr>
             )}
           </Table.Tbody>
@@ -349,11 +351,11 @@ export function SidePanel({ title, wide, covered = false, onClose, children }: {
   title: string; wide: boolean; covered?: boolean; onClose: () => void; children: ReactNode;
 }) {
   if (!wide) {
-    return <Drawer opened onClose={onClose} closeOnEscape={!covered} trapFocus={!covered} position="right" size="md" title={<b>{title}</b>} closeButtonProps={{ 'aria-label': 'Đóng' }}>{children}</Drawer>;
+    return <Drawer opened onClose={onClose} closeOnEscape={!covered} trapFocus={!covered} position="right" size="md" title={<b>{title}</b>} closeButtonProps={{ 'aria-label': t('ui.close') }}>{children}</Drawer>;
   }
   return (
     <Paper withBorder radius="lg" p="md" component="aside" className="side-panel" aria-label={title}>
-      <Group justify="space-between" mb="xs"><Text c="dimmed" fz={12}>{title}</Text><CloseButton aria-label="Đóng" onClick={onClose} /></Group>
+      <Group justify="space-between" mb="xs"><Text c="dimmed" fz={12}>{title}</Text><CloseButton aria-label={t('ui.close')} onClick={onClose} /></Group>
       {children}
     </Paper>
   );

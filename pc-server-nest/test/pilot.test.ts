@@ -410,6 +410,8 @@ test('a blank health report from a busy agent keeps the PC ready for tray, owner
   // Báo cáo đọc được API mà thiếu bản vá là lỗi thật: phải hiện ngay.
   health(agent, { pilot_lease_gate: false });
   await eventually(() => assert.equal(statuses().at(-1)?.advice, 'Cài bản Sunshine dành cho pilot có kiểm tra hạn tại host.'));
+  assert.equal(statuses().at(-1)?.advice_code, 'install_patched_sunshine');
+  assert.equal((await owner('/host/pcs')).body[0].advice_code, 'install_patched_sunshine');
 
   // API Sunshine không trả lời thì chưa biết có bản vá hay không: không khuyên cài lại Sunshine.
   health(agent, { uuid: 'uuid-1', api_ok: false, pilot_lease_gate: false });

@@ -146,7 +146,9 @@ test('download links redirect to the newest verified installer', async (t) => {
   assert.equal(setup.headers.get('cache-control'), 'no-store');
   const missing = await fetch(url + '/download/client', { redirect: 'manual' });
   assert.equal(missing.status, 503);
-  assert.match(await missing.text(), /Chưa có bản phát hành/);
+  assert.match(await missing.text(), /No release is available yet/);
+  const translated = await fetch(url + '/download/client', { redirect: 'manual', headers: { Cookie: 'pc_lang=vi' } });
+  assert.match(await translated.text(), /Chưa có bản phát hành/);
   assert.equal((await fetch(url + '/download/other', { redirect: 'manual' })).status, 404);
   const update = await fetch(url + '/api/public/updates/agent');
   assert.equal((await update.json()).version, '0.5.0');

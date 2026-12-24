@@ -4,13 +4,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DiscordOAuth } from '../pilot/discord-oauth';
 import { PilotAccounts, sha256, webSessionSeconds } from '../pilot/pilot-accounts';
 import { PilotHosts } from '../pilot/pilot-hosts';
-import { send } from '../pilot/pilot-client.controller';
+import { failure, send } from '../pilot/pilot-client.controller';
 import { PilotError } from '../pilot/transaction';
 import { PeerRateLimit } from '../peer-limit';
-import { isSecure } from '../request-security';
+import { parseLang, rememberLang, requestLang } from '../request-lang';
+import { isSecure, readCookie } from '../request-security';
 import { Settings } from '../settings';
 import { connectCSP, connectPage } from './connect-page';
-import { readCookie, sameOrigin, sessionCookie, setCookie, stateCookie } from './web-auth';
+import { sameOrigin, sessionCookie, setCookie, stateCookie } from './web-auth';
 
 // Đăng nhập web bằng Discord (port từ pc-server/pilot_web.go), giữ nguyên đường dẫn
 // /pilot/login, /pilot/callback, /pilot/connect mà tray và cấu hình Discord đang dùng.
@@ -33,9 +34,9 @@ export class WebLoginController {
 
   @Post('pilot/login')
   loginFromTray(@Req() request: RawBodyRequest<IncomingMessage>, @Res() response: ServerResponse, @Body() body: Record<string, unknown> | undefined) {
-    if ((request.rawBody?.length ?? 0) > 2048) return send(response, 400, 'invalid host proof');
+    if ((request.rawBody?.length ?? 0) > 2048) return failure(response, new PilotError(400, 'invalid host proof', 'activation_invalid'));
     const proof = typeof body?.proof === 'string' && /^[0-9a-fA-F]{64}$/.test(body.proof) ? Buffer.from(body.proof, 'hex') : undefined;
-    if (!proof) return send(response, 400, 'invalid host proof');
+    if (!proof) return failure(response, new PilotError(400, 'invalid host proof', 'activation_invalid'));
     this.begin(request, response, sha256(proof));
   }
 
@@ -43,30 +44,30 @@ export class WebLoginController {
   async callback(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Query() query: Record<string, unknown>) {
     const redirect = this.redirect();
     if (!isSecure(request, this.settings.proxySecret)) return send(response, 403, 'HTTPS required');
-    if (!redirect) return send(response, 503, 'Discord web login unavailable');
+    if (!redirect) return failure(response, new PilotError(503, 'Discord web login unavailable', 'web_login_off'));
     const state = readCookie(request, stateCookie);
-    if (!state || state !== query.state) return send(response, 403, 'invalid login state');
+    if (!state || state !== query.state) return failure(response, new PilotError(403, 'invalid login state', 'web_login_expired'));
     setCookie(response, stateCookie, '', 0);
     let flow;
     try {
       flow = this.accounts.takeWebLogin(state);
     } catch {
-      return send(response, 503, 'database unavailable');
+      return failure(response, new PilotError(503, 'database unavailable', 'unavailable'));
     }
-    if (!flow) return send(response, 403, 'login expired');
+    if (!flow) return failure(response, new PilotError(403, 'login expired', 'web_login_expired'));
 
     let result = 'error';
     try {
       const code = query.code;
       if (typeof code !== 'string' || !code) {
         result = 'cancelled';
-        return send(response, 401, 'Đăng nhập đã hủy. Bạn có thể thử lại từ tray.');
+        return failure(response, new PilotError(401, 'Đăng nhập đã hủy. Bạn có thể thử lại từ tray.', 'web_login_cancelled'));
       }
       let discord: string;
       try {
         discord = await this.discord.identity(code, flow.verifier, redirect);
       } catch {
-        return send(response, 401, 'Discord login failed');
+        return failure(response, new PilotError(401, 'Discord login failed', 'web_login_failed'));
       }
       const { token, agent } = this.accounts.completeWebLogin(discord, flow.claim);
       result = 'linked';
@@ -77,9 +78,9 @@ export class WebLoginController {
     } catch (error) {
       if (error instanceof PilotError) {
         if (error.status === 403) result = 'denied';
-        send(response, error.status, error.message);
+        failure(response, error);
       } else {
-        send(response, 503, 'database unavailable');
+        failure(response, new PilotError(503, 'database unavailable', 'unavailable'));
       }
     } finally {
       // Tray hiện kết quả đăng nhập (đã liên kết / bị từ chối / hủy) qua pilot.status.
@@ -94,13 +95,16 @@ export class WebLoginController {
   }
 
   @Get('pilot/connect')
-  connect(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+  connect(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Query('lang') query: unknown) {
     if (!isSecure(request, this.settings.proxySecret)) return send(response, 403, 'HTTPS required');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Content-Security-Policy', connectCSP);
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
-    response.end(connectPage);
+    response.setHeader('Cache-Control', 'no-store');
+    const chosen = parseLang(query);
+    if (chosen) rememberLang(response, chosen);
+    response.end(connectPage(chosen ?? requestLang(request) ?? 'en'));
   }
 
   @Post('pilot/logout')
@@ -110,7 +114,7 @@ export class WebLoginController {
     try {
       if (token) this.accounts.endWebSession(token);
     } catch {
-      return send(response, 503, 'database unavailable');
+      return failure(response, new PilotError(503, 'database unavailable', 'unavailable'));
     }
     setCookie(response, sessionCookie, '', 0);
     send(response, 204, null);
@@ -133,14 +137,14 @@ export class WebLoginController {
   private begin(request: IncomingMessage, response: ServerResponse, claim?: Buffer) {
     const redirect = this.redirect();
     if (!isSecure(request, this.settings.proxySecret) || !sameOrigin(request)) return send(response, 403, 'forbidden');
-    if (!redirect) return send(response, 503, 'Discord web login unavailable');
+    if (!redirect) return failure(response, new PilotError(503, 'Discord web login unavailable', 'web_login_off'));
     let flow;
     try {
       this.limit.require(request, response, this.settings.proxySecret);
       flow = this.accounts.startWebLogin(claim);
     } catch (error) {
-      if (error instanceof PilotError) return send(response, error.status, 'Đăng nhập quá nhiều lần. Đợi 1 phút rồi thử lại.');
-      return send(response, 503, 'database unavailable');
+      if (error instanceof PilotError) return failure(response, new PilotError(error.status, 'Đăng nhập quá nhiều lần. Đợi 1 phút rồi thử lại.', 'web_login_limited'));
+      return failure(response, new PilotError(503, 'database unavailable', 'unavailable'));
     }
     setCookie(response, stateCookie, flow.state, 180);
     const challenge = createHash('sha256').update(flow.verifier).digest('base64url');

@@ -58,7 +58,9 @@ export const operationsPaths: Routes = {
     },
   },
   'GET /api/public/terms': {
-    tag: open, summary: 'Điều khoản sử dụng', auth: 'none', ok: obj({ version: str(), effective: str('YYYY-MM-DD'), url: str(), markdown: str() }), errors: { 503: 'Bản build thiếu điều khoản' },
+    tag: open, summary: 'Điều khoản sử dụng', auth: 'none',
+    query: { lang: choice(['vi', 'en', 'zh'], 'Bỏ trống là tiếng Việt') },
+    ok: obj({ lang: choice(['vi', 'en', 'zh'], 'Là `vi` khi bản dịch thiếu hoặc khác phiên bản với bản gốc'), version: str(), effective: str('YYYY-MM-DD'), url: str(), markdown: str() }), errors: { 503: 'Bản build thiếu điều khoản' },
   },
   'GET /api/public/updates/{component}': { tag: open, summary: 'Bản phát hành mới nhất', auth: 'none', failure: 'json', ok: ref('Release'), errors: { 404: '`component` không tồn tại' } },
   'GET /api/public/hosts': {

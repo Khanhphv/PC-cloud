@@ -72,19 +72,20 @@ export class PilotAccounts {
       let agent: string | undefined;
       if (claim) {
         if (this.db.prepare('SELECT 1 FROM pilot_owner_blocked WHERE discord=?').get(discord)) {
-          throw new PilotError(403, 'Tài khoản đã bị thu hồi quyền chủ máy.');
+          throw new PilotError(403, 'Tài khoản đã bị thu hồi quyền chủ máy.', 'owner_revoked');
         }
         // Chủ đăng nhập lại PC của mình thì không tính là thêm PC, kể cả khi đang vượt trần.
         const own = this.db.prepare('SELECT 1 FROM pilot_pcs WHERE owner=? AND claim=?').get(discord, claim);
         const { others } = this.db.prepare('SELECT count(*) AS others FROM pilot_pcs WHERE owner=?').get(discord) as { others: number };
         if (!own && others >= this.settings.maxPcsPerOwner) {
-          throw new PilotError(409, `Mỗi tài khoản liên kết tối đa ${this.settings.maxPcsPerOwner} PC. Gỡ PC không dùng trên web hoặc liên hệ quản trị.`);
+          throw new PilotError(409, `Mỗi tài khoản liên kết tối đa ${this.settings.maxPcsPerOwner} PC. Gỡ PC không dùng trên web hoặc liên hệ quản trị.`,
+            'pc_limit', { max: this.settings.maxPcsPerOwner });
         }
         this.db.prepare('INSERT INTO pilot_owners VALUES(?) ON CONFLICT DO NOTHING').run(discord);
         const linked = this.db.prepare(
           'UPDATE pilot_pcs SET owner=? WHERE claim=? AND (owner IS NULL OR owner=?) RETURNING agent',
         ).get(discord, claim, discord);
-        if (!linked) throw new PilotError(409, 'PC chưa kết nối hoặc đã thuộc tài khoản khác.');
+        if (!linked) throw new PilotError(409, 'PC chưa kết nối hoặc đã thuộc tài khoản khác.', 'pc_not_linkable');
         agent = String(linked.agent);
       }
       // Chưa có vai trò vẫn được vào web để tự chọn "Cho thuê máy của tôi" (POST host/join);
@@ -96,9 +97,9 @@ export class PilotAccounts {
 
   // Tự nhận vai trò chủ máy từ web ("Cho thuê máy của tôi"), cùng quy tắc với đăng nhập từ tray.
   becomeOwner(discord: string) {
-    if (!discordIdPattern.test(discord)) throw new PilotError(403, 'Cần đăng nhập Discord');
+    if (!discordIdPattern.test(discord)) throw new PilotError(403, 'Cần đăng nhập Discord', 'discord_required');
     if (this.db.prepare('SELECT 1 FROM pilot_owner_blocked WHERE discord=?').get(discord)) {
-      throw new PilotError(403, 'Tài khoản đã bị thu hồi quyền chủ máy.');
+      throw new PilotError(403, 'Tài khoản đã bị thu hồi quyền chủ máy.', 'owner_revoked');
     }
     this.db.prepare('INSERT INTO pilot_owners VALUES(?) ON CONFLICT DO NOTHING').run(discord);
   }
@@ -137,7 +138,7 @@ export class PilotAccounts {
     return transaction(this.db, () => {
       this.ensureRenter(discord);
       const account = this.db.prepare('SELECT renter FROM pilot_discord_accounts WHERE discord_id=?').get(discord);
-      if (!account) throw new PilotError(403, 'account not invited');
+      if (!account) throw new PilotError(403, 'account not invited', 'not_invited');
       const token = randomBytes(32);
       this.db.prepare('DELETE FROM pilot_logins WHERE expires<=unixepoch()').run();
       this.db.prepare('INSERT INTO pilot_logins(token_hash,discord_id,renter,expires) VALUES(?,?,?,unixepoch()+?)')

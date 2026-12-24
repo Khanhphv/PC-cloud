@@ -1,3 +1,5 @@
+import { currentLang } from './lib/i18n';
+
 // Gọi API JSON của server (/api/web/*). Cookie phiên gửi kèm tự động (cùng origin);
 // Sec-Fetch-Site do trình duyệt gắn nên server chặn được request từ origin khác.
 export class ApiError extends Error {
@@ -9,7 +11,8 @@ export class ApiError extends Error {
 export async function api<T = unknown>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch('/api/web' + path, {
     method, credentials: 'same-origin',
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    // Lỗi trả về theo ngôn ngữ của khu đang mở (khu quản trị luôn tiếng Việt), thắng cookie pc_lang.
+    headers: { 'X-PC-Lang': currentLang(), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();

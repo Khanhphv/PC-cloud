@@ -25,6 +25,14 @@ export function peerAddress(request: IncomingMessage, secret: string): string {
   return fromTLSProxy(request, secret) && typeof proxyPeer === 'string' ? proxyPeer : request.socket.remoteAddress ?? '';
 }
 
+export function readCookie(request: IncomingMessage, name: string): string | undefined {
+  for (const part of (request.headers.cookie ?? '').split(';')) {
+    const index = part.indexOf('=');
+    if (index > 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+  }
+  return undefined;
+}
+
 // API_TOKEN là chìa khóa của cả hệ thống nên không nhận qua HTTP thường, để không ai nghe lén được.
 // Ngoại lệ: gọi từ chính máy chạy server (smoke.cjs của deploy.sh), và khi chưa đặt
 // PC_CLOUD_PROXY_SECRET (chạy thử, không có HTTPS).

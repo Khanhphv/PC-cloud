@@ -30,7 +30,7 @@ export class TopupQr {
       image = Buffer.from(await response.arrayBuffer());
       if (image.length > maxImageBytes || !image.subarray(0, 8).equals(pngHeader)) throw new Error('not a PNG');
     } catch {
-      throw new PilotError(502, 'Chưa tạo được mã QR. Bạn vẫn chuyển khoản được bằng số tài khoản và mã nạp.');
+      throw new PilotError(502, 'Chưa tạo được mã QR. Bạn vẫn chuyển khoản được bằng số tài khoản và mã nạp.', 'qr_failed');
     }
     if (this.cache.size >= maxCached) this.cache.delete(this.cache.keys().next().value!);
     this.cache.set(key, image);

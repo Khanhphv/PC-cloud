@@ -10,7 +10,9 @@ import '@mantine/core/styles.css';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError } from './api';
+import { chosenLang, initLang } from './i18n';
 import { adminTab, allowedSection, canonicalPath, returnPath } from './lib/format';
+import { areaLang, langTag, setLang, t } from './lib/i18n';
 import { AdminPage } from './pages/Admin';
 import { HostPage } from './pages/Host';
 import { RevenuePage } from './pages/HostRevenue';
@@ -51,7 +53,13 @@ function App() {
   const target = me ? canonicalPath(path, me.roles) : path;
   useEffect(() => { if (target !== path) navigate(target + location.search, true); }, [target, path]);
 
-  if (me === undefined) return <p className="loading">Đang tải…</p>;
+  // Đặt trước khi render trang con: mọi t() phía dưới dùng đúng ngôn ngữ của khu đang mở.
+  // Trang bắt đổi mật khẩu cũng của quản trị (tài khoản có mật khẩu chỉ có quản trị).
+  const lang = areaLang(me?.must_change ? '/app/admin' : target, chosenLang(), !!me?.roles.includes('admin'));
+  setLang(lang);
+  useEffect(() => { document.documentElement.lang = langTag(lang); }, [lang]);
+
+  if (me === undefined) return <p className="loading">{t('ui.loading')}</p>;
   if (me === null || path === '/app/login') return <LoginPage signedIn={!!me} noRoles={!!me && me.roles.length === 0} />;
   if (me.must_change) return <ForcePasswordPage />;
   if (target !== path) return null;
@@ -59,15 +67,18 @@ function App() {
   const tab = adminTab(path);
   return (
     <Shell me={me} path={path}>
-      {!allowedSection(path, me.roles) ? <Notice message={{ ok: false, text: 'Tài khoản không có quyền vào khu này.' }} />
+      {!allowedSection(path, me.roles) ? <Notice message={{ ok: false, text: t('app.forbidden') }} />
         : tab ? <AdminPage tab={tab} local={me.kind === 'local'} />
         : /^\/app\/host\/revenue\/?$/.test(path) ? <RevenuePage />
         : path.startsWith('/app/host') ? <HostPage />
         : path.startsWith('/app/me') ? <RenterPage owner={me.roles.includes('owner')} />
-        : <Notice message={{ ok: false, text: 'Không tìm thấy trang.' }} />}
+        : <Notice message={{ ok: false, text: t('app.notFound') }} />}
     </Shell>
   );
 }
+
+initLang();
+document.documentElement.lang = langTag(chosenLang());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

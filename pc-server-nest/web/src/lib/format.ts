@@ -1,5 +1,6 @@
 // Hàm thuần dùng chung cho các trang SPA. Không đụng DOM để test được bằng node:test
 // (biên dịch cùng tsconfig gốc, xem test/web-format.test.ts).
+import { currentLang, t, TextKey } from './i18n';
 
 export type Role = 'admin' | 'owner' | 'renter';
 
@@ -44,19 +45,39 @@ export function shortId(id: string): string {
   return id.length > 10 ? `${id.slice(0, 4)}…${id.slice(-4)}` : id;
 }
 
-// Dấu cách không ngắt dòng để chữ "đ" luôn đi cùng số.
+// Tiền luôn là VND. Dấu cách không ngắt dòng để đơn vị luôn đi cùng số.
 export function formatVnd(value: number): string {
-  return new Intl.NumberFormat('vi-VN').format(Math.round(value)) + '\u00a0đ';
+  const vi = currentLang() === 'vi';
+  return new Intl.NumberFormat(vi ? 'vi-VN' : 'en-US').format(Math.round(value)) + (vi ? '\u00a0đ' : '\u00a0VND');
 }
 
+// Dấu ngăn cách cho ô nhập số (NumberInput), cùng kiểu với formatVnd.
+export function numberSeparators(): { thousandSeparator: string; decimalSeparator: string } {
+  return currentLang() === 'vi' ? { thousandSeparator: '.', decimalSeparator: ',' } : { thousandSeparator: ',', decimalSeparator: '.' };
+}
+
+// Giờ luôn theo Việt Nam. Bản en/zh ghi rõ GMT+7 vì người đọc có thể ở nơi khác.
 export function formatTime(ms: number): string {
   if (!ms) return '—';
+  const lang = currentLang();
+  if (lang !== 'vi') {
+    return new Date(ms).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-GB', {
+      year: 'numeric', month: lang === 'zh' ? 'numeric' : 'short', day: 'numeric',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Ho_Chi_Minh',
+    }) + ' GMT+7';
+  }
   return new Date(ms).toLocaleString('vi-VN', { hour12: false, timeZone: 'Asia/Ho_Chi_Minh' });
 }
 
-// Bản ngắn cho bảng: "16:11 18/12".
+// Bản ngắn cho bảng: "16:11 18/12"; tiếng Anh viết tên tháng để không lẫn ngày với tháng.
 export function formatShort(ms: number): string {
   if (!ms) return '—';
+  const lang = currentLang();
+  if (lang !== 'vi') {
+    return new Date(ms).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-GB', {
+      month: lang === 'zh' ? 'numeric' : 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Ho_Chi_Minh',
+    });
+  }
   return new Date(ms).toLocaleString('vi-VN', {
     hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', hour12: false, timeZone: 'Asia/Ho_Chi_Minh',
   });
@@ -70,13 +91,13 @@ export function formatClock(ms: number): string {
   return ms ? clockFormat.format(new Date(ms)) : '—';
 }
 
-const phaseLabels: Record<string, string> = {
-  arming: 'Đang giữ máy', armed: 'Chờ hình đầu', committing: 'Đang bắt đầu', running: 'Đang chơi',
-  cleanup: 'Đang dọn máy', dirty: 'Chờ chủ máy xác nhận sạch',
+const phaseKeys: Record<string, TextKey> = {
+  '': 'phase.ended', arming: 'phase.arming', armed: 'phase.armed', committing: 'phase.committing', running: 'phase.running',
+  cleanup: 'phase.cleanup', dirty: 'phase.dirty',
 };
 
 export function phaseLabel(phase: string): string {
-  return phaseLabels[phase] ?? (phase || 'Đã kết thúc');
+  return Object.hasOwn(phaseKeys, phase) ? t(phaseKeys[phase]) : phase;
 }
 
 export function validDiscordId(value: string): boolean {
@@ -97,13 +118,13 @@ export function readiness(pc: {
   online: boolean; sunshine_version: string; gpu: string; connect_mode: string; enabled: boolean;
 }): ReadinessCheck[] {
   return [
-    { label: 'Kết nối', ok: pc.online, text: pc.online ? 'Online' : 'PC đang tắt hoặc mất mạng' },
+    { label: t('check.connection'), ok: pc.online, text: t(pc.online ? 'check.online' : 'check.offline') },
     { label: 'Sunshine', ok: !!pc.sunshine_version, pending: pc.online && !pc.sunshine_version,
-      text: pc.sunshine_version ? 'Đã cài ' + pc.sunshine_version : pc.online ? 'Đang cài…' : 'Chưa cài' },
-    { label: 'GPU', ok: /nvidia|geforce|rtx|gtx/i.test(pc.gpu), text: pc.gpu || 'Chưa nhận' },
-    { label: 'Đường vào', ok: pc.connect_mode === 'public' || pc.connect_mode === 'tailscale',
+      text: pc.sunshine_version ? t('check.installed', { version: pc.sunshine_version }) : t(pc.online ? 'check.installing' : 'check.notInstalled') },
+    { label: 'GPU', ok: /nvidia|geforce|rtx|gtx/i.test(pc.gpu), text: pc.gpu || t('check.noGpu') },
+    { label: t('check.route'), ok: pc.connect_mode === 'public' || pc.connect_mode === 'tailscale',
       pending: pc.online && !pc.connect_mode,
-      text: pc.connect_mode === 'public' ? 'IP public' : pc.connect_mode === 'tailscale' ? 'Tailscale' : pc.connect_mode ? 'Chưa có' : 'Đang kiểm tra…' },
-    { label: 'Cho thuê', ok: pc.enabled, text: pc.enabled ? 'Đang mở' : 'Chưa bật' },
+      text: pc.connect_mode === 'tailscale' ? 'Tailscale' : t(pc.connect_mode === 'public' ? 'check.publicIp' : pc.connect_mode ? 'check.noRoute' : 'check.checking') },
+    { label: t('check.renting'), ok: pc.enabled, text: t(pc.enabled ? 'check.open' : 'check.closed') },
   ];
 }

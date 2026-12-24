@@ -39,6 +39,6 @@ export class PeerRateLimit {
   require(request: IncomingMessage, response: ServerResponse, secret: string) {
     if (this.allow(peerKey(peerAddress(request, secret)))) return;
     response.setHeader('Retry-After', '60');
-    throw new PilotError(429, 'retry later');
+    throw new PilotError(429, 'retry later', 'too_many_requests');
   }
 }

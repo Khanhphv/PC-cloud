@@ -67,8 +67,8 @@ export class PaymentsController {
       this.enabled(request);
       const payer = this.payer(request);
       const amount = typeof value === 'string' && /^\d{1,9}$/.test(value) ? Number(value) : 0;
-      if (amount < minTopup || amount > maxTopup) throw new PilotError(400, 'Số tiền nạp không hợp lệ');
-      if (!this.qrLimit.allow(payer)) throw new PilotError(429, 'Thử lại sau 1 phút');
+      if (amount < minTopup || amount > maxTopup) throw new PilotError(400, 'Số tiền nạp không hợp lệ', 'topup_invalid');
+      if (!this.qrLimit.allow(payer)) throw new PilotError(429, 'Thử lại sau 1 phút', 'too_many_requests');
       const image = await this.qr.image(this.wallet.code(payer), amount);
       response.setHeader('Content-Type', 'image/png');
       response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -88,7 +88,7 @@ export class PaymentsController {
   }
 
   private enabled(request: IncomingMessage): PaymentSettings {
-    if (!this.settings.payments) throw new PilotError(404, 'payments disabled');
+    if (!this.settings.payments) throw new PilotError(404, 'payments disabled', 'payments_paused');
     if (!isSecure(request, this.settings.proxySecret)) throw new PilotError(403, 'HTTPS required');
     return this.settings.payments;
   }

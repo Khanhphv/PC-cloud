@@ -1,5 +1,7 @@
 import { Controller, Get, Param, Res } from '@nestjs/common';
 import type { ServerResponse } from 'node:http';
+import { failure } from '../pilot/pilot-client.controller';
+import { PilotError } from '../pilot/transaction';
 import { Component, ReleaseCatalog } from './release-catalog';
 
 // Link tải cố định cho web/README: luôn chuyển tới bản phát hành mới nhất mà server đã kiểm chữ ký.
@@ -14,9 +16,8 @@ export class DownloadsController {
     const target = component && this.catalog.download(component);
     response.setHeader('Cache-Control', 'no-store');
     if (!target) {
-      response.statusCode = component ? 503 : 404;
-      response.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      return response.end(component ? 'Chưa có bản phát hành, thử lại sau ít phút.\n' : 'Không có file này.\n');
+      return failure(response, component ? new PilotError(503, 'Chưa có bản phát hành, thử lại sau ít phút.', 'release_missing')
+        : new PilotError(404, 'Không có file này.', 'file_missing'));
     }
     response.statusCode = 302;
     response.setHeader('Location', target);

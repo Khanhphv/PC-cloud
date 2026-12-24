@@ -4,10 +4,10 @@ import { PilotAccounts, sha256, webSessionSeconds } from '../pilot/pilot-account
 import { replyAsync } from '../pilot/pilot-client.controller';
 import { PilotError } from '../pilot/transaction';
 import { peerKey } from '../peer-limit';
-import { isSecure, peerAddress } from '../request-security';
+import { isSecure, peerAddress, readCookie } from '../request-security';
 import { Settings } from '../settings';
 import { AdminAccounts } from './admin-accounts';
-import { readCookie, sameOrigin, sessionCookie, setCookie, WebAuth } from './web-auth';
+import { sameOrigin, sessionCookie, setCookie, WebAuth } from './web-auth';
 
 type Body = Record<string, unknown> | undefined;
 

@@ -34,20 +34,23 @@ export interface PcView {
   state: 'offline' | 'renting' | 'needs_action' | 'closed' | 'ready';
   status: string;
   advice: string;
+  advice_code: string;
 }
 
 // Trạng thái hiển thị cho chủ máy (tray + web), cùng quy tắc với sendTrayStatus của server Go.
+// advice_code: mã để web và tray tự dịch (web/src/lib/text/pcs.ts, khóa advice.*). status và advice giữ nguyên
+// chữ tiếng Việt vì agent, tray đã phát hành so khớp nguyên văn.
 export function pcStatus(input: {
   owner: string; phase: string; online: boolean; ready: boolean; leaseGate?: boolean; hasHealth: boolean;
 }) {
-  if (!input.owner) return { status: 'Cần xử lý', advice: 'Đăng nhập Discord để liên kết PC.' };
-  if (input.phase === 'dirty') return { status: 'Cần xử lý', advice: 'Khôi phục desktop rồi xác nhận trong trang quản lý PC.' };
+  if (!input.owner) return { status: 'Cần xử lý', advice_code: 'link_account', advice: 'Đăng nhập Discord để liên kết PC.' };
+  if (input.phase === 'dirty') return { status: 'Cần xử lý', advice_code: 'clean_desktop', advice: 'Khôi phục desktop rồi xác nhận trong trang quản lý PC.' };
   if (input.online && input.hasHealth && !input.leaseGate) {
-    return { status: 'Cần xử lý', advice: 'Cài bản Sunshine dành cho pilot có kiểm tra hạn tại host.' };
+    return { status: 'Cần xử lý', advice_code: 'install_patched_sunshine', advice: 'Cài bản Sunshine dành cho pilot có kiểm tra hạn tại host.' };
   }
-  if (!input.online) return { status: 'Offline', advice: 'PC chưa kết nối tới server: kiểm tra máy đã bật và PC Cloud agent đang chạy.' };
-  if (!input.ready) return { status: 'Cần xử lý', advice: 'Kiểm tra Sunshine, mục Desktop và đường kết nối mạng.' };
-  return { status: 'Sẵn sàng', advice: '' };
+  if (!input.online) return { status: 'Offline', advice_code: 'agent_offline', advice: 'PC chưa kết nối tới server: kiểm tra máy đã bật và PC Cloud agent đang chạy.' };
+  if (!input.ready) return { status: 'Cần xử lý', advice_code: 'check_sunshine', advice: 'Kiểm tra Sunshine, mục Desktop và đường kết nối mạng.' };
+  return { status: 'Sẵn sàng', advice_code: '', advice: '' };
 }
 
 const pcColumns = `p.agent, coalesce(nullif(p.name,''), a.hostname, p.agent) AS name, coalesce(a.hostname,'') AS hostname,
@@ -116,13 +119,13 @@ export class PilotHosts {
   release(agent: string, owner?: string) {
     transaction(this.db, () => {
       if (this.db.prepare('SELECT 1 FROM pilot_leases WHERE agent=?').get(agent)) {
-        throw new PilotError(409, 'PC đang có phiên thuê hoặc chờ xác nhận sạch');
+        throw new PilotError(409, 'PC đang có phiên thuê hoặc chờ xác nhận sạch', 'pc_has_session');
       }
       // Đổi claim ngẫu nhiên: claim cũ (đọc được trên desktop PC) không dùng để nhận lại PC được.
       // Agent đổi claim mới khi bị từ chối token (pc-agent/enroll.go) rồi đăng ký lại.
       const row = this.db.prepare('SELECT claim FROM pilot_pcs WHERE agent=?1 AND owner IS NOT NULL AND (?2 IS NULL OR owner=?2)')
         .get(agent, owner ?? null);
-      if (!row) throw new PilotError(owner ? 403 : 404, 'PC unavailable');
+      if (!row) throw new PilotError(owner ? 403 : 404, 'PC unavailable', 'pc_unavailable');
       this.db.prepare('UPDATE pilot_pcs SET owner=NULL,enabled=0,claim=randomblob(32) WHERE agent=?').run(agent);
       this.db.prepare('DELETE FROM pilot_tray_login WHERE claim=?').run(row.claim as Uint8Array);
     });
@@ -152,7 +155,7 @@ export class PilotHosts {
     if (!row) return undefined;
     const view = this.view(row, () => live);
     return {
-      status: view.status, advice: view.advice, account: view.owner, name: view.name,
+      status: view.status, advice: view.advice, advice_code: view.advice_code, account: view.owner, name: view.name,
       login_result: String(row.login_result), login_updated: Number(row.login_updated),
       // Thêm 2026-12-18 cho tray mới (đang thuê, chờ dọn); agent cũ bỏ qua field lạ.
       phase: view.lease?.phase ?? '', until: view.lease?.until ?? 0, attempt: view.lease?.attempt ?? '', enabled: view.enabled,
@@ -177,11 +180,11 @@ export class PilotHosts {
     if (!name || [...name].length > 100 || typeof price !== 'number' || !Number.isInteger(price) || price < 0 || price > maxHourlyPrice ||
         typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440 ||
         typeof enabled !== 'boolean') {
-      throw new PilotError(400, 'Tên, giá hoặc thời lượng không hợp lệ');
+      throw new PilotError(400, 'Tên, giá hoặc thời lượng không hợp lệ', 'pc_settings_invalid');
     }
     const changed = this.db.prepare('UPDATE pilot_pcs SET name=?,price=?,minutes=?,enabled=? WHERE agent=? AND owner=?')
       .run(name, price, minutes, Number(enabled), agent, owner).changes;
-    if (changed !== 1) throw new PilotError(403, 'PC unavailable');
+    if (changed !== 1) throw new PilotError(403, 'PC unavailable', 'pc_unavailable');
   }
 
   // Chủ máy xác nhận desktop đã sạch sau lượt thuê: bỏ lease 'dirty' để PC quay lại danh sách.
@@ -189,7 +192,7 @@ export class PilotHosts {
     transaction(this.db, () => {
       const removed = this.db.prepare(`DELETE FROM pilot_leases WHERE agent=? AND attempt=? AND phase='dirty'
         AND EXISTS(SELECT 1 FROM pilot_pcs WHERE agent=pilot_leases.agent AND owner=?)`).run(agent, attempt, owner);
-      if (removed.changes !== 1) throw new PilotError(403, 'PC or attempt unavailable');
+      if (removed.changes !== 1) throw new PilotError(403, 'PC or attempt unavailable', 'attempt_unavailable');
       this.db.prepare('UPDATE pilot_sessions SET wait_until=? WHERE agent=? AND attempt=? AND deadline=0').run(Date.now(), agent, attempt);
       this.events.record(attempt, agent, 'owner', 'clean', 'chủ máy xác nhận desktop sạch');
     });
@@ -205,7 +208,7 @@ export class PilotHosts {
     const phase = String(row.phase);
     const owner = String(row.owner);
     const health = connection?.health;
-    const { status, advice } = pcStatus({
+    const { status, advice, advice_code } = pcStatus({
       owner, phase, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate,
       hasHealth: !!health?.api_ok, // API không trả lời thì chưa biết bản Sunshine có vá hay không
     });
@@ -219,7 +222,7 @@ export class PilotHosts {
       connect_mode: String(row.connect_mode), last_seen: Number(row.last_seen),
       lease: row.attempt ? { attempt: String(row.attempt), phase, until: Number(row.until_ms) } : null,
       online: described.online, ready: described.ready, desktop: !!health?.desktop, pilot_lease_gate: !!health?.pilot_lease_gate,
-      state, status, advice,
+      state, status, advice, advice_code,
     };
   }
 }
