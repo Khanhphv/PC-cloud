@@ -142,7 +142,7 @@ export class Telemetry {
         enc_sessions,idle_sec,net_rx_kbps,net_tx_kbps,rtt_avg_ms,rtt_max_ms,jitter_ms,ping_loss_pct,raw,encoding)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `).run(agentId, ts, now, number(data.cpu_pct), number(data.ram_pct), number(gpu.util_pct),
-      number(gpu.temp_c), number(gpu.vram_used_mb), number(gpu.enc_sessions), number(data.idle_sec),
+      number(gpu.temp_c), number(gpu.vram_used_mb), number(gpu.enc_sessions), data.idle_sec === undefined ? -1 : number(data.idle_sec), // thiếu là không đo được, không phải 0
       number(data.net_rx_kbps), number(data.net_tx_kbps), number(data.rtt_avg_ms),
       number(data.rtt_max_ms), number(data.jitter_ms), number(data.ping_loss_pct), JSON.stringify(data), clockOk ? encoderSessions(data.gpus) : null);
   }

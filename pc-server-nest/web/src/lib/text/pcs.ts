@@ -47,6 +47,11 @@ export const pcText = {
     'Check Sunshine, its Desktop entry and the network connection.',
     '请检查 Sunshine、其中的 Desktop 项以及网络连接。',
   ],
+  'advice.in_use': [
+    'Đang có người dùng PC nên tạm ẩn với khách thuê. PC hiện lại sau 5 phút không chạm chuột, bàn phím.',
+    'Someone is using this PC, so it is hidden from renters. It shows again after 5 minutes without mouse or keyboard activity.',
+    '有人正在使用此主机，因此暂时对租客隐藏。5 分钟内没有鼠标或键盘操作后会重新显示。',
+  ],
 
   'ago.now': ['vừa xong', 'just now', '刚刚'],
   'ago.minutes': ['{count} phút trước', '{count} min ago', '{count} 分钟前'],

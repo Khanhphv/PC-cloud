@@ -114,7 +114,7 @@ export class PilotSessions {
     return true;
   }
 
-  // PC đang mở cho thuê và sẵn sàng; minutes = lượt thử còn lại của người thuê (0 nếu đã dùng/chưa cấp).
+  // PC đang mở cho thuê, sẵn sàng và không có người ngồi tại máy; minutes = lượt thử còn lại của người thuê (0 nếu đã dùng/chưa cấp).
   // Còn lượt thử tự động thì PC chưa cấp hiện thời lượng mặc định của PC.
   offers(renter: string, now = Date.now()) {
     const trial = this.trial(renter, now).status === 'available';
@@ -130,7 +130,7 @@ export class PilotSessions {
         AND NOT EXISTS(SELECT 1 FROM pilot_leases l WHERE l.agent=a.agent_id)
         AND NOT EXISTS(SELECT 1 FROM pilot_sessions s WHERE s.agent=a.agent_id AND (s.deadline>? OR (s.deadline=0 AND s.wait_until>?)))
       ORDER BY a.agent_id`).all(renter, now, now);
-    return rows.filter((row) => this.isReady(String(row.agent_id))).map((row) => ({
+    return rows.filter((row) => this.isReady(String(row.agent_id)) && !this.hosts.inUse(String(row.agent_id))).map((row) => ({
       agent: String(row.agent_id), minutes: trial && Number(row.ungranted) ? Number(row.pc_minutes) : Number(row.minutes),
       name: plainName(row.name), price: Number(row.price), gpu: plainName(row.gpu),
       ram_mb: Number(row.ram_mb),
@@ -292,6 +292,7 @@ export class PilotSessions {
           }
           if (this.db.prepare('SELECT 1 FROM pilot_sessions WHERE agent=? AND renter<>? AND (deadline>? OR (deadline=0 AND wait_until>?))')
             .get(agent, renter, now, now)) throw new PilotError(409, 'host busy');
+          if (this.hosts.inUse(agent)) throw new PilotError(409, 'host in use');
           s.attempt = randomBytes(16).toString('hex');
           s.minutes = minutes;
           s.status = 'arming';

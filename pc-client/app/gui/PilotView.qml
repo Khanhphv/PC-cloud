@@ -146,6 +146,8 @@ Page {
     function reserveError(error) {
         if (error === "price changed")
             return qsTr("Giá của máy vừa đổi. Hãy xem lại giá rồi chọn lại.")
+        if (error === "host in use")
+            return qsTr("Chủ máy đang dùng PC này. Hãy chọn máy khác hoặc thử lại sau vài phút.")
         if (error === "another session is active")
             return qsTr("Bạn đang có một phiên khác.")
         if (error === "free trial still available on this PC")

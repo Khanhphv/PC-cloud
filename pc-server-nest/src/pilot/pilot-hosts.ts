@@ -11,6 +11,12 @@ export type LiveLookup = (agent: string) => LiveHost | undefined;
 // Phase lease nghĩa là PC đang có người thuê (giữ máy, chờ hình, đang chạy).
 const rentingPhases = new Set(['arming', 'armed', 'committing', 'running']);
 
+// Có thao tác chuột/bàn phím tại PC trong khoảng này là đang có người ngồi máy: không cho thuê, vì khách sẽ vào
+// chung desktop với người đó (docs/design-decisions.md).
+const inUseSeconds = 5 * 60;
+// Agent gửi số đo 15 giây một lần. Số đo cũ hơn mức này thì coi như không biết.
+const idleFreshSeconds = 60;
+
 export interface PcView {
   agent: string;
   name: string;
@@ -41,7 +47,7 @@ export interface PcView {
 // advice_code: mã để web và tray tự dịch (web/src/lib/text/pcs.ts, khóa advice.*). status và advice giữ nguyên
 // chữ tiếng Việt vì agent, tray đã phát hành so khớp nguyên văn.
 export function pcStatus(input: {
-  owner: string; phase: string; online: boolean; ready: boolean; leaseGate?: boolean; hasHealth: boolean;
+  owner: string; phase: string; online: boolean; ready: boolean; leaseGate?: boolean; hasHealth: boolean; inUse?: boolean;
 }) {
   if (!input.owner) return { status: 'Cần xử lý', advice_code: 'link_account', advice: 'Đăng nhập Discord để liên kết PC.' };
   if (input.phase === 'dirty') return { status: 'Cần xử lý', advice_code: 'clean_desktop', advice: 'Khôi phục desktop rồi xác nhận trong trang quản lý PC.' };
@@ -50,6 +56,8 @@ export function pcStatus(input: {
   }
   if (!input.online) return { status: 'Offline', advice_code: 'agent_offline', advice: 'PC chưa kết nối tới server: kiểm tra máy đã bật và PC Cloud agent đang chạy.' };
   if (!input.ready) return { status: 'Cần xử lý', advice_code: 'check_sunshine', advice: 'Kiểm tra Sunshine, mục Desktop và đường kết nối mạng.' };
+  // Vẫn là "Sẵn sàng": chủ máy dùng máy của mình không phải lỗi, tray không được bật cảnh báo mỗi lần họ chạm chuột.
+  if (input.inUse) return { status: 'Sẵn sàng', advice_code: 'in_use', advice: 'Đang có người dùng PC nên tạm ẩn với khách thuê. PC hiện lại sau 5 phút không chạm chuột, bàn phím.' };
   return { status: 'Sẵn sàng', advice_code: '', advice: '' };
 }
 
@@ -83,6 +91,14 @@ export class PilotHosts {
   ready(agent: string, live: LiveLookup) {
     const record = this.record(agent);
     return record ? describePilotHost(record, live(agent)) : undefined;
+  }
+
+  // Đang có người ngồi tại PC. Chỉ dùng khi cho thuê mới: lúc có khách thì chuột phím của khách cũng tính vào đây.
+  // Không đo được (-1), chưa có hoặc số đo cũ thì không chặn.
+  inUse(agent: string, now = Math.floor(Date.now() / 1000)): boolean {
+    const row = this.db.prepare('SELECT idle_sec, recv_at FROM metrics WHERE agent_id=? ORDER BY ts DESC, id DESC LIMIT 1').get(agent);
+    const idle = Number(row?.idle_sec ?? -1);
+    return idle >= 0 && idle < inUseSeconds && now - Number(row?.recv_at) <= idleFreshSeconds;
   }
 
   // Agent đăng ký bằng khóa cài đặt bền vững (install) + sha256 của claim tray (POST /api/v1/agents/enroll).
@@ -208,13 +224,14 @@ export class PilotHosts {
     const phase = String(row.phase);
     const owner = String(row.owner);
     const health = connection?.health;
+    const enabled = !!row.enabled;
     const { status, advice, advice_code } = pcStatus({
       owner, phase, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate,
+      inUse: enabled && !phase && this.inUse(agent),
       hasHealth: !!health?.api_ok, // API không trả lời thì chưa biết bản Sunshine có vá hay không
     });
-    const enabled = !!row.enabled;
     const state = !described.online ? 'offline' : rentingPhases.has(phase) ? 'renting'
-      : advice ? 'needs_action' : !enabled ? 'closed' : 'ready';
+      : status !== 'Sẵn sàng' ? 'needs_action' : !enabled ? 'closed' : 'ready';
     return {
       agent, name: String(row.name), hostname: String(row.hostname), owner, cpu: String(row.cpu), gpu: String(row.gpu),
       ram_mb: Number(row.ram_mb), price: Number(row.price), minutes: Number(row.minutes), enabled,

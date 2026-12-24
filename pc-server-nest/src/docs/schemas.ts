@@ -64,7 +64,7 @@ export const schemas: Record<string, Schema> = {
     lease: { oneOf: [obj({ attempt: str(), phase, until: ms('Hạn') }), { type: 'null' }] },
     online: bool(), ready: bool(), desktop: bool('Sunshine có mục Desktop'), pilot_lease_gate: bool('Sunshine bản vá tự kiểm tra hạn'),
     state: choice(['offline', 'renting', 'needs_action', 'closed', 'ready']), status: str('Trạng thái bằng tiếng Việt'), advice: str('Việc cần làm, tiếng Việt'),
-    advice_code: choice(['', 'link_account', 'clean_desktop', 'install_patched_sunshine', 'agent_offline', 'check_sunshine'], 'Mã của advice để dịch'),
+    advice_code: choice(['', 'link_account', 'clean_desktop', 'install_patched_sunshine', 'agent_offline', 'check_sunshine', 'in_use'], 'Mã của advice để dịch'),
   }),
   Grant: obj({
     discord_id: str(), agent: str(), minutes: int(), name: str('Tên PC'), attempt: nullable(str()), deadline: ms('Hạn ngắt'), wait_until: ms('Hạn chờ hình'), phase,

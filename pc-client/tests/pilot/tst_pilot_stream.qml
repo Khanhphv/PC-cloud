@@ -272,6 +272,7 @@ Item {
             return [
                 {tag: "thiếu tiền", status: 402, error: "insufficient balance", text: "Ví không đủ tiền", left: 5000},
                 {tag: "giá đổi", status: 409, error: "price changed", text: "Giá của máy vừa đổi"},
+                {tag: "chủ máy đang dùng", status: 409, error: "host in use", text: "Chủ máy đang dùng"},
                 {tag: "giữ rồi bỏ", status: 409, error: "too many PCs awaiting cleanup", text: "giữ 2 máy"}
             ]
         }
