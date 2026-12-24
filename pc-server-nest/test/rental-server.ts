@@ -85,8 +85,11 @@ export async function server(t: TestContext, options: { payments?: boolean; open
     const token = randomBytes(32);
     db().prepare('INSERT INTO pilot_logins VALUES(?,?,?,unixepoch()+9999)').run(createHash('sha256').update(token).digest(), discord, 'renter-' + discord);
     if (funds) app.get(Ledger).append({ book: 'renter', account: discord, kind: 'topup', amount: funds, ref: 'bank-' + discord });
-    return async (path: string, method = 'POST') => {
-      const response = await fetch(await app.getUrl() + '/api/v1/pilot' + path, { method, headers: { ...secure, Authorization: 'Bearer ' + token.toString('hex') } });
+    return async (path: string, method = 'POST', body?: object) => {
+      const response = await fetch(await app.getUrl() + '/api/v1/pilot' + path, {
+        method, body: body && JSON.stringify(body),
+        headers: { ...secure, Authorization: 'Bearer ' + token.toString('hex'), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      });
       const text = await response.text();
       return { status: response.status, body: response.ok && text ? JSON.parse(text) : text };
     };

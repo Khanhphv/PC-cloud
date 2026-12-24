@@ -77,6 +77,7 @@ export const pilotSchema = `
 CREATE TABLE IF NOT EXISTS pilot_discord_accounts(discord_id TEXT PRIMARY KEY NOT NULL,renter TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS pilot_logins(token_hash BLOB PRIMARY KEY NOT NULL,discord_id TEXT NOT NULL,renter TEXT NOT NULL,expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pilot_grants(renter TEXT NOT NULL,agent TEXT NOT NULL,minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 1440),PRIMARY KEY(renter,agent));
+-- Cột device (thiết bị đang giữ phiên, server Go không có) thêm ở database.ts.
 CREATE TABLE IF NOT EXISTS pilot_sessions(renter TEXT NOT NULL,agent TEXT NOT NULL,attempt TEXT NOT NULL UNIQUE,minutes INTEGER NOT NULL,wait_until INTEGER NOT NULL,deadline INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(renter,agent));
 CREATE TABLE IF NOT EXISTS pilot_owners(discord TEXT PRIMARY KEY);
 -- Quản trị web đăng nhập Discord (server Go không có bảng này), thêm/bỏ qua /app/admin.

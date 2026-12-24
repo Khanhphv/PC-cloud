@@ -64,7 +64,7 @@ test('renters see balance, money in and rentals without owner names, admin names
   const attempt = await s.charged();
   await s.admin(`/admin/finance/rentals/${attempt}/refund`, manual(1_000, 'máy giật'));
   s.db().prepare('INSERT INTO pilot_grants VALUES(?,?,10)').run('renter-' + otherId, 'host-1');
-  s.db().prepare("INSERT INTO pilot_sessions VALUES(?,'host-1','free-1',10,1,2)").run('renter-' + otherId);
+  s.db().prepare("INSERT INTO pilot_sessions(renter,agent,attempt,minutes,wait_until,deadline) VALUES(?,'host-1','free-1',10,1,2)").run('renter-' + otherId);
 
   assert.deepEqual((await s.me('/renter/wallet')).body, { enabled: true, balance: 126_800, held: 0, available: 126_800 });
   const entries = await s.me('/renter/entries');

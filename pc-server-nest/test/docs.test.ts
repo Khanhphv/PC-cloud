@@ -204,7 +204,9 @@ test('real responses match the documented schemas', async (t) => {
   // Phiên trả tiền đi qua đủ các bước để có biên nhận, bút toán và sự kiện.
   await check('GET /api/v1/pilot/session', { path: '/api/v1/pilot/session?catalog=1', headers: app });
   const { body: held } = await s.reserve(60);
-  await check('GET /api/v1/pilot/session', { headers: app });
+  // Token `app` là lần đăng nhập khác với s.reserve(): thấy other_device rồi nhận phiên về.
+  assert.equal((await check('GET /api/v1/pilot/session', { headers: app })).other_device, true);
+  await check('POST /api/v1/pilot/session/{action}', { path: '/api/v1/pilot/session/takeover?attempt=' + held.attempt, headers: app });
   s.ack();
   await check('POST /api/v1/pilot/session/{action}', { path: '/api/v1/pilot/session/frame?attempt=' + held.attempt, headers: app });
   s.ack();

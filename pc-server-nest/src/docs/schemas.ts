@@ -53,7 +53,8 @@ export const schemas: Record<string, Schema> = {
     agent: str(), name: str('Tên PC'), minutes: int(), attempt: str('Mã lần kết nối, 32 ký tự hex; rỗng khi chưa giữ máy'), deadline: ms('Hạn ngắt'),
     rental: ref('Receipt'), host: ref('Host'), offers: list(ref('Offer')),
     trial: choice(['closed', 'available', 'reserved', 'cleanup', 'used'], 'Lượt thử tự động'), wallet: ref('Wallet'),
-  }, ['agent', 'name', 'minutes', 'attempt', 'deadline', 'rental', 'host', 'offers', 'trial', 'wallet']),
+    other_device: bool('true khi thiết bị khác của cùng tài khoản đang giữ phiên: phải `takeover` trước khi làm gì khác'),
+  }, ['other_device', 'agent', 'name', 'minutes', 'attempt', 'deadline', 'rental', 'host', 'offers', 'trial', 'wallet']),
 
   // ---- PC và phiên trên web ----
   Pc: obj({
