@@ -4,6 +4,7 @@ import { Database } from '../src/database';
 import { pairingSchemaV1 } from '../src/schema';
 import { Settings } from '../src/settings';
 import { HostsSqlite } from '../src/hosts/hosts-sqlite';
+import { HostHealth, mergeHealth } from '../src/hosts/host-directory.use-case';
 import { deviceTokenHash, EnrollClientDevice } from '../src/hosts/client-device.use-case';
 import { IssueHeadscaleKey } from '../src/hosts/issue-headscale-key.use-case';
 import { publicAddress } from '../src/hosts/public-address';
@@ -109,6 +110,25 @@ test('host status uses a public STUN IP only when the observed peer is unavailab
     assert.equal(saved.at(-1)?.mode, 'tailscale');
   }
   assert.equal(probes.length, before);
+});
+
+test('blank health keeps the last good reading only until it expires', () => {
+  const good: HostHealth = { uuid: 'u', api_ok: true, port: 47989, received: 1_000, desktop: true, pilot_lease_gate: true };
+  const blank = (received: number): HostHealth => ({
+    uuid: '', api_ok: false, port: 0, received, desktop: false, pilot_lease_gate: false,
+  });
+  // Rỗng liên tiếp mỗi 8s: giữ lần đo tốt cùng mốc thời gian cũ, tới 25s thì nhận là hỏng thật.
+  let current = good;
+  for (const at of [9_000, 17_000, 25_999]) {
+    current = mergeHealth(current, blank(at));
+    assert.equal(current, good);
+  }
+  assert.deepEqual(mergeHealth(current, blank(26_000)), blank(26_000));
+
+  assert.deepEqual(mergeHealth(undefined, blank(1)), blank(1), 'chưa có lần đo tốt nào');
+  assert.deepEqual(mergeHealth(blank(1), blank(2)), blank(2));
+  const unpatched = { ...good, received: 2_000, pilot_lease_gate: false };
+  assert.equal(mergeHealth(good, unpatched), unpatched, 'đọc được API thì lấy ngay kết quả mới');
 });
 
 test('public TCP checks reject local, private, carrier NAT and invalid peers', () => {
