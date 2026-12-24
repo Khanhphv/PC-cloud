@@ -66,6 +66,7 @@ PilotView {
         stopConnecting()
         awaiting = ""
         lookupValid = false
+        endWanted = ""
         pendingEnd = ""
         foreignEnds = []
         launchError = ""
@@ -190,19 +191,24 @@ PilotView {
         send(attempt ? "resume" : "reserve")
     }
     // Nhận phiên từ thiết bị khác rồi vào luồng kết nối thường, hoặc kết thúc nó.
-    property bool endAfterTakeover: false
+    // endWanted: mã phiên nhận về chỉ để kết thúc. Nhớ tới khi biết chắc, vì trả lời của takeover có thể bị mất.
+    property string endWanted: ""
+    // Đang kết thúc hộ thiết bị khác: thiết bị đó chưa chắc đã ngừng chơi.
+    property string endingElsewhere: ""
     // Phiên vừa nhận về: host chỉ ngắt thiết bị cũ khi máy này ghép nối, nên phải ghép nối dù app nhớ là đã ghép.
     property string repairFor: ""
     onTakeoverRequested: function(thenEnd) {
-        endAfterTakeover = thenEnd
+        endWanted = thenEnd ? attempt : ""
+        repairFor = attempt
         launchError = notice = ""
         catalog = "loading"
         send("takeover")
     }
     function tookOver() {
         otherDevice = false
-        repairFor = attempt
-        if (endAfterTakeover) {
+        if (endWanted === attempt) {
+            endWanted = ""
+            endingElsewhere = attempt
             endRequested()
             return
         }
@@ -230,6 +236,8 @@ PilotView {
         networkHost = null
         discovery.stop()
         discoveryLimit = 0
+        launching.stop()
+        launchLimit = 0
         if (pairing) {
             pairing = false
             ComputerManager.setPilotPair("", "")
@@ -389,6 +397,18 @@ PilotView {
                 page.tookOver()
                 return
             }
+            if (page.endWanted !== "") {
+                var mine = page.endWanted === page.attempt && !page.otherDevice &&
+                        ["arming", "pending", "committing", "disconnected"].indexOf(page.session) >= 0
+                if (mine) {
+                    page.tookOver()
+                    return
+                }
+                page.endWanted = ""
+            }
+            // Màn phiên đã nói phiên đang ở thiết bị khác: câu báo của thao tác vừa bị từ chối không còn đúng.
+            if (page.otherDevice)
+                page.launchError = ""
             // Lần tải trước có thể đã ghi đè bằng "Không kết nối được": trả lại kết quả của thao tác (hoặc xoá).
             page.notice = page.launchError
             if (action && state.host && (page.session === "pending" || page.session === "disconnected") &&
@@ -404,7 +424,8 @@ PilotView {
         if (status < 200 || (status >= 300 && status < 400) || status === 429 || status >= 500) {
             var ended = rental, text = qsTr("Đã ghi nhận bạn kết thúc phiên nhưng chưa báo được tới PC Cloud. App sẽ tự gửi lại khi có mạng.")
             if (ended !== null)
-                text += " " + (ended.holding ? qsTr("Bạn đang giữ máy nên tiền vẫn tính tới lúc gửi được.") : qsTr("Tiền chỉ tính tới lúc bạn thoát stream."))
+                text += " " + (endingElsewhere === pendingEnd ? qsTr("Thiết bị kia có thể vẫn đang chơi nên tiền vẫn tính tới lúc gửi được.") :
+                               ended.holding ? qsTr("Bạn đang giữ máy nên tiền vẫn tính tới lúc gửi được.") : qsTr("Tiền chỉ tính tới lúc bạn thoát stream."))
             notice = text
             session = "none"
             liveAttempt = ""
@@ -589,6 +610,14 @@ PilotView {
         }
         launchDesktop()
     }
+    // Ghép nối xong (hoặc vừa thấy PC) thì phải đợi lần hỏi máy kế tiếp, khoảng 3 giây một lần, app mới biết là
+    // đã ghép nối và có mục Desktop. Báo lỗi ngay sẽ hủy luôn phiên chưa lên hình.
+    property double launchLimit: 0
+    Timer {
+        id: launching
+        interval: 500
+        onTriggered: page.launchDesktop()
+    }
     property string launchError: ""
     function failLaunch(message) {
         launchError = message || notice
@@ -599,10 +628,14 @@ PilotView {
     function launchDesktop() {
         var desktop = computers.createPilotDesktop(pcName, deadline)
         if (!desktop) {
+            if (!launchLimit) launchLimit = Date.now() + 15000
+            if (Date.now() < launchLimit) { session = "connecting"; launching.restart(); return }
+            launchLimit = 0
             notice = qsTr("Không mở được màn hình của PC. Hãy thử lại hoặc chọn PC khác.")
             failLaunch()
             return
         }
+        launchLimit = 0
         session = "connecting"
         connectStage = "frame"
         desktop.setPilotAttempt(credential, attempt)

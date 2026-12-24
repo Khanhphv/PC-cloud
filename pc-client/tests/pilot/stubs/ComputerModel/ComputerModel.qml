@@ -12,5 +12,7 @@ QtObject {
     function isPaired(row) { return paired }
     function generatePinString() { return "1234" }
     function pairComputerViaPcCloud(row, pin) { pairs++; return true }
-    function createPilotDesktop(agent, deadline) { return {setPilotAttempt: function() {}} }
+    // Như bản thật: app chỉ mở được desktop sau khi lần hỏi máy kế tiếp thấy đã ghép nối và có danh sách ứng dụng.
+    property int notReady: 0
+    function createPilotDesktop(agent, deadline) { return notReady-- > 0 ? null : {setPilotAttempt: function() {}} }
 }

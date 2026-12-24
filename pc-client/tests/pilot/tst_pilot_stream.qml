@@ -124,6 +124,28 @@ Item {
             compare(root.pushed.length, 0, "ghép đôi xong sau khi hủy thì không mở stream")
         }
 
+        function test_desktopOpensOnceTheHostListsIt_data() {
+            return [{tag: "lần đầu", deadline: 0}, {tag: "đang tính giờ", deadline: Date.now() + 600000}]
+        }
+        function test_desktopOpensOnceTheHostListsIt(data) {
+            reserve()
+            answerPoll({status: data.deadline ? "active" : "pending", agent: "a", attempt: "id1", deadline: data.deadline, host: {agent_id: "a", connect_mode: "public"}}, 200)
+            ComputerManager.model.notReady = 2
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(api.last().action, "resume", "chưa mở được ngay thì chờ, không hủy phiên")
+            compare(page.view, "connect")
+            tryVerify(function() { return root.pushed.length === 1 })
+        }
+        function test_cancelWhileWaitingForDesktop() {
+            reserve()
+            answerPoll({status: "pending", agent: "a", attempt: "id1", deadline: 0, host: {agent_id: "a", connect_mode: "public"}}, 200)
+            ComputerManager.model.notReady = 2
+            ComputerManager.model.cloudPairCompleted("a", "")
+            click("cancelConnect")
+            wait(1200)
+            compare(root.pushed.length, 0)
+        }
+
         function test_cancelReconnectKeepsRunningSession() {
             var end = Date.now() + 600000
             var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}
@@ -461,6 +483,59 @@ Item {
             compare(page.receiptAttempt, "", "phiên vẫn chạy nên chưa có biên nhận")
             answer("", playing({other_device: true}), 200)
             verify(findChild(page, "takeOver").visible)
+        }
+
+        function test_lostTakeoverReplyStillPairsAgain() {
+            ComputerManager.model.paired = true
+            openElsewhere()
+            click("takeOver")
+            answer("takeover", {}, 0)
+            // Server đã chuyển phiên, chỉ mất câu trả lời.
+            page.lookupRequested()
+            answer("", playing(), 200)
+            click("resumeSession")
+            answer("resume", playing({host: {agent_id: "a", connect_mode: "public"}}), 200)
+            compare(ComputerManager.model.pairs, 1)
+            compare(root.pushed.length, 0)
+        }
+
+        function test_lostTakeoverReplyStillEnds_data() {
+            return [{tag: "đang chơi", state: {}}, {tag: "chờ hình", state: {status: "arming", deadline: 0, rental: null}}]
+        }
+        function test_lostTakeoverReplyStillEnds(data) {
+            openElsewhere(data.state)
+            page.takeoverRequested(true)
+            answer("takeover", {}, 0)
+            page.reload()
+            answer("", playing(data.state), 200)
+            compare([api.last().action, api.last().attempt], ["end", "id1"])
+        }
+
+        // Yêu cầu chưa tới nơi thì phiên vẫn của thiết bị kia: không tự giành.
+        function test_lostTakeoverRequestDoesNotEnd_data() { return test_lostTakeoverReplyStillEnds_data() }
+        function test_lostTakeoverRequestDoesNotEnd(data) {
+            openElsewhere(data.state)
+            page.takeoverRequested(true)
+            answer("takeover", {}, 0)
+            page.reload()
+            answer("", playing(Object.assign({other_device: true}, data.state)), 200)
+            compare(api.last().action, "")
+            verify(findChild(page, "takeOver").visible)
+        }
+
+        function test_messagesMatchTheOtherDevice() {
+            // Bấm Hủy sau khi phiên đã chuyển đi: phiên vẫn chạy, không được nói là đã hủy.
+            reserve()
+            click("cancelConnect")
+            answer("cancel", elsewhere, 409)
+            answer("", playing({other_device: true}), 200)
+            verify(findChild(page, "takeOver").visible)
+            compare(page.notice, "")
+            // Kết thúc hộ mà mất mạng: thiết bị kia có thể vẫn đang chơi.
+            page.takeoverRequested(true)
+            answer("takeover", playing(), 200)
+            answer("end", {}, 0)
+            verify(page.notice.indexOf("Thiết bị kia") > 0, page.notice)
         }
 
         function test_takeOverWithoutNetworkKeepsTheScreen() {
