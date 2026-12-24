@@ -13,7 +13,8 @@ export class TermsController {
   @Get('terms')
   async page(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Query('lang') query: unknown) {
     const chosen = parseLang(query);
-    const { page } = await termsFor(webRoot(), chosen ?? requestLang(request) ?? 'en');
+    const choice = chosen ?? requestLang(request);
+    const { page } = await termsFor(webRoot(), choice ?? 'en', choice);
     if (!page) return send(response, 503, 'Điều khoản chưa có trong bản build web (web/public/terms.md)');
     if (chosen) rememberLang(response, chosen);
     response.setHeader('X-Content-Type-Options', 'nosniff');

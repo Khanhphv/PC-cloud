@@ -112,14 +112,16 @@ test('/terms follows ?lang=, then the cookie, then English; the API without lang
   const url = await s.app().getUrl();
   const open = async (query: string, cookie = '') => {
     const reply = await fetch(url + '/terms' + query, { headers: cookie ? { Cookie: cookie } : {} });
-    return { lang: /<html lang="([^"]+)"/.exec(await reply.text())?.[1], cookie: reply.headers.get('set-cookie') };
+    const html = await reply.text();
+    // Link Đăng nhập sang host khác: chỉ mang ngôn ngữ khi người đọc đã chọn.
+    return { lang: /<html lang="([^"]+)"/.exec(html)?.[1], login: /href="(\/app\/[^"]*)"/.exec(html)?.[1], cookie: reply.headers.get('set-cookie') };
   };
-  assert.deepEqual(await open(''), { lang: 'en', cookie: null });
-  assert.deepEqual(await open('', 'pc_lang=zh'), { lang: 'zh-Hans', cookie: null });
+  assert.deepEqual(await open(''), { lang: 'en', login: '/app/', cookie: null });
+  assert.deepEqual(await open('', 'pc_lang=zh'), { lang: 'zh-Hans', login: '/app/?lang=zh', cookie: null });
   const chosen = await open('?lang=vi', 'pc_lang=zh');
   assert.equal(chosen.lang, 'vi');
   assert.match(chosen.cookie ?? '', /^pc_lang=vi; Path=\/;/);
-  assert.deepEqual(await open('?lang=fr'), { lang: 'en', cookie: null });
+  assert.deepEqual(await open('?lang=fr'), { lang: 'en', login: '/app/', cookie: null });
 
   const api = async (query: string, headers = {}) => (await fetch(url + '/api/public/terms' + query, { headers })).json() as Promise<{ lang: string; version: string; markdown: string }>;
   const original = await api('', { Cookie: 'pc_lang=zh' });

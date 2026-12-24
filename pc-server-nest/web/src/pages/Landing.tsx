@@ -1,13 +1,13 @@
 import { Button } from '@mantine/core';
 import { ReactNode, useEffect, useState } from 'react';
-import { chosenLang, LanguageSwitch, rich } from '../i18n';
+import { langChoice, LanguageSwitch, rich } from '../i18n';
 import { Brand, Icon } from '../icons';
 import { useInfo } from '../info';
-import { t } from '../lib/i18n';
+import { dashboardHref, t } from '../lib/i18n';
 
 const releasesUrl = 'https://github.com/Khanhphv/pc-cloud/releases';
 // Trang giới thiệu ở domain khác web quản lý nên không chung cookie: link phải mang theo ngôn ngữ.
-const appHref = () => '/app/?lang=' + chosenLang();
+const appHref = () => dashboardHref(langChoice());
 
 // Phiên bản lấy từ danh mục bản phát hành đã kiểm chữ ký trên server; chưa có thì không hiện số.
 function useVersion(component: 'client' | 'agent') {

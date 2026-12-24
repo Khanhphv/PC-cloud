@@ -38,7 +38,7 @@ Cập nhật lần cuối: 2026-12-24 (Claude: sửa tray báo nhầm, đã merg
 
 ## Đang làm: đa ngôn ngữ (Anh, Việt, Trung giản thể)
 
-Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `feat/api-docs`). **Task 1–3 xong 2026-12-24, chưa commit (đủ nội dung PR 1):** toàn bộ web trừ khu quản trị, lỗi từ server (`src/error-texts.ts`), trang kích hoạt, `advice_code`, điều khoản en/zh; test Node 186 pass, đã xem ba ngôn ngữ trên trình duyệt. Còn trước khi merge: `feat/api-docs` vào trước, review độc lập, CI, người dùng duyệt. Chờ người dùng bảo mở PR 1 hoặc làm Task 4 (app client).
+Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `feat/api-docs`). **Task 1–3 xong 2026-12-24 (PR 1, đã mở, chưa merge):** toàn bộ web trừ khu quản trị, lỗi từ server (`src/error-texts.ts`), trang kích hoạt, `advice_code`, điều khoản en/zh; test Node 190 pass, đã review Opus và sửa hết lỗi, đã xem ba ngôn ngữ trên trình duyệt. Merge PR 31 (`feat/api-docs`) trước. Merge là lên production, người dùng phải duyệt. Tiếp theo: Task 4 (app client).
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 

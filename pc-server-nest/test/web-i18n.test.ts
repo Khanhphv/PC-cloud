@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
-import { areaLang, Phrase, pickLang, setLang, t, texts, withoutLang } from '../web/src/lib/i18n';
+import { areaLang, dashboardHref, Phrase, pickLang, setLang, t, texts, withoutLang } from '../web/src/lib/i18n';
 import { formatShort, formatTime, formatVnd, phaseLabel, readiness, returnPath } from '../web/src/lib/format';
 import { endReason, entryLabel, formatPercent, formatSigned, freeStatus, rentalMinutes, rentalMoney, rentalStatus, topupError } from '../web/src/lib/money';
 import { ago, countPcs, Pc, pcReason, pcStatus, runEach } from '../web/src/lib/pcs';
@@ -11,13 +11,21 @@ const vietnamese = /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽ�
 
 afterEach(() => setLang('vi'));
 
-test('ngôn ngữ: ?lang= thắng cookie, chưa chọn hoặc giá trị lạ thì tiếng Anh', () => {
-  assert.equal(pickLang('', ''), 'en');
+test('ngôn ngữ: ?lang= thắng cookie, giá trị lạ là chưa chọn', () => {
+  assert.equal(pickLang('', ''), undefined);
   assert.equal(pickLang('', 'a=1; pc_lang=vi'), 'vi');
   assert.equal(pickLang('?lang=zh', 'pc_lang=vi'), 'zh');
   assert.equal(pickLang('?lang=fr', 'pc_lang=vi'), 'vi');
-  assert.equal(pickLang('?lang=fr', 'pc_lang=<script>'), 'en');
-  assert.equal(pickLang('', 'xpc_lang=zh'), 'en');
+  assert.equal(pickLang('?lang=fr', 'pc_lang=<script>'), undefined);
+  assert.equal(pickLang('', 'xpc_lang=zh'), undefined);
+});
+
+// Trang giới thiệu và web quản lý khác host: người đã chọn tiếng Việt ở web quản lý, vào từ trang giới thiệu
+// lần đầu (chưa có cookie ở đó) thì link không được mang theo tiếng Anh mặc định rồi đè lựa chọn cũ.
+test('link từ trang giới thiệu chỉ mang ngôn ngữ đã chọn', () => {
+  const link = (cookies: string) => new URL(dashboardHref(pickLang('', cookies)), 'https://x').search;
+  assert.equal(pickLang(link(''), 'pc_lang=vi'), 'vi');
+  assert.equal(pickLang(link('pc_lang=zh'), 'pc_lang=vi'), 'zh');
 });
 
 test('bỏ ?lang= khỏi URL mà không đụng phần còn lại', () => {
@@ -31,10 +39,11 @@ test('bỏ ?lang= khỏi URL mà không đụng phần còn lại', () => {
 });
 
 test('khu quản trị luôn tiếng Việt, khu khác theo lựa chọn', () => {
-  assert.equal(areaLang('/app/admin', 'zh'), 'vi');
-  assert.equal(areaLang('/app/admin/fleet', 'en'), 'vi');
-  assert.equal(areaLang('/app/administrator', 'en'), 'en');
-  assert.equal(areaLang('/app/host', 'zh'), 'zh');
+  assert.equal(areaLang('/app/admin', 'zh', true), 'vi');
+  assert.equal(areaLang('/app/admin/fleet', 'en', true), 'vi');
+  assert.equal(areaLang('/app/administrator', 'en', true), 'en');
+  assert.equal(areaLang('/app/host', 'zh', true), 'zh');
+  assert.equal(areaLang('/app/admin/fleet', 'zh', false), 'zh', 'chưa đăng nhập hoặc không phải quản trị');
 });
 
 test('t() thay tham số theo ngôn ngữ đang dùng', () => {
@@ -130,4 +139,20 @@ test('trang đã dịch không còn chữ tiếng Việt viết thẳng trong co
       .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '').replace(/console\.\w+\(.*$/gm, '');
     code.split('\n').forEach((line) => assert.doesNotMatch(line, vietnamese, `${file}: ${line.trim()}`));
   }
+});
+
+// "15.000" dán vào ô kiểu tiếng Anh bị hiểu là 15: mọi ô số tiền phải xử lý lúc dán (pasteAmount).
+test('mọi ô nhập số tiền xử lý số dán vào có dấu phân cách', () => {
+  const root = join(process.cwd(), 'web/src');
+  let found = 0;
+  for (const file of ['ui.tsx', ...readdirSync(join(root, 'pages')).filter((name) => name.endsWith('.tsx')).map((name) => 'pages/' + name)]) {
+    const code = readFileSync(join(root, file), 'utf8');
+    for (const [start] of [...code.matchAll(/<NumberInput\b/g)].map((match) => [match.index])) {
+      const element = code.slice(start, code.indexOf('/>', start));
+      if (!element.includes('numberSeparators()') && !element.includes('thousandSeparator')) continue;
+      found += 1;
+      assert.match(element, /onPaste=/, `${file}: ${element.slice(0, 120)}`);
+    }
+  }
+  assert.ok(found >= 4);
 });

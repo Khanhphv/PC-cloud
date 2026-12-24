@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { errorTexts } from '../src/error-texts';
 import { pcStatus } from '../src/pilot/pilot-hosts';
@@ -36,6 +38,63 @@ test('lỗi chỉ được dịch khi request có ngôn ngữ, khu quản trị 
   assert.match(errorMessage(request({ cookie: 'pc_lang=zh' }), limit), /5 台主机/);
   assert.equal(errorMessage(request({ cookie: 'pc_lang=en' }, '/api/web/admin/pcs/x'), limit), 'Mỗi tài khoản...');
   assert.equal(errorMessage(request({ cookie: 'pc_lang=en' }), new PilotError(409, 'price changed')), 'price changed', 'lỗi không có mã');
+});
+
+// App và agent đã phát hành so khớp nguyên văn: gắn mã để dịch được phép, đổi chữ hoặc mã trạng thái thì không.
+// Cố ý đổi thì phải kiểm pc-client và pc-agent trước rồi mới sửa bảng này.
+test('chữ gốc và mã trạng thái của mọi lỗi có mã được giữ nguyên', () => {
+  const root = join(process.cwd(), 'src');
+  const found = new Set<string>();
+  for (const name of readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts'))) {
+    for (const [, status, message, code] of readFileSync(join(root, name), 'utf8').matchAll(/new PilotError\(([^,]+),\s*('[^']*'|`[^`]*`),\s*'([a-z_]+)'/g)) {
+      found.add(`${code} ${status} ${message.slice(1, -1)}`);
+    }
+  }
+  assert.deepEqual([...found].sort(), [
+    'activation_invalid 400 invalid host proof',
+    'attempt_unavailable 403 PC or attempt unavailable',
+    'command_failed 502 Không gửi được lệnh',
+    'discord_required 403 Cần đăng nhập Discord',
+    'file_missing 404 Không có file này.',
+    'login_locked 429 Sai quá nhiều lần, thử lại sau 15 phút',
+    'login_required 401 login required',
+    'login_wrong 401 Sai tên đăng nhập hoặc mật khẩu',
+    'not_invited 403 account not invited',
+    'owner_revoked 403 Tài khoản đã bị thu hồi quyền chủ máy.',
+    'password_change_required 403 password change required',
+    'password_length 400 Mật khẩu mới cần ${minPasswordLength}–256 ký tự',
+    'password_same 400 Mật khẩu mới phải khác mật khẩu cũ',
+    'password_wrong 403 Mật khẩu hiện tại không đúng',
+    'payments_paused 404 payments disabled',
+    'pc_has_session 409 PC đang có phiên thuê hoặc chờ xác nhận sạch',
+    'pc_in_use 409 PC đang có người thuê',
+    'pc_limit 409 Mỗi tài khoản liên kết tối đa ${this.settings.maxPcsPerOwner} PC. Gỡ PC không dùng trên web hoặc liên hệ quản trị.',
+    'pc_not_linkable 409 PC chưa kết nối hoặc đã thuộc tài khoản khác.',
+    'pc_offline 409 PC đang offline',
+    'pc_settings_invalid 400 Tên, giá hoặc thời lượng không hợp lệ',
+    'pc_unavailable 403 PC unavailable',
+    'pc_unavailable owner ? 403 : 404 PC unavailable',
+    'qr_failed 502 Chưa tạo được mã QR. Bạn vẫn chuyển khoản được bằng số tài khoản và mã nạp.',
+    'release_missing 503 Chưa có bản phát hành, thử lại sau ít phút.',
+    'role_required 403 renter access required',
+    'too_many_requests 429 Thử lại sau 1 phút',
+    'too_many_requests 429 retry later',
+    'topup_invalid 400 Số tiền nạp không hợp lệ',
+    'unavailable 503 database unavailable',
+    'web_login_cancelled 401 Đăng nhập đã hủy. Bạn có thể thử lại từ tray.',
+    'web_login_expired 403 invalid login state',
+    'web_login_expired 403 login expired',
+    'web_login_failed 401 Discord login failed',
+    'web_login_limited error.status Đăng nhập quá nhiều lần. Đợi 1 phút rồi thử lại.',
+    'web_login_off 503 Discord web login unavailable',
+  ].sort());
+});
+
+test('trang mở thẳng (/pilot/*, /download/*) chưa chọn ngôn ngữ thì báo lỗi tiếng Anh', () => {
+  const error = new PilotError(403, 'login expired', 'web_login_expired');
+  assert.match(errorMessage(request({}, '/pilot/callback?code=1'), error), /has expired/);
+  assert.match(errorMessage(request({ cookie: 'pc_lang=vi' }, '/pilot/callback'), error), /đã hết hạn/);
+  assert.equal(errorMessage(request({}, '/api/v1/pilot/session'), error), 'login expired');
 });
 
 test('API thật trả lỗi theo cookie, không có cookie thì đúng chữ cũ', async (t) => {

@@ -24,8 +24,10 @@ export function requestLang(request: IncomingMessage): Lang | undefined {
 }
 
 // App và agent cũ so khớp nguyên văn thông điệp, nên không kèm ngôn ngữ thì giữ nguyên. API quản trị cũng vậy.
+// /pilot/* và /download/* là trang trình duyệt mở thẳng, không ai so khớp: chưa chọn thì tiếng Anh như trang khác.
 export function errorMessage(request: IncomingMessage, error: PilotError): string {
-  const lang = request.url?.startsWith('/api/web/admin/') ? undefined : requestLang(request);
+  const url = request.url ?? '';
+  const lang = url.startsWith('/api/web/admin/') ? undefined : requestLang(request) ?? (/^\/(pilot|download)\//.test(url) ? 'en' : undefined);
   if (!lang || !error.code) return error.message;
   return errorTexts[error.code][columns[lang]].replace(/\{(\w+)\}/g, (_, name: string) => String(error.params[name]));
 }

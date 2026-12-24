@@ -2,7 +2,7 @@
 
 > Kế hoạch người dùng duyệt 2026-12-24, làm **từng task một** (xong một task thì dừng chờ người dùng bảo làm tiếp). Nhánh `feat/i18n`, tách từ `feat/api-docs`.
 >
-> **Trạng thái:** Task 1–3 xong (chưa commit), đủ nội dung PR 1. Task 4–7 chưa làm.
+> **Trạng thái:** Task 1–3 xong, đã review độc lập (Opus) và sửa hết lỗi, đủ nội dung PR 1. Task 4–7 chưa làm.
 
 ## Context
 
@@ -31,7 +31,7 @@ Hiện mọi thứ người dùng nhìn thấy là tiếng Việt viết thẳng
 
 **Task 1. Nền i18n, trang giới thiệu, đăng nhập, khung menu**
 - `web/src/lib/i18n.ts` tự viết, không thêm thư viện: `t(key, params)`, mỗi câu là một dòng `[vi, en, zh]` trong `web/src/lib/text/*.ts`, thiếu một bản là `tsc` báo lỗi. Câu có link ở giữa dùng `rich()` (`web/src/i18n.tsx`). Đặt trong `lib/` vì test Node chỉ biên dịch thư mục này. Mặc định trong test là `vi` để giữ các assert hiện có.
-- Lựa chọn lưu ở cookie `pc_lang`; SPA luôn ghi cookie lúc mở để server đọc cùng một nguồn. Đổi ngôn ngữ thì ghi cookie rồi tải lại trang.
+- Lựa chọn lưu ở cookie `pc_lang`, chỉ ghi khi người dùng chọn hoặc link có `?lang=`. Chưa chọn thì không ghi và không gắn `?lang=` vào link: tiếng Anh mặc định ở trang giới thiệu từng đè lựa chọn đã lưu ở web quản lý (review bắt được). Đổi ngôn ngữ thì ghi cookie rồi tải lại trang.
 - `pc-gaming.cloud` và `server.pc-gaming.cloud` khác host nên không chung cookie: link từ trang giới thiệu kèm `?lang=`, SPA lưu lại rồi xóa khỏi URL **trước** khi `returnPath` (`lib/format.ts`) đọc.
 - Khu `/app/admin` ép `vi`. Vì vậy không gọi `t()` trong hằng số cấp module: `areas`, `hostNav` (`shell.tsx`), `groups` (`lib/pcs.ts`), `phaseLabels`, `entryLabels` chuyển sang tra lúc gọi.
 - Dịch `Landing`, `Login`, `Password`, `shell`, `ui`, `paged`; đặt `<html lang>`; thêm font hệ thống chữ Hán vào `theme.ts` và `styles.css` (font đang nhúng không có chữ Hán).
@@ -90,7 +90,7 @@ Dịch xong trang nào thì xóa tên trang đó khỏi `pending` trong `test/we
 | chủ máy | PC owner | 机主 |
 | người thuê | renter | 租用者 |
 | PC cho thuê / PC của tôi | PC / My PCs | 主机 / 我的主机 |
-| phiên | session | 租用 |
+| phiên (một lần dùng máy) / lịch sử thuê | session / rental history | 会话 / 租用记录 |
 | Sẵn sàng / Đang thuê / Chờ dọn | Ready / In use / Needs cleanup | 可出租 / 租用中 / 待清理 |
 | lượt thử miễn phí | free trial | 免费试玩 |
 | Cần xử lý / Tắt cho thuê | Needs attention / Renting off | 需处理 / 已关闭出租 |

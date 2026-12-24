@@ -67,6 +67,11 @@ export const errorTexts = {
     'This activation link is not valid. Open it again from the PC Cloud icon in the system tray.',
     '激活链接无效，请从系统托盘中的 PC Cloud 图标重新打开。',
   ],
+
+  release_missing: [
+    'Chưa có bản phát hành, thử lại sau ít phút.', 'No release is available yet. Try again in a few minutes.', '暂无可用版本，请几分钟后重试。',
+  ],
+  file_missing: ['Không có file này.', 'This file does not exist.', '文件不存在。'],
 } satisfies Record<string, Phrase>;
 
 export type ErrorCode = keyof typeof errorTexts;

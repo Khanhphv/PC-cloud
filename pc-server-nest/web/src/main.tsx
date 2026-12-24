@@ -54,7 +54,8 @@ function App() {
   useEffect(() => { if (target !== path) navigate(target + location.search, true); }, [target, path]);
 
   // Đặt trước khi render trang con: mọi t() phía dưới dùng đúng ngôn ngữ của khu đang mở.
-  const lang = areaLang(target, chosenLang());
+  // Trang bắt đổi mật khẩu cũng của quản trị (tài khoản có mật khẩu chỉ có quản trị).
+  const lang = areaLang(me?.must_change ? '/app/admin' : target, chosenLang(), !!me?.roles.includes('admin'));
   setLang(lang);
   useEffect(() => { document.documentElement.lang = langTag(lang); }, [lang]);
 

@@ -20,7 +20,7 @@ export const texts = { ...uiText, ...siteText, ...pcText, ...moneyText };
 export type TextKey = keyof typeof texts;
 
 // Chưa chọn thì hiện tiếng Anh (người dùng chốt 2026-12-24).
-const defaultLang: Lang = 'en';
+export const defaultLang: Lang = 'en';
 export const langCookie = 'pc_lang';
 
 const column: Record<Lang, 0 | 1 | 2> = { vi: 0, en: 1, zh: 2 };
@@ -52,10 +52,11 @@ function parseLang(value: string | null | undefined): Lang | undefined {
   return languages.find((item) => item.value === value)?.value;
 }
 
-// ?lang= (link từ trang giới thiệu, khác host nên không chung cookie) thắng cookie.
-export function pickLang(search: string, cookies: string): Lang {
+// ?lang= (link từ trang giới thiệu, khác host nên không chung cookie) thắng cookie. undefined: chưa chọn; đừng
+// lưu hay gửi tiếp mặc định như một lựa chọn, nó sẽ đè ngôn ngữ người dùng đã chọn ở host kia.
+export function pickLang(search: string, cookies: string): Lang | undefined {
   const saved = cookies.split(';').map((part) => part.trim()).find((part) => part.startsWith(langCookie + '='));
-  return parseLang(new URLSearchParams(search).get('lang')) ?? parseLang(saved?.slice(langCookie.length + 1)) ?? defaultLang;
+  return parseLang(new URLSearchParams(search).get('lang')) ?? parseLang(saved?.slice(langCookie.length + 1));
 }
 
 // Bỏ ?lang= sau khi đã nhớ. Phần còn lại giữ nguyên từng ký tự: returnPath (format.ts) kiểm rất chặt.
@@ -64,7 +65,11 @@ export function withoutLang(search: string): string {
   return rest && '?' + rest;
 }
 
-// Khu quản trị chỉ có tiếng Việt.
-export function areaLang(path: string, chosen: Lang): Lang {
-  return /^\/app\/admin(\/|$)/.test(path) ? 'vi' : chosen;
+export function dashboardHref(choice: Lang | undefined): string {
+  return choice ? '/app/?lang=' + choice : '/app/';
+}
+
+// Khu quản trị chỉ có tiếng Việt. Người khác lỡ mở link quản trị vẫn thấy ngôn ngữ của mình.
+export function areaLang(path: string, chosen: Lang, admin: boolean): Lang {
+  return admin && /^\/app\/admin(\/|$)/.test(path) ? 'vi' : chosen;
 }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { rich } from '../i18n';
 import { formatVnd, numberSeparators } from '../lib/format';
-import { t } from '../lib/i18n';
+import { currentLang, t } from '../lib/i18n';
 import { lastEntry, PageOf, received, topupError } from '../lib/money';
 import { Callout, CopyId, ErrorText, pasteAmount, usePoll } from '../ui';
 import type { WalletEntry } from './Renter';
@@ -14,7 +14,7 @@ const presets = [50_000, 100_000, 200_000, 500_000];
 
 // Nạp tiền dùng chung API với app (/api/v1/payments): không thuộc /api/web nên gọi fetch riêng.
 async function loadTopup(): Promise<Topup> {
-  const response = await fetch('/api/v1/payments/topup', { credentials: 'same-origin' });
+  const response = await fetch('/api/v1/payments/topup', { credentials: 'same-origin', headers: { 'X-PC-Lang': currentLang() } });
   if (!response.ok) throw new ApiError(response.status, response.status === 404 ? t('topup.paused') : (await response.text()).trim());
   return await response.json() as Topup;
 }

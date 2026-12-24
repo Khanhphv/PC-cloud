@@ -1,31 +1,36 @@
 // Phần đa ngôn ngữ cần trình duyệt và React; hàm thuần ở lib/i18n.ts.
 import { NativeSelect } from '@mantine/core';
 import { Fragment, ReactNode } from 'react';
-import { Lang, langCookie, languages, pickLang, setLang, t, template, TextKey, withoutLang } from './lib/i18n';
+import { defaultLang, Lang, langCookie, languages, pickLang, setLang, t, template, TextKey, withoutLang } from './lib/i18n';
 
 function remember(lang: Lang) {
   document.cookie = `${langCookie}=${lang}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
 }
 
-let chosen: Lang = 'en';
+let choice: Lang | undefined;
 
-// Gọi một lần trước khi render. Cookie luôn được ghi để server đọc cùng lựa chọn với web.
+// Gọi một lần trước khi render. Chưa chọn thì không ghi cookie; server cũng tự hiện tiếng Anh.
 export function initLang() {
-  chosen = pickLang(location.search, document.cookie);
-  remember(chosen);
+  choice = pickLang(location.search, document.cookie);
+  if (choice) remember(choice);
   const search = withoutLang(location.search);
   if (search !== location.search) history.replaceState(null, '', location.pathname + search + location.hash);
-  setLang(chosen);
+  setLang(chosenLang());
 }
 
 export function chosenLang(): Lang {
-  return chosen;
+  return choice ?? defaultLang;
+}
+
+// undefined khi người dùng chưa chọn.
+export function langChoice(): Lang | undefined {
+  return choice;
 }
 
 // Đổi ngôn ngữ thì tải lại trang: mọi chữ đang hiện (kể cả thông báo đã lưu trong state) đổi cùng lúc.
 export function LanguageSwitch() {
   return (
-    <NativeSelect size="xs" className="language" aria-label={t('ui.language')} value={chosen}
+    <NativeSelect size="xs" className="language" aria-label={t('ui.language')} value={chosenLang()}
       data={languages.map(({ value, label }) => ({ value, label }))}
       onChange={(event) => { remember(event.currentTarget.value as Lang); location.reload(); }} />
   );

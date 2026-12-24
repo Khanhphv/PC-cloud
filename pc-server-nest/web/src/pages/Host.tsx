@@ -8,7 +8,7 @@ import { formatVnd, numberSeparators } from '../lib/format';
 import { t } from '../lib/i18n';
 import { countGroups, countPcs, Pc, pcGroup, pcNoun, pcReason, pcSpecs, runEach } from '../lib/pcs';
 import { filterRows } from '../lib/table';
-import { BulkBar, Callout, DataTable, ErrorText, InlineNumber, Notice, Page, Section, SidePanel, Stat, useConfirm, usePoll } from '../ui';
+import { BulkBar, Callout, DataTable, ErrorText, InlineNumber, Notice, Page, pasteAmount, Section, SidePanel, Stat, useConfirm, usePoll } from '../ui';
 import { CleanModal } from './HostClean';
 import { PcDetails, PcPill } from './PcPanel';
 
@@ -206,7 +206,8 @@ function SettingsForm({ pc, busy, onSave }: { pc: Pc; busy: boolean; onSave: (ch
         <div className="eyebrow">{t('host.settings')}</div>
         <TextInput label={t('host.name')} value={name} error={name.trim() ? undefined : t('host.nameMissing')} onChange={(event) => setEdit({ ...edit, name: [...event.currentTarget.value].slice(0, 100).join('') })} />
         <Group grow align="flex-start">
-          <NumberInput label={t('host.price')} allowDecimal={false} min={0} max={10_000_000} {...numberSeparators()} value={price} onChange={(value) => { if (value !== price) setEdit({ ...edit, price: value }); }} />
+          <NumberInput label={t('host.price')} allowDecimal={false} min={0} max={10_000_000} {...numberSeparators()} value={price} onChange={(value) => { if (value !== price) setEdit({ ...edit, price: value }); }}
+            onPaste={pasteAmount((value) => setEdit({ ...edit, price: value }))} />
           <NumberInput label={t('host.trial')} min={1} max={1440} allowDecimal={false} value={minutes} onChange={(value) => { if (value !== minutes) setEdit({ ...edit, minutes: value }); }} />
         </Group>
         <Switch label={t('host.open')} checked={enabled} onChange={(event) => setEdit({ ...edit, enabled: event.currentTarget.checked })} />
@@ -221,7 +222,7 @@ function PriceModal({ pcs, onClose, onSave }: { pcs: Pc[]; onClose: () => void; 
   return (
     <Modal opened onClose={onClose} centered title={<b>{t('host.priceTitle', { pcs: countPcs(pcs.length) })}</b>} closeButtonProps={{ 'aria-label': t('ui.close') }}>
       <form onSubmit={(event) => { event.preventDefault(); if (price !== '') onSave(Number(price)); }}>
-        <NumberInput label={t('host.price')} allowDecimal={false} data-autofocus min={0} max={10_000_000} {...numberSeparators()} value={price} onChange={setPrice}
+        <NumberInput label={t('host.price')} allowDecimal={false} data-autofocus min={0} max={10_000_000} {...numberSeparators()} value={price} onChange={setPrice} onPaste={pasteAmount(setPrice)}
           description={pcs.map((pc) => pc.name).join(', ')} />
         <Group justify="flex-end" mt="lg" gap="xs">
           <Button variant="default" onClick={onClose}>{t('ui.cancel')}</Button><Button type="submit" disabled={price === ''}>{t('host.savePrice')}</Button>

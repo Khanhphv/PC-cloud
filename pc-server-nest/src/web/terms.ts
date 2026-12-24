@@ -74,26 +74,27 @@ const switcher = (current: Lang) => (Object.keys(chrome) as Lang[]).map((lang) =
 
 // Trang HTML tĩnh cùng kiểu với connect-page.ts. Nội dung là file của mình nên không cần sanitizer.
 // `marked` chỉ phát hành ESM, còn server build CommonJS: nạp bằng import() động (Node16 giữ nguyên import()).
-export async function renderTermsPage(terms: Terms): Promise<string> {
+// choice: ngôn ngữ người đọc đã chọn; link Đăng nhập mang theo vì web quản lý ở host khác, không chung cookie.
+export async function renderTermsPage(terms: Terms, choice?: Lang): Promise<string> {
   const { marked } = await import('marked');
   const body = marked.parse(terms.markdown, { async: false, gfm: true }) as string;
   const text = chrome[terms.lang];
   return `<!doctype html><html lang="${text.tag}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${text.title} · PC Cloud</title><style>${style}</style></head><body>
-<header><a class="brand" href="/">${brand}</a><nav><a href="/">${text.home}</a><a href="/app/">${text.login}</a></nav></header>
+<header><a class="brand" href="/">${brand}</a><nav><a href="/">${text.home}</a><a href="/app/${choice ? '?lang=' + choice : ''}">${text.login}</a></nav></header>
 <main><div class="langs">${switcher(terms.lang)}</div>${body}</main></body></html>`;
 }
 
 // Đọc và render một lần cho mỗi thư mục web và ngôn ngữ (file không đổi khi server đang chạy; test đổi PC_CLOUD_WEB_DIR).
 const cache = new Map<string, Promise<{ terms?: Terms; page?: string }>>();
 
-export function termsFor(root: string, lang: Lang): Promise<{ terms?: Terms; page?: string }> {
-  const key = `${lang}:${root}`;
+export function termsFor(root: string, lang: Lang, choice?: Lang): Promise<{ terms?: Terms; page?: string }> {
+  const key = `${lang}:${choice ?? ''}:${root}`;
   let entry = cache.get(key);
   if (!entry) {
     const terms = loadTerms(root, lang);
     if (!terms) return Promise.resolve({}); // thiếu file thì không cache, lần sau thử lại (build web có thể xong muộn)
-    entry = renderTermsPage(terms).then((page) => ({ terms, page }));
+    entry = renderTermsPage(terms, choice).then((page) => ({ terms, page }));
     cache.set(key, entry);
     entry.catch(() => cache.delete(key));
   }

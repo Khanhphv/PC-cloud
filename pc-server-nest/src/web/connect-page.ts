@@ -58,7 +58,9 @@ button:focus-visible{outline:3px solid #ff5a1f;outline-offset:2px}[hidden]{displ
 <script>
 const proof=location.hash.slice(1),form=document.forms[0];history.replaceState(null,"",location.pathname);
 // Tray mở trang này ngay sau khi cài: tự chuyển sang Discord, khỏi phải bấm thêm.
-if(/^[0-9a-fA-F]{64}$/.test(proof)){form.proof.value=proof;setTimeout(()=>form.submit(),2500)}
+if(/^[0-9a-fA-F]{64}$/.test(proof)){form.proof.value=proof;const timer=setTimeout(()=>form.submit(),2500);
+// Đang chọn ngôn ngữ thì thôi tự chuyển, bấm nút để đi tiếp.
+["pointerover","focusin"].forEach(e=>document.querySelector(".langs").addEventListener(e,()=>clearTimeout(timer)))}
 else{form.hidden=true;document.getElementById("invalid").hidden=false}
 if(proof)document.querySelectorAll(".langs a").forEach(a=>{a.hash=proof});
 </script></html>`;

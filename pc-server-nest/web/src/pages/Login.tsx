@@ -42,7 +42,7 @@ function AdminLoginForm() {
 }
 
 // Khung trang ngoài AppShell (chưa đăng nhập / bắt đổi mật khẩu): giới thiệu bên trái, nội dung bên phải.
-function Split({ title, description, children }: { title: string; description: ReactNode; children: ReactNode }) {
+function Split({ title, description, admin, children }: { title: string; description: ReactNode; admin?: boolean; children: ReactNode }) {
   return (
     <div className="login">
       <aside className="login-intro">
@@ -55,7 +55,7 @@ function Split({ title, description, children }: { title: string; description: R
       </aside>
       <main className="login-main">
         <Stack gap={20} className="login-box">
-          <Group justify="flex-end"><LanguageSwitch /></Group>
+          {!admin && <Group justify="flex-end"><LanguageSwitch /></Group>}
           <div>
             <Title order={1} fz={30} lh={1.2}>{title}</Title>
             <Text c="dimmed" mt={8}>{description}</Text>
@@ -142,7 +142,7 @@ export function LoginPage({ signedIn, noRoles }: { signedIn: boolean; noRoles: b
 // Tài khoản quản trị còn mật khẩu ban đầu: server chặn mọi API khác cho tới khi đổi.
 export function ForcePasswordPage() {
   return (
-    <Split title={t('password.title')} description={t('password.description')}>
+    <Split title={t('password.title')} description={t('password.description')} admin>
       <ChangePasswordForm onDone={() => { location.href = '/app/'; }} />
       <Button variant="default" onClick={() => void logout()}>{t('nav.logout')}</Button>
     </Split>
