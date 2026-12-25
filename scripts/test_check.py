@@ -15,7 +15,7 @@ class ModuleSelectionTests(unittest.TestCase):
             (["README.md", "pc-server/main.go"], []),
             (["pc-agent/main.go"], ["pc-agent"]),
             (["pc-simulator/sim.go"], ["pc-simulator", "pc-server-nest"]),
-            (["pc-client/app/main.cpp"], ["pc-client"]),
+            (["pc-client/app/main.cpp"], ["pc-client", "it-network"]),
             ([".github/workflows/pc-cloud-ci.yml"], check.MODULES),
         ]
         for paths, expected in cases:
@@ -83,6 +83,14 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(ran, check.MODULES)
         self.assertIn("LỖI  pc-agent", out)
+
+    def test_skipped_is_shown_but_does_not_fail(self):
+        def skip(*_):
+            raise check.CheckSkipped("không có Docker")
+
+        code, out = self.run_main({m: (lambda *_: None) for m in check.MODULES} | {"it-network": skip})
+        self.assertEqual(code, 0)
+        self.assertIn("BỎ QUA it-network", out)
 
     def test_all_pass(self):
         code, _ = self.run_main({m: (lambda *_: None) for m in check.MODULES})

@@ -70,6 +70,7 @@ signals:
 
 private:
     friend class TestPcCloudEndpoint;
+    friend class TestNetwork; // tests/network
     void resumeOrJoinHeadscale(const QString& agentId, const QString& executable);
     void requestHeadscaleKey(const QString& agentId, const QString& executable);
     void runHeadscaleLogin(const QString& agentId, const QString& executable, const QByteArray& key);
