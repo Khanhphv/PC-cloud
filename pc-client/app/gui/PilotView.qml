@@ -43,6 +43,10 @@ Page {
         return "offers"
     }
     readonly property var order: sortedOrder(offers, sortKey)
+    // Lượt miễn phí chưa chuyển sang máy khác được vì máy trước chưa dọn xong. Việc dọn là của chủ máy nên chỉ nói
+    // với khách về lượt của họ. Vừa hủy thì server chưa gửi lại trial, phải xét cả session.
+    readonly property bool freeTurnHeld: trial === "cleanup" || (session === "cleanup" && rental === null && trial !== "used")
+    readonly property bool canRentAny: offers.some(function(offer) { return canRent(offer) })
     // Cam của web (theme.ts, signal.4), bậc sáng hơn cho chữ trên nền tối. Nút chính theo palette ở main.qml.
     readonly property color accent: "#ff7d47"
 
