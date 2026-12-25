@@ -20,6 +20,8 @@ export class OpsError extends Error {}
 export const logSources = ['server', 'agent', 'client'] as const;
 export const pcStates = ['offline', 'renting', 'needs_action', 'closed', 'ready', 'not_activated'] as const;
 export const crashReportLimit = 5;
+// Phiên hết hạn bấy lâu mà host vẫn chưa báo dọn xong thì coi là kẹt.
+const stuckCleanupMs = 5 * 60_000;
 // Logger của phần tiền (src/billing): không đưa qua /mcp.
 const moneyLoggers = new Set([BankTransactions.name, SepayReconcile.name, PaymentsController.name, FeeRates.name]);
 
@@ -142,10 +144,13 @@ export class OpsReader {
   }
 
   // Bỏ price: dữ liệu tiền không đi qua /mcp.
+  // PC kẹt ở bước dọn đang ẩn với khách nhưng web vẫn hiện là sẵn sàng: ở đây phải báo thành việc cần xử lý.
   private pc(pc: PcView, stage: unknown) {
+    const stuck = pc.online && pc.lease?.phase === 'cleanup' && pc.lease.until <= Date.now() - stuckCleanupMs;
     return {
       agent_id: pc.agent, name: pc.name, hostname: pc.hostname, owner: pc.owner,
-      state: pc.owner ? pc.state : 'not_activated', status: pc.status, advice: pc.advice, online: pc.online, enabled: pc.enabled,
+      state: !pc.owner ? 'not_activated' : stuck ? 'needs_action' : pc.state,
+      status: stuck ? 'Cần xử lý' : pc.status, advice: stuck ? 'Phiên thuê đã hết hạn nhưng PC chưa dọn xong nên đang ẩn với khách. Xem agent.log của PC này.' : pc.advice, online: pc.online, enabled: pc.enabled,
       ready: pc.ready, desktop: pc.desktop, pilot_lease_gate: pc.pilot_lease_gate, host_stage: stage ?? '',
       gpu: pc.gpu, cpu: pc.cpu, ram_mb: pc.ram_mb, agent_version: pc.agent_version, sunshine_version: pc.sunshine_version,
       connect_mode: pc.connect_mode, last_seen: this.time(pc.last_seen * 1000),

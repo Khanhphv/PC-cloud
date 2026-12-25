@@ -39,8 +39,9 @@ export class AttemptEvents {
     const hourMs = 3600_000;
     const offset = 7 * hourMs;
     const start = Math.floor((now + offset) / (24 * hourMs)) * 24 * hourMs - offset;
+    // Dấu + ở e.kind: xem PilotSessions.all.
     const rows = this.db.prepare(`SELECT min(r.at_ms) AS reserved_at,
-        (SELECT min(e.at_ms) FROM attempt_events e WHERE e.attempt=r.attempt AND e.kind='frame') AS frame_at,
+        (SELECT min(e.at_ms) FROM attempt_events e WHERE e.attempt=r.attempt AND +e.kind='frame') AS frame_at,
         EXISTS(SELECT 1 FROM attempt_events e WHERE e.attempt=r.attempt AND e.kind IN ('cancel','end','stop','revoke')) AS stopped,
         EXISTS(SELECT 1 FROM pilot_leases l WHERE l.attempt=r.attempt AND l.phase IN ('arming','armed')) AS waiting
       FROM attempt_events r WHERE r.kind='reserve' AND r.at_ms>=? GROUP BY r.attempt`).all(start);

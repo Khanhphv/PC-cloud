@@ -5,6 +5,8 @@ import { BlockList, isIPv4, isIPv6 } from 'node:net';
 // không bắt được mọi thứ trong log tự do (vd tên người viết thẳng trong tên máy).
 
 const hidden = '[đã che]';
+// Trường có tên này thì che cả giá trị, dù giá trị không giống secret.
+const secretField = /(?:password|passwd|pwd|secret|token|(?:auth|api|private)[_-]?key)$|^pass$|^pin$/i;
 
 // Địa chỉ không định danh ai trên Internet, cần giữ để chẩn đoán: LAN, loopback, Tailscale (100.64/10), link-local, multicast.
 const local = new BlockList();
@@ -15,14 +17,15 @@ export class Redactor {
   constructor(private readonly key: string) {}
 
   // Che mọi chuỗi trong dữ liệu, rồi mới cắt còn maxLength: cắt trước thì nửa cái token lọt qua bộ lọc.
-  value(input: unknown, maxLength = 4000): unknown {
+  // tail: số ký tự cuối phải giữ (bỏ phần giữa).
+  value(input: unknown, maxLength = 4000, tail = 0): unknown {
     if (typeof input === 'string') {
       const text = this.text(input);
-      return text.length > maxLength ? text.slice(0, maxLength) + '… [đã cắt]' : text;
+      return text.length > maxLength ? text.slice(0, maxLength - tail) + '… [đã cắt]' + (tail ? ' …' + text.slice(-tail) : '') : text;
     }
-    if (Array.isArray(input)) return input.map((item) => this.value(item, maxLength));
+    if (Array.isArray(input)) return input.map((item) => this.value(item, maxLength, tail));
     if (input && typeof input === 'object') {
-      return Object.fromEntries(Object.entries(input).map(([key, item]) => [this.text(key), this.value(item, maxLength)]));
+      return Object.fromEntries(Object.entries(input).map(([key, item]) => [this.text(key), secretField.test(key) ? hidden : this.value(item, maxLength, tail)]));
     }
     return input;
   }
@@ -33,14 +36,15 @@ export class Redactor {
     return input
       .replace(/(cookie["']?\s*:)[^\r\n]+/gi, `$1 ${hidden}`)
       .replace(/(?<![A-Za-z])(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}/gi, `$1${hidden}`)
+      .replace(/(authorization\\*["']?\s*[:=]\s*\\*["']?Basic\s+)[^\s"'\\]+/gi, `$1${hidden}`)
       .replace(/(?<![A-Za-z])(Basic\s+)[A-Za-z0-9+/=]{16,}/gi, `$1${hidden}`)
       .replace(/(?<![A-Za-z])(?:tskey|hskey|pcmcp)[-_][A-Za-z0-9_-]+/g, hidden)
       .replace(/(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]*/g, hidden)
       .replace(/([?&](?:code|state)=)[^&\s"']+/gi, `$1${hidden}`)
       // Không chặn ranh giới bên trái: access_token, clientSecret, PC_CLOUD_PROXY_SECRET đều phải bắt được.
-      .replace(/((?:password|passwd|pwd|secret|token|auth[_-]?key|api[_-]?key)["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|["']?[^\s"',;&}]+)/gi, `$1${hidden}`)
+      .replace(/((?:password|passwd|pwd|secret|token|(?:auth|api|private)[_-]?key|(?<![A-Za-z])pass)\\*["']?\s*[:=]\s*)(?:\\+"[^"\\\r\n]*|\\+'[^'\\\r\n]*|"[^"\r\n]*"|'[^'\r\n]*'|["']?[^\s"',;&}]+)/gi, `$1${hidden}`)
       .replace(/(?<=--[\w-]{0,30}(?:password|passwd|token|secret|key))\s+[^\s-]\S*/gi, ` ${hidden}`)
-      .replace(/(?<![A-Za-z])(pin["']?(?:\s*[:=]\s*|\s+)["']?)\d{4}(?!\d)/gi, `$1${hidden}`)
+      .replace(/(?<![A-Za-z])(pin\\*["']?(?:\s*[:=]\s*|\s+)\\*["']?)\d{4}(?!\d)/gi, `$1${hidden}`)
       // App pc-client ghi tên Discord của khách (richpresencemanager.cpp).
       .replace(/(ready for user: )[^\r\n]+/gi, '$1[người dùng]')
       .replace(/(?<![A-Za-z0-9])[0-9a-f]{40,}(?![A-Za-z0-9])/gi, hidden)

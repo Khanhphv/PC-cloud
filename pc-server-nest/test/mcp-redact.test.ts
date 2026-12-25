@@ -29,11 +29,22 @@ test('compound names, flags, cookies, JWTs and quoted values are hidden too', ()
   ]) assert.ok(!text(input).includes(secret), `${input} → ${text(input)}`);
 });
 
+test('escaped JSON, short names and sensitive object keys are hidden', () => {
+  for (const [input, secret] of [
+    ['body {\\"password\\":\\"abc123\\",\\"x\\":1}', 'abc123'], ['{\\"token\\":\\"t0k3n\\"}', 't0k3n'], ['{\\"pin\\":\\"4821\\"}', '4821'],
+    ['login pass=abc123', 'abc123'], ['"private_key":"k3y"', 'k3y'], ['Authorization: Basic dTpw', 'dTpw'],
+  ]) assert.ok(!text(input).includes(secret), `${input} → ${text(input)}`);
+  assert.match(text('{\\"password\\":\\"abc123\\",\\"x\\":1}'), /x.*1/, 'phần sau secret còn đọc được');
+  assert.deepEqual(redactor.value({ password: 'x', api_key: 5, tokens_used: 3, nested: { clientSecret: ['a'] } }),
+    { password: '[đã che]', api_key: '[đã che]', tokens_used: 3, nested: { clientSecret: '[đã che]' } });
+  assert.equal(text('bypass=1 compass: bắc'), 'bypass=1 compass: bắc');
+});
+
 // Log và crash do máy ngoài gửi lên: chuỗi xấu không được làm đứng event loop của server.
 test('hostile 16K strings are filtered in linear time', () => {
-  for (const unit of ['g', 'g.', '\\', '/', 'a@a-a-', 'a:', '1.', '2001:', 'aa:', 'token="', "token='", 'token ', '--key ', '-', ' ', 'eyJ', 'eyJ.', 'Bearer ', '/home/', "/Users/a'", '1-', '9', 'đ', 'cookie:', '?code=']) {
+  for (const unit of ['g', 'g.', '\\', '/', 'a@a-a-', 'a:', '1.', '2001:', 'aa:', 'token="', "token='", 'token ', '--key ', '-', ' ', 'eyJ', 'eyJ.', 'Bearer ', '/home/', "/Users/a'", '1-', '9', 'đ', 'cookie:', '?code=', 'pass', 'password\\', 'token:\\"', 'Authorization']) {
     // Có cả từ khóa đứng trước đoạn lặp: "pin" + 16K dấu cách từng mất nửa giây.
-    for (const prefix of ['', 'pin', 'token', 'Bearer', '--key', 'cookie', 'C:\\Users\\']) {
+    for (const prefix of ['', 'pin', 'token', 'Bearer', '--key', 'cookie', 'C:\\Users\\', 'password', 'password:', 'Authorization: Basic']) {
       const input = prefix + unit.repeat(Math.ceil(16384 / unit.length));
       const started = performance.now();
       text(input);

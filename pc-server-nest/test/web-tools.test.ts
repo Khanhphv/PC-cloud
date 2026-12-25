@@ -47,6 +47,10 @@ test('RecentLogs keeps the newest entries with their level', () => {
   assert.equal(entries[1].text, 'cảnh báo');
   assert.equal(entries[2].text, 'dòng ' + (recentLogLimit + 9));
   assert.ok(entries[0].at <= Date.now());
+  // Lỗi 500: Nest đưa nguyên object Error, thiếu dòng này thì log server trông như không có lỗi.
+  logs.error(new Error('hỏng DB'), 'ExceptionsHandler');
+  assert.match(logs.newestFirst()[0].text, /^Error: hỏng DB\n\s+at /);
+  assert.equal(logs.newestFirst()[0].context, 'ExceptionsHandler');
 });
 
 test('server tools API needs an admin web session', async (t) => {

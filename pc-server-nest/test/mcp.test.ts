@@ -244,6 +244,60 @@ test('crashes and sessions: lists, details, paging, unknown ids', async (t) => {
   assert.equal((await s.call('sessions', { attempt: 'khong-co' })).error, true);
 });
 
+test('a crash report keeps the last log lines before the crash', async (t) => {
+  const s = await start(t);
+  const detail = 'STACK-ĐẦU\n' + 'giữa\n'.repeat(4000) + 'DÒNG-CUỐI';
+  s.app().get(CrashReports).save('client', 'c-1', { version: '0.4.3', title: 'x', detail, at: Math.floor(Date.now() / 1000) });
+  const { groups } = (await s.call('crashes')).data;
+  const shown = (await s.call('crashes', { id: groups[0].id })).data.reports[0].detail as string;
+  assert.ok(shown.startsWith('STACK-ĐẦU') && shown.endsWith('DÒNG-CUỐI') && shown.includes('[đã cắt]'), shown.slice(-40));
+  assert.ok(shown.length < 8100);
+});
+
+test('a PC stuck in cleanup after its session ended is a problem, not ready', async (t) => {
+  const s = await start(t);
+  const until = (minutesAgo: number) => s.db().prepare("INSERT OR REPLACE INTO pilot_leases(agent,attempt,phase,until_ms) VALUES('host-1','a1','cleanup',?)")
+    .run(Date.now() - minutesAgo * 60_000);
+  until(1);
+  assert.deepEqual((await s.call('overview')).data.problems, [], 'agent còn đang dọn');
+  until(10);
+  const { data } = await s.call('overview');
+  assert.deepEqual([data.pcs_by_state.ready, data.pcs_by_state.needs_action], [0, 1]);
+  assert.match(data.problems[0].advice, /chưa dọn xong/);
+  assert.equal((await s.call('list_pcs', { state: 'needs_action' })).data.total, 1);
+});
+
+// Truy vấn chạy ngay trên luồng nhận webhook tiền và WebSocket. Trước khi sửa: hơn 2 giây ở cỡ dữ liệu này.
+test('session list and hostile log queries stay fast on a large database', async (t) => {
+  const s = await start(t);
+  const db = s.db();
+  const now = Date.now();
+  db.exec('BEGIN');
+  const event = db.prepare("INSERT INTO attempt_events(attempt,agent,source,kind,detail,at_ms) VALUES(?,'host-1','server',?,'',?)");
+  const session = db.prepare('INSERT INTO pilot_sessions(renter,agent,attempt,minutes,wait_until) VALUES(?,?,?,30,?)');
+  for (let i = 0; i < 6000; i++) {
+    const at = now - (6000 - i) * 1000;
+    event.run('big-' + i, 'reserve', at);
+    event.run('big-' + i, 'frame', at + 500);
+    if (i >= 4000) session.run('r-' + i, 'host-1', 'big-' + i, at);
+  }
+  const line = db.prepare("INSERT INTO device_logs(source,device_id,ts,recv_at,line) VALUES('client','bad',1,unixepoch(),?)");
+  for (let i = 0; i < 1500; i++) line.run('a'.repeat(4096));
+  db.exec('COMMIT');
+  const timed = async (name: string, args: object) => {
+    const started = performance.now();
+    const { error, data } = await s.call(name, args);
+    assert.equal(error, false);
+    assert.ok(performance.now() - started < 700, `${name} mất ${Math.round(performance.now() - started)} ms`);
+    return data;
+  };
+  const { sessions } = await timed('sessions', { limit: 30 });
+  assert.equal(sessions.length, 30);
+  assert.ok(sessions[0].reserved_at && sessions[0].first_frame_at);
+  await timed('overview', {});
+  assert.deepEqual((await timed('search_logs', { source: 'client', device_id: 'bad', query: 'a'.repeat(199) + 'b' })).lines, []);
+});
+
 test('no tool leaks identities, secrets or money, and none changes business data', async (t) => {
   const s = await start(t);
   const attempt = await s.play();

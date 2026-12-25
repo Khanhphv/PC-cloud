@@ -33,11 +33,13 @@ export class RecentLogs extends ConsoleLogger {
   newestFirst(): LogEntry[] { return this.entries.toReversed(); }
 
   private record(level: LogLevel, message: unknown, args: unknown[]) {
-    if (typeof message !== 'string') return;
+    // ExceptionsHandler của Nest (lỗi 500) đưa nguyên object Error.
+    const text = message instanceof Error ? message.stack ?? message.message : message;
+    if (typeof text !== 'string') return;
     const last = args[args.length - 1];
     const context = typeof last === 'string' ? last : '';
     if (context === mcpLogContext && level === 'log') return;
-    this.entries.push({ seq: ++this.seq, at: Date.now(), level, text: message.slice(0, 4096), context });
+    this.entries.push({ seq: ++this.seq, at: Date.now(), level, text: text.slice(0, 4096), context });
     if (this.entries.length > recentLogLimit) this.entries.shift();
   }
 }
