@@ -4,6 +4,7 @@
 
 ## 2026-12-25
 
+- **PC đang có người ngồi tại máy: hạ thời gian ẩn từ 5 phút xuống 1 phút, áp dụng mọi trường hợp (người dùng quyết, Claude làm, nhánh `fix/in-use-one-minute`):** đã báo trước rằng chủ máy ngồi xem phim hoặc đọc quá 1 phút không chạm chuột thì khách có thể thuê và vào chung desktop; người dùng không chọn phương án chỉ rút ngắn sau phiên thuê. Chi tiết `docs/design-decisions.md`.
 - **F-20 không kết nối được: Windows Firewall tắt nên `PilotNetworkGate` từ chối mọi lượt thuê (người dùng yêu cầu sửa và phát hành, Claude làm, nhánh `fix/agent-firewall-off`, `pc-agent-v0.5.6`):** agent giờ báo rõ, ẩn máy khỏi danh sách thuê (trừ khi đang có phiên còn hạn) và log đủ câu lỗi PowerShell. Agent **tự bật** cả ba profile firewall trên máy cho thuê (người dùng chốt cùng ngày, thay ý ban đầu là chỉ báo); bật không được mới ẩn máy. Chi tiết: `docs/moonlight-connectivity-checklist.md`.
 
 ## 2026-12-24
