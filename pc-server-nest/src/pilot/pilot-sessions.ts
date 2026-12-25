@@ -8,7 +8,7 @@ import { Settings } from '../settings';
 import { AttemptEvents } from './attempt-events';
 import { openPaidGrant } from './paid-reserve';
 import { PilotHosts } from './pilot-hosts';
-import { confirmOverdue, endSessions, returnTrial } from './pilot-leases';
+import { confirmOverdue, endSessions, reopenTrial } from './pilot-leases';
 import { PilotError, transaction } from './transaction';
 
 export type SessionAction = '' | 'reserve' | 'cancel' | 'frame' | 'resume' | 'takeover' | 'end';
@@ -107,9 +107,11 @@ export class PilotSessions {
     if (trial.agent && trial.trialRenter) {
       this.db.prepare('DELETE FROM pilot_grants WHERE renter=? AND agent=?').run(trial.trialRenter, trial.agent);
     }
-    // Đã từng thuê trả tiền ở PC này: dòng phiên cũ (có hạn) sẽ làm lượt thử bị coi là đã dùng. Lịch sử ở rentals.
+    // Dòng phiên cũ ở PC này đã xong hẳn mà có hạn (thuê trả tiền, host báo muộn là đã nhận hạn) sẽ làm lượt thử bị coi
+    // là đã dùng. Lịch sử còn ở rentals và attempt_events.
     this.db.prepare(`DELETE FROM pilot_sessions WHERE renter=? AND agent=?
-      AND EXISTS(SELECT 1 FROM rentals r WHERE r.attempt=pilot_sessions.attempt AND r.status<>'held')`).run(renter, agent);
+      AND NOT EXISTS(SELECT 1 FROM rentals r WHERE r.attempt=pilot_sessions.attempt AND r.status='held')
+      AND NOT EXISTS(SELECT 1 FROM pilot_leases l WHERE l.attempt=pilot_sessions.attempt)`).run(renter, agent);
     this.db.prepare(`INSERT INTO pilot_signup_trials(discord,renter,agent)
       SELECT discord_id,renter,? FROM pilot_discord_accounts WHERE renter=?
       ON CONFLICT(discord) DO UPDATE SET renter=excluded.renter, agent=excluded.agent`).run(agent, renter);
@@ -342,7 +344,7 @@ export class PilotSessions {
         this.db.prepare("UPDATE pilot_leases SET phase='cleanup' WHERE attempt=?").run(s.attempt);
         this.events.record(s.attempt, agent, 'client', 'end', 'người thuê kết thúc phiên');
         this.rentals.finish(s.attempt, 'end', now);
-        if (unconfirmed) returnTrial(this.db, this.events, s.attempt);
+        if (unconfirmed) reopenTrial(this.db, s.attempt);
         s.deadline = Number(this.db.prepare('SELECT deadline FROM pilot_sessions WHERE attempt=?').get(s.attempt)?.deadline ?? 0);
         s.status = s.deadline > 0 ? 'expired' : 'cleanup';
         leaseChanged = agent;

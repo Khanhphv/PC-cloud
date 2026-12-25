@@ -78,6 +78,11 @@ export class PilotLeases {
         // hạn đã có (quản trị ngắt sớm đặt hạn = lúc ngắt).
         this.db.prepare('UPDATE pilot_sessions SET deadline=? WHERE agent=? AND attempt=? AND deadline=0').run(Math.min(lease.until!, Date.now()), agent, lease.attempt!);
         this.rentals.confirm(lease.attempt!);
+        // Lượt thử đã trả vì tưởng host không nhận hạn: tính lại là đã dùng, trừ khi khách đã dùng nó ở máy khác.
+        this.db.prepare(`INSERT INTO pilot_signup_trials(discord,renter,agent,used)
+          SELECT a.discord_id,s.renter,s.agent,1 FROM pilot_sessions s JOIN pilot_discord_accounts a USING(renter)
+          WHERE s.attempt=? AND EXISTS(SELECT 1 FROM attempt_events e WHERE e.attempt=s.attempt AND e.kind='trial_release')
+          ON CONFLICT(discord) DO NOTHING`).run(lease.attempt!);
       }
       // Phiên trả tiền dừng trước khi host xác nhận hạn: giờ mới biết phải trừ hay trả lại tiền.
       if (next !== 'dirty') return;
@@ -115,16 +120,15 @@ export class PilotLeases {
     });
   }
 
-  // Các phiên đã lên hình mà host không xác nhận hạn (thường do mất mạng đúng lúc đó): kết thúc và trả lại lượt, không
-  // giữ khách tới hết thời lượng. Trả về các PC cần đẩy lệnh.
+  // Các phiên đã lên hình mà host không xác nhận hạn (thường do mất mạng đúng lúc đó): kết thúc, không giữ khách tới
+  // hết thời lượng. Lượt thử được trả theo cùng luật với máy chờ dọn (TrialWatch). Trả về các PC cần đẩy lệnh.
   dropUnconfirmed(now = Date.now()): string[] {
     const rows = this.db.prepare(`SELECT l.agent,l.attempt FROM pilot_leases l JOIN pilot_sessions s USING(agent,attempt)
       WHERE l.phase='committing' AND l.until_ms-s.minutes*60000<=?`).all(now - unconfirmedMs);
     for (const row of rows) {
       transaction(this.db, () => {
         const attempt = String(row.attempt);
-        if (!this.halt(attempt, 'server', 'lost', 'host không xác nhận hạn phiên sau khi có hình', true)) return;
-        returnTrial(this.db, this.events, attempt);
+        if (this.halt(attempt, 'server', 'lost', 'host không xác nhận hạn phiên sau khi có hình', true)) reopenTrial(this.db, attempt);
       });
     }
     return rows.map((row) => String(row.agent));
@@ -177,6 +181,13 @@ export function endSessions(db: DatabaseSync, attempts: string[], unconfirmed = 
 export function confirmOverdue(db: DatabaseSync, attempt: string, now: number): boolean {
   return !!db.prepare(`SELECT 1 FROM pilot_leases l JOIN pilot_sessions s USING(agent,attempt)
     WHERE l.attempt=? AND l.phase='committing' AND l.until_ms-s.minutes*60000<=?`).get(attempt, now - slowConfirmMs);
+}
+
+// Phiên kết thúc khi host chưa từng xác nhận hạn: lượt thử coi như chưa dùng, và chờ dọn máy như lần giữ máy bị bỏ (đi
+// cùng endSessions unconfirmed). Không trả ngay: khách có thể tự làm host mất mạng rồi báo có hình để khóa từng máy một.
+export function reopenTrial(db: DatabaseSync, attempt: string) {
+  db.prepare(`UPDATE pilot_signup_trials SET used=0 WHERE (renter,agent)=(SELECT renter,agent FROM pilot_sessions WHERE attempt=?1)
+    AND NOT EXISTS(SELECT 1 FROM rentals WHERE attempt=?1)`).run(attempt);
 }
 
 // Trả lại lượt thử tự động của lần giữ máy này; lượt quản trị cấp tay và phiên trả tiền thì không đụng. Bỏ cả lượt lẫn

@@ -340,6 +340,26 @@ Item {
             ComputerManager.cloudTailscaleSetupFinished("a", "")
             compare(sent("reserve"), 1)
         }
+        // Lần đọc danh sách gửi ngay trước khi bấm Chơi, trả lời về lúc đang cài: không được đổi sang máy khác.
+        function test_lateLookupDoesNotChangeThePcBeingInstalledFor() {
+            listTailscalePc()
+            page.reload()
+            page.catalog = "ready"
+            page.pcName = "b"
+            page.offers = [{agent: "b", name: "Máy B", minutes: 30, price: 0, connect_mode: "tailscale"}]
+            page.reserveOffer(0)
+            verify(page.installFirst)
+            api.completed("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available"}, 200)
+            compare(page.view, "connect")
+            findChild(page, "installDialog").accept()
+            ComputerManager.tailscaleInstalled = true
+            ComputerManager.cloudTailscaleSetupFinished("b", "")
+            compare(api.last().action, "reserve")
+            compare(page.pcName, "b")
+            answer("reserve", {status: "arming", agent: "b", name: "Máy B", minutes: 30, attempt: "id2", deadline: 0}, 200)
+            click("cancelConnect")
+            compare(api.last().action, "cancel", "giữ máy rồi thì Hủy phải báo server")
+        }
         function test_publicPcNeedsNoInstall() {
             ComputerManager.tailscaleInstalled = false
             page.reload()

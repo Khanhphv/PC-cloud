@@ -190,6 +190,8 @@ PilotView {
         notice = ""
         if (!attempt && needsInstall()) {
             installFirst = true
+            // Trả lời của lần đọc trạng thái gửi trước khi bấm Chơi sẽ đổi pcName và kéo màn về danh sách.
+            lookupValid = false
             askInstall()
             return
         }
@@ -243,6 +245,7 @@ PilotView {
     function send(action) {
         awaiting = action
         lookupValid = false
+        installFirst = false
         // Hủy mà server không nhận được thì sau đó gửi lại như Kết thúc, không để app tự nối lại phiên đã hủy.
         if (action === "cancel")
             api.addPendingEnd(attempt)
@@ -534,7 +537,6 @@ PilotView {
                     page.abandonInstall(error)
                     return
                 }
-                page.installFirst = false
                 page.catalog = "loading"
                 page.send("reserve")
                 return

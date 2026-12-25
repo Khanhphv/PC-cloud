@@ -103,8 +103,10 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
     // committing: host hết hạn chờ hình thì từ chối mãi, PilotLeases.dropUnconfirmed lo phần đó.
     if (typeof attempt !== 'string' || (phase !== 'arming' && phase !== 'cleanup') || !Number.isInteger(until)) return;
     if (!this.leases.refused(agentId, { attempt, phase, until: until as number })) return;
-    connection.refusal = nextRefusal(connection.refusal, attempt, phase);
-    if (connection.refusal.count !== refusalLimit) return;
+    const refusal = nextRefusal(connection.refusal, attempt, phase);
+    if (refusal === connection.refusal) return;
+    connection.refusal = refusal;
+    if (refusal.count !== refusalLimit) return;
     this.leases.reject(agentId, attempt, phase, typeof error === 'string' ? error.slice(0, 300) : 'không rõ lý do');
     if (phase === 'arming') this.syncLease(agentId, connection);
   }
@@ -220,6 +222,8 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
           void this.updateHostStatus.execute({
             agentId, status: message.data, peer: remote,
             signal: connection.status.signal, requestSetup,
+            // Chủ máy đăng xuất mạng kia xong thì phải gửi lại lệnh vào mạng PC Cloud, dù đã gửi một lần trong kết nối này.
+            otherNetwork: () => { connection.setupSent = false; },
           }).catch(() => this.logger.warn('Discarded invalid or unsaved host status'));
         } else if (message?.type === 'host.health') {
           const health = message.data as Partial<HostHealth> | undefined;

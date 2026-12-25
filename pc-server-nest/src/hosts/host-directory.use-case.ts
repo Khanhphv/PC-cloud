@@ -48,8 +48,12 @@ export const refusalLimit = 2;
 // Ẩn máy với khách chừng này sau lần từ chối cuối: đủ cho vòng tự kiểm tra 5 phút của agent sửa máy.
 const refusalHideMs = 6 * 60_000;
 
+// Lệnh đẩy ngay lúc giữ máy có thể trùng với lần gửi theo host.health: hai lỗi sát nhau chỉ là một lần thử.
+const refusalGapMs = 5_000;
+
 export function nextRefusal(previous: LeaseRefusal | undefined, attempt: string, phase: string, now = Date.now()): LeaseRefusal {
   const same = previous?.attempt === attempt && previous.phase === phase;
+  if (same && now - previous.at < refusalGapMs) return previous;
   return { attempt, phase, count: same ? previous.count + 1 : 1, at: now };
 }
 

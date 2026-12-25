@@ -33,9 +33,12 @@ async function pair(s: Server, agent: string, attempt: string, ok = true) {
   assert.equal(reply.status, ok ? 200 : 502, String(reply.body));
 }
 // Agent báo không thực hiện được lệnh đang chờ.
-async function refuse(s: Server, agent = 'host-1') {
+// Hai lần báo cách nhau 8 giây như thật; gap=0: lệnh gửi trùng.
+async function refuse(s: Server, agent = 'host-1', gap = 8_000) {
   const { attempt, phase, until } = s.lease(agent)!;
-  const before = s.app().get(AgentSocket).live(agent)!.refusal;
+  const previous = s.app().get(AgentSocket).live(agent)!.refusal;
+  if (previous) previous.at -= gap;
+  const before = previous;
   s.agents.get(agent)!.send(JSON.stringify({ type: 'pilot.lease-error', data: { attempt, phase, until, error: 'Windows Firewall is off' } }));
   for (let i = 0; i < 200 && s.app().get(AgentSocket).live(agent)!.refusal === before; i++) await new Promise((r) => setTimeout(r, 5));
 }
@@ -198,7 +201,8 @@ test('a host that keeps refusing to open the session frees the renter at once', 
   const s = await server(t, { payments: false, openSignup: true, pcs: ['host-1', 'host-2'] });
   const { attempt } = (await s.renter('/session/reserve?agent=host-1')).body;
   await refuse(s);
-  assert.equal(s.lease()!.phase, 'arming', 'một lần có thể chỉ là Sunshine đang bận');
+  await refuse(s, 'host-1', 0);
+  assert.equal(s.lease()!.phase, 'arming', 'một lần (kể cả lệnh gửi trùng) có thể chỉ là Sunshine đang bận');
   const pushed = once(s.agents.get('host-1')!, 'message');
   await refuse(s);
   assert.equal(s.lease()!.phase, 'cleanup');
@@ -273,6 +277,8 @@ test('a session the host never confirmed ends and gives the free trial back', as
   framedAgo(s, 0.6);
   tick(s);
   assert.equal(s.lease()!.phase, 'cleanup');
+  age(s, attempt, 2);
+  tick(s);
   assert.equal((await catalog(s)).trial, 'available');
   assert.equal((await s.renter('/session/reserve?agent=host-2')).status, 200);
   s.ack('host-1', false);
@@ -286,6 +292,9 @@ test('ending an unconfirmed session early costs nothing either, a confirmed one 
   await s.renter('/session/frame?attempt=' + attempt);
   framedAgo(s, 1.1);
   assert.equal((await s.renter('/session/end?attempt=' + attempt)).body.status, 'cleanup');
+  assert.equal((await catalog(s)).trial, 'cleanup', 'chờ dọn như lần giữ máy bị bỏ');
+  age(s, attempt, 2);
+  tick(s);
   assert.equal((await catalog(s)).trial, 'available');
 
   const next = (await s.renter('/session/reserve?agent=host-2')).body.attempt;
@@ -312,4 +321,40 @@ test('a session the host did confirm is left alone', async (t) => {
   framedAgo(s, 10);
   tick(s);
   assert.equal(s.lease()!.phase, 'running');
+});
+
+test('reporting a picture the host never confirms cannot lock PC after PC', async (t) => {
+  for (const paid of [false, true]) {
+    const s = await server(t, { payments: paid, openSignup: !paid, pcs: ['host-1', 'host-2', 'host-3'] });
+    const reserve = (agent: string) => paid ? s.reserve(60, agent) : s.renter('/session/reserve?agent=' + agent);
+    for (const agent of ['host-1', 'host-2']) {
+      const held = await reserve(agent);
+      assert.equal(held.status, 200, String(held.body));
+      s.ack(agent);
+      await pair(s, agent, held.body.attempt);
+      await s.renter('/session/frame?attempt=' + held.body.attempt);
+      s.db().prepare('UPDATE pilot_leases SET until_ms=until_ms-? WHERE agent=?').run(1.1 * minute, agent);
+      assert.equal((await s.renter('/session/end?attempt=' + held.body.attempt)).status, 200);
+      s.ack(agent, false);
+      age(s, held.body.attempt, 5);
+      tick(s);
+    }
+    assert.equal((await reserve('host-3')).status, 409, paid ? 'thuê trả tiền' : 'lượt thử');
+  }
+});
+
+test('a host that turns out to have accepted the limit uses up the returned trial', async (t) => {
+  const s = await server(t, { payments: false, openSignup: true, pcs: ['host-1', 'host-2'] });
+  const { attempt } = (await s.renter('/session/reserve?agent=host-1')).body;
+  s.ack();
+  await pair(s, 'host-1', attempt);
+  await s.renter('/session/frame?attempt=' + attempt);
+  framedAgo(s, 3.1);
+  tick(s);
+  age(s, attempt, 2);
+  tick(s);
+  assert.equal((await catalog(s)).trial, 'available');
+  s.ack('host-1', true); // xác nhận cũ bị mất, giờ host nối lại
+  assert.equal((await catalog(s)).trial, 'used');
+  assert.equal((await s.renter('/session/reserve?agent=host-2')).status, 403);
 });

@@ -39,14 +39,14 @@ export class TrialWatch implements OnApplicationBootstrap, OnModuleDestroy {
 
   tick(now = Date.now()) {
     try {
-      transaction(this.db, () => this.release(now));
-    } catch {
-      this.logger.warn('Không trả lại được lượt thử đang chờ dọn máy, thử lại sau 1 phút');
-    }
-    try {
       for (const agent of this.leases.dropUnconfirmed(now)) this.sockets.pushPilotLease(agent);
     } catch {
       this.logger.warn('Không kết thúc được phiên host chưa xác nhận hạn, thử lại sau 1 phút');
+    }
+    try {
+      transaction(this.db, () => this.release(now));
+    } catch {
+      this.logger.warn('Không trả lại được lượt thử đang chờ dọn máy, thử lại sau 1 phút');
     }
   }
 
