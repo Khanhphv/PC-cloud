@@ -473,6 +473,7 @@ private slots:
     void headscaleLoginRequiresKeyForConfiguredOrigin();
     void headscaleReusesOnlySignedInProfileForConfiguredOrigin();
     void headscaleResumeNamesTheConfiguredServer();
+    void headscaleOnlineNeedsRunningAndAccepted();
     void rentedHostIsProbedAgainAfterATimeout();
     void headscaleKeyRequest();
 
@@ -1003,6 +1004,14 @@ void TestPcCloudEndpoint::headscaleResumeNamesTheConfiguredServer()
 {
     const QStringList expected{"up", "--login-server=https://headscale.example:8443", "--timeout=15s"};
     QCOMPARE(pcCloudTailscaleResumeArguments(QUrl("https://headscale.example:8443")), expected);
+}
+
+void TestPcCloudEndpoint::headscaleOnlineNeedsRunningAndAccepted()
+{
+    QVERIFY(pcCloudTailscaleOnline(R"({"BackendState":"Running","Self":{"Online":true}})"));
+    QVERIFY(!pcCloudTailscaleOnline(R"({"BackendState":"Running","Self":{"Online":false}})"));
+    QVERIFY(!pcCloudTailscaleOnline(R"({"BackendState":"NeedsLogin","Self":{"Online":true}})"));
+    QVERIFY(!pcCloudTailscaleOnline("invalid JSON"));
 }
 
 void TestPcCloudEndpoint::rentedHostIsProbedAgainAfterATimeout()

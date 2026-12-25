@@ -42,6 +42,15 @@ inline QStringList pcCloudTailscaleResumeArguments(const QUrl& server)
     return {QStringLiteral("up"), QStringLiteral("--login-server=") + server.toString(), QStringLiteral("--timeout=15s")};
 }
 
+// Máy đã thật sự lên mạng chưa, đọc từ `tailscale status --json`. `tailscale up` có thể báo xong bằng dữ liệu cũ dù máy đã bị
+// xóa khỏi Headscale; Self.Online chỉ bật khi Headscale đã nhận máy.
+inline bool pcCloudTailscaleOnline(const QByteArray& statusJson)
+{
+    const auto status = QJsonDocument::fromJson(statusJson).object();
+    return status.value("BackendState").toString() == QStringLiteral("Running") &&
+           status.value("Self").toObject().value("Online").toBool();
+}
+
 inline QStringList pcCloudTailscaleLoginArguments(const QUrl& configuredServer, const QUrl& loginServer,
                                                  const QString& keyFile)
 {
