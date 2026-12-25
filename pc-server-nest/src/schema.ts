@@ -102,6 +102,8 @@ CREATE TABLE IF NOT EXISTS pilot_signup_blocked(discord TEXT PRIMARY KEY NOT NUL
 -- POST /api/v1/agents/enroll khi PC đã có chủ; lưu sha256, hết hạn theo giây (src/hosts/agent-tokens.ts).
 CREATE TABLE IF NOT EXISTS agent_tokens(hash BLOB PRIMARY KEY NOT NULL,agent TEXT NOT NULL,expires INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_agent_tokens_agent ON agent_tokens(agent);
+-- Token chỉ đọc cho AI của quản trị, chỉ dùng được ở /mcp (src/mcp/mcp-tokens.ts). Lưu sha256; giờ tính bằng giây.
+CREATE TABLE IF NOT EXISTS mcp_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,hash BLOB UNIQUE NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,last_used INTEGER NOT NULL DEFAULT 0);
 -- Chủ máy bị quản trị bỏ vai trò: không tự cấp lại vai trò khi đăng nhập từ tray.
 CREATE TABLE IF NOT EXISTS pilot_owner_blocked(discord TEXT PRIMARY KEY NOT NULL);
 CREATE TABLE IF NOT EXISTS attempt_events(

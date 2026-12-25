@@ -434,12 +434,13 @@ export class PilotSessions {
   // Mọi phiên (khu quản trị): đang chạy trước, rồi gần nhất. reserved_at/frame_at/ended_by lấy từ
   // timeline (attempt_events, giữ 90 ngày) nên là 0/'' với phiên cũ hơn. ended_by: sự kiện làm
   // phiên dừng (cancel|end|stop|revoke|expired|lost|refused), để phân biệt khách hủy với không lên hình.
+  // Dấu + ở e.kind ép SQLite đi theo index của attempt; không có thì min(at_ms) quét mọi sự kiện cùng kind cho từng phiên.
   all(limit = 200) {
     return this.db.prepare(`SELECT s.attempt, s.agent, coalesce(nullif(p.name,''),a.hostname,s.agent) AS name,
         coalesce(d.discord_id,'') AS discord_id, s.minutes, s.wait_until, s.deadline,
         coalesce(l.phase,'') AS phase, coalesce(l.until_ms,0) AS until_ms,
-        coalesce((SELECT min(e.at_ms) FROM attempt_events e WHERE e.attempt=s.attempt AND e.kind='reserve'),0) AS reserved_at,
-        coalesce((SELECT min(e.at_ms) FROM attempt_events e WHERE e.attempt=s.attempt AND e.kind='frame'),0) AS frame_at,
+        coalesce((SELECT min(e.at_ms) FROM attempt_events e WHERE e.attempt=s.attempt AND +e.kind='reserve'),0) AS reserved_at,
+        coalesce((SELECT min(e.at_ms) FROM attempt_events e WHERE e.attempt=s.attempt AND +e.kind='frame'),0) AS frame_at,
         coalesce((SELECT e.kind FROM attempt_events e WHERE e.attempt=s.attempt
           AND e.kind IN ('cancel','end','stop','revoke','expired','lost','refused') ORDER BY e.id LIMIT 1),'') AS ended_by
       FROM pilot_sessions s LEFT JOIN pilot_discord_accounts d USING(renter) LEFT JOIN pilot_leases l ON l.attempt=s.attempt

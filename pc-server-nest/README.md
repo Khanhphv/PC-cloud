@@ -60,6 +60,30 @@ Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_
 - Quên mật khẩu (hoặc tạo thêm tài khoản): `docker compose exec server node dist/src/reset-admin-password.js [username]` in mật khẩu mới, bắt đổi ở lần đăng nhập sau.
 - Quản trị Discord thêm/bỏ ở `/app/admin`. `PC_CLOUD_ADMIN_DISCORD_ID` của bản trước **không còn dùng** (bị bỏ qua); các ID đã seed trước đó vẫn là quản trị Discord thường, bỏ được trên web. Xóa tài khoản username/password chưa có giao diện: `DELETE FROM web_admin_accounts WHERE username=...` trong SQLite.
 
+## MCP chỉ đọc cho AI của quản trị
+
+`POST /mcp` cho Claude Code (hoặc AI khác hỗ trợ MCP qua HTTP) xem tình trạng vận hành: `overview`, `list_pcs`, `pc_detail`, `search_logs`, `crashes`, `sessions`. Không có công cụ nào sửa dữ liệu, ra lệnh cho máy hay xem tiền. Mã ở `src/mcp/`.
+
+1. Cấp token trên máy chạy server (mặc định 90 ngày, tối đa 365; chỉ in ra một lần):
+
+   ```sh
+   docker exec pc-server-nest node dist/src/mcp-token.js create "laptop-khanh" 90
+   ```
+
+2. Thêm vào Claude Code trên máy quản trị, thay `<token>`. Phạm vi `user` để token không nằm trong thư mục dự án:
+
+   ```sh
+   claude mcp add --scope user --transport http pc-cloud https://server.pc-gaming.cloud/mcp --header "Authorization: Bearer <token>"
+   ```
+
+3. Hỏi trong Claude Code, ví dụ "máy nào đang cần xử lý, vì sao?".
+
+Xem và thu hồi: `mcp-token.js list`, `mcp-token.js revoke <id>` (có hiệu lực ngay). Mỗi lần gọi công cụ, `docker logs pc-server-nest` ghi tên token và tên công cụ (không hiện ở trang Log server để khỏi đẩy trôi log khác).
+
+- Token này chỉ `/mcp` nhận; `API_TOKEN` và cookie web không vào được `/mcp`. Bắt buộc HTTPS, tối đa 60 request mỗi phút mỗi IP.
+- Kết quả được gửi tới nhà cung cấp AI. `src/mcp/redact.ts` thay Discord ID và IP public bằng bí danh, che email, tên người dùng trong đường dẫn, token và khóa; log của phần thanh toán bị bỏ ra. Lọc theo mẫu nên **không bắt được mọi thứ**: tên máy, tên PC và chữ tự do trong log vẫn đi nguyên.
+- Log và báo cáo crash do máy ngoài gửi lên, có thể chứa câu lệnh lừa AI. Chỗ chặn thật là `OpsReader` chỉ có hàm đọc; AI bị lừa thì vẫn chỉ đọc được, nhưng có thể trả lời sai, và nếu phiên Claude Code đó còn công cụ khác (chạy lệnh, sửa file) thì đừng tự động duyệt các công cụ ấy.
+
 ## Chuyển từ server Go
 
 `docker-compose.yml` dùng cùng cổng `8080` với compose của server Go, nên Caddy không cần sửa.

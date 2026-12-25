@@ -44,6 +44,7 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **MCP chỉ đọc cho AI của quản trị (2026-12-25), nhánh `feat/admin-mcp`:** xong code + review Opus, PR 37. Hướng dẫn: `pc-server-nest/README.md` § MCP. Còn: merge (tự lên production), kiểm `/healthz` 200 và `/mcp` không token 401, cấp token trên EC2 bằng `mcp-token.js` rồi `claude mcp add`. Sau đó: tạo tác vụ theo lịch mỗi giờ đọc log qua MCP, tìm lỗi, sửa và mở PR (người dùng chốt: không tự merge).
 - **Gỡ các lượt thuê bị kẹt (2026-12-25, Claude), nhánh `fix/trial-cleanup-timeout`, PR 40:** job trả lượt sau 2 phút, máy chưa ai vào tự mở lại, agent báo lý do từ chối, kết thúc phiên host không xác nhận, ẩn PC ở mạng Tailscale khác, app cài Tailscale trước khi giữ máy. Đã merge, đã phát hành (`pc-agent-v0.5.7`, `pc-client-v0.4.3`). Còn: thử trên Windows (`docs/unverified-on-windows.md`).
 - **Hiện phiên bản trên tray và app (2026-12-25, Claude): xong code, nhánh `feat/show-version`.** Tray: dòng "Phiên bản" trong menu và chân cửa sổ Chi tiết. App: màn chào và Cài đặt trước đây hiện nhầm bản Moonlight `6.2.0`, giờ hiện bản PC Cloud, thêm ở màn chọn máy. Đã merge, đã phát hành (`pc-agent-v0.5.7`, `pc-client-v0.4.3`). Còn: xem trên máy thật.
 - **App bỏ dòng "đang được dọn" (2026-12-25), nhánh `fix/client-hide-cleanup-notice`:** đã merge, đã phát hành trong `pc-client-v0.4.3`.

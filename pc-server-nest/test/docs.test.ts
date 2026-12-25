@@ -26,6 +26,8 @@ const undocumented = new Set([
   'GET /admin/pilot', 'GET /admin/devices', 'GET /admin/clients', 'POST /admin/clients',
   'GET /admin/logs', 'GET /admin/logs/devices', 'GET /admin/logs/devices/{source}/{id}', 'GET /admin/updates',
   'GET /api/docs', 'GET /api/docs/openapi.json', 'GET /api/docs/assets/{file}',
+  // Giao thức MCP (JSON-RPC), công cụ tự mô tả qua tools/list: src/mcp.
+  'POST /mcp', 'GET /mcp', 'DELETE /mcp',
 ]);
 
 async function start(t: Parameters<typeof server>[0], extra: Record<string, unknown> = {}) {

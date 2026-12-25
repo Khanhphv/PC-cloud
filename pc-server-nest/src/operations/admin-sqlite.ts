@@ -52,12 +52,12 @@ export class AdminSqlite {
 
   // Một trang log của thiết bị, mới nhất trước; before: id của dòng cũ nhất đã có; q: lọc chứa chuỗi.
   deviceLogPage(source: string, id: string, before?: number, q = '', limit = deviceLogPageSize): { items: DeviceLogLine[]; next: number | null } {
-    const pattern = '%' + q.slice(0, 200).replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+    // instr chứ không LIKE: log do máy ngoài gửi, LIKE '%aaa…b%' trên dòng toàn chữ a chạy hàng giây. Cả hai chỉ bỏ qua hoa thường ASCII.
     const rows = this.db.connection.prepare(`
       SELECT id,recv_at AS at,line FROM device_logs
-      WHERE source=? AND device_id=? AND id<? AND line LIKE ? ESCAPE '\\'
+      WHERE source=? AND device_id=? AND id<? AND instr(lower(line),lower(?))>0
       ORDER BY id DESC LIMIT ?
-    `).all(source, id, before ?? Number.MAX_SAFE_INTEGER, pattern, limit + 1) as unknown as DeviceLogLine[];
+    `).all(source, id, before ?? Number.MAX_SAFE_INTEGER, q.slice(0, 200), limit + 1) as unknown as DeviceLogLine[];
     const items = rows.slice(0, limit);
     return { items, next: rows.length > limit ? items[items.length - 1].id : null };
   }
