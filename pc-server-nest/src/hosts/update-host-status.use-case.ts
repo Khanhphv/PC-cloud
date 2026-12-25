@@ -20,8 +20,20 @@ function fields(value: unknown): Fields {
   return value as Fields;
 }
 
+// Agent cũ không gửi control_url, hoặc không đọc được: không kết luận gì. Chỉ so tên miền: PC join từ trước có thể còn
+// dùng cổng :8443 của cùng máy chủ Headscale (pc-server/headscale/Caddyfile).
+function otherNetwork(current: unknown, expected: string | undefined): boolean {
+  if (typeof current !== 'string' || !current || !expected) return false;
+  try {
+    return new URL(current).hostname !== new URL(expected).hostname;
+  } catch {
+    return false;
+  }
+}
+
 export class UpdateHostStatus {
-  constructor(private readonly store: HostStatusStore, private readonly probe: ProbeSunshine) {}
+  // loginServer: mạng Headscale của PC Cloud, để nhận ra PC đang ở mạng Tailscale khác.
+  constructor(private readonly store: HostStatusStore, private readonly probe: ProbeSunshine, private readonly loginServer?: string) {}
 
   async execute(input: {
     agentId: string;
@@ -29,6 +41,7 @@ export class UpdateHostStatus {
     peer: string;
     signal: AbortSignal;
     requestSetup: () => void;
+    otherNetwork?: () => void;
   }) {
     if (input.status == null) throw new Error('Missing host status');
     const status = fields(input.status);
@@ -60,7 +73,11 @@ export class UpdateHostStatus {
           connection.address = candidate;
         }
       }
-      if (connection.mode === 'none' && address) {
+      if (connection.mode === 'none' && address && otherNetwork(tailscale.control_url, this.loginServer)) {
+        // Có địa chỉ 100.x nhưng của mạng khác: app của khách không nối tới được.
+        detail.tailnet = 'other';
+        input.otherNetwork?.();
+      } else if (connection.mode === 'none' && address) {
         connection.mode = 'tailscale';
         connection.address = address;
       }

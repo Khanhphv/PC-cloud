@@ -245,6 +245,7 @@ public:
     bool cloudTailscaleSetupAvailable() const { return m_PcCloudClient->tailscaleSetupAvailable(); }
     Q_INVOKABLE void setupPilotTailscale(const QString& agent, const QString& token, const QString& attempt, bool allowSwitch = false)
     { m_PcCloudClient->setupTailscale(agent, token, attempt, allowSwitch); }
+    Q_INVOKABLE void installPilotTailscale(const QString& agent) { m_PcCloudClient->installTailscale(agent); }
     Q_INVOKABLE bool cloudTailscaleInstalled() const { return m_PcCloudClient->tailscaleInstalled(); }
     Q_INVOKABLE void setupCloudTailscale(const QString& agentId) { m_PcCloudClient->setupTailscale(agentId); }
     Q_INVOKABLE bool crashPending() const;

@@ -189,6 +189,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 | `host.health` | 8s một lần: Sunshine API sống không, uuid/port, `PilotLeaseGate` (dùng để relay PIN, cập nhật `last_seen`, đồng bộ lease) |
 | `agent.update-status` | Tiến trình tự cập nhật agent |
 | `pilot.lease-ack` | Xác nhận đã cài hạn chờ hình / hạn phiên pilot trên host |
+| `pilot.lease-error` | Không thực hiện được lệnh `pilot.lease`, kèm lý do; hai lần liên tiếp thì server dừng giữ máy và tạm ẩn PC |
 
 | Server → Agent | |
 |---|---|

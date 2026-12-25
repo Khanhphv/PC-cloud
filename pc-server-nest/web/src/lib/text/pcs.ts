@@ -42,6 +42,16 @@ export const pcText = {
     'This PC is not connected to the server: check that it is on and the PC Cloud agent is running.',
     '主机未连接到服务器：请检查主机已开机且 PC Cloud Agent 正在运行。',
   ],
+  'advice.host_refused': [
+    'PC không mở hoặc không dọn được phiên thuê nên tạm ẩn với khách. Kiểm tra Windows Firewall đang bật và Sunshine đang chạy, rồi khởi động lại PC.',
+    'This PC could not start or close a rental, so it is hidden from renters. Check that Windows Firewall is on and Sunshine is running, then restart the PC.',
+    '此主机无法开始或结束租用，因此暂时对租客隐藏。请检查 Windows 防火墙已开启且 Sunshine 正在运行，然后重启主机。',
+  ],
+  'advice.other_tailnet': [
+    'Tailscale trên PC đang ở mạng khác nên khách không vào được. Đăng xuất Tailscale (bấm phải biểu tượng Tailscale ở khay hệ thống), PC sẽ tự vào mạng PC Cloud trong khoảng 5 phút.',
+    'Tailscale on this PC is signed in to another network, so renters cannot connect. Log out of Tailscale (right-click its tray icon) and the PC joins the PC Cloud network within about 5 minutes.',
+    '此主机的 Tailscale 登录了其他网络，租客无法连接。请退出 Tailscale（右键点击托盘图标），主机会在约 5 分钟内自动加入 PC Cloud 网络。',
+  ],
   'advice.check_sunshine': [
     'Kiểm tra Sunshine, mục Desktop và đường kết nối mạng.',
     'Check Sunshine, its Desktop entry and the network connection.',

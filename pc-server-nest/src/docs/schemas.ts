@@ -40,11 +40,11 @@ export const schemas: Record<string, Schema> = {
   Receipt: obj({
     agent: str(), status: rentalStatus, price: vnd('Giá mỗi giờ'), minutes: int('Số phút đã đặt'), hold: vnd('Tiền giữ'), charged: vnd('Đã trừ'),
     refunded: vnd('Đã hoàn'), used_minutes: int(), started_at: ms('Hình đầu'), ended_at: ms('Kết thúc'),
-    end_reason: str('cancel, end, stop, revoke, expired, lost hoặc rỗng'), holding: bool('Khách đang chọn Giữ máy'), until: ms('Hạn ngắt'),
+    end_reason: str('cancel, end, stop, revoke, expired, lost, refused hoặc rỗng'), holding: bool('Khách đang chọn Giữ máy'), until: ms('Hạn ngắt'),
   }),
   Offer: obj({
     agent: str(), minutes: int('Số phút lượt thử còn lại, 0 là không có'), name: str(), price: vnd('Giá mỗi giờ'), gpu: str(), ram_mb: int(),
-    rtt_ms: nullable(int('RTT từ host tới server')), paid: bool('Thuê trả tiền được; chỉ có khi bật thanh toán'),
+    connect_mode: str('public hoặc tailscale'), rtt_ms: nullable(int('RTT từ host tới server')), paid: bool('Thuê trả tiền được; chỉ có khi bật thanh toán'),
   }, ['paid']),
   PilotSession: obj({
     status: choice(['empty', 'available', 'arming', 'pending', 'committing', 'active', 'expired', 'cleanup'],
@@ -64,7 +64,7 @@ export const schemas: Record<string, Schema> = {
     lease: { oneOf: [obj({ attempt: str(), phase, until: ms('Hạn') }), { type: 'null' }] },
     online: bool(), ready: bool(), desktop: bool('Sunshine có mục Desktop'), pilot_lease_gate: bool('Sunshine bản vá tự kiểm tra hạn'),
     state: choice(['offline', 'renting', 'needs_action', 'closed', 'ready']), status: str('Trạng thái bằng tiếng Việt'), advice: str('Việc cần làm, tiếng Việt'),
-    advice_code: choice(['', 'link_account', 'clean_desktop', 'install_patched_sunshine', 'agent_offline', 'check_sunshine', 'in_use'], 'Mã của advice để dịch'),
+    advice_code: choice(['', 'link_account', 'clean_desktop', 'install_patched_sunshine', 'agent_offline', 'host_refused', 'other_tailnet', 'check_sunshine', 'in_use'], 'Mã của advice để dịch'),
   }),
   Grant: obj({
     discord_id: str(), agent: str(), minutes: int(), name: str('Tên PC'), attempt: nullable(str()), deadline: ms('Hạn ngắt'), wait_until: ms('Hạn chờ hình'), phase,
@@ -73,7 +73,7 @@ export const schemas: Record<string, Schema> = {
   Session: obj({
     attempt: str(), agent: str(), name: str('Tên PC'), discord_id: str(), minutes: int(), wait_until: ms('Hạn chờ hình'), deadline: ms('Hạn ngắt'), phase,
     until_ms: ms('Hạn của lease'), reserved_at: ms('Lúc giữ máy'), frame_at: ms('Hình đầu'),
-    ended_by: choice(['', 'cancel', 'end', 'stop', 'revoke', 'expired', 'lost'], 'Sự kiện làm phiên dừng'),
+    ended_by: choice(['', 'cancel', 'end', 'stop', 'revoke', 'expired', 'lost', 'refused'], 'Sự kiện làm phiên dừng'),
   }),
   Metric: obj({
     time: str('Giờ theo TZ_OFFSET, dạng YYYY-MM-DD HH:MM:SS'), cpu_pct: num(), ram_pct: num(), gpu_util: num(), gpu_temp: num(), vram_used_mb: num(),

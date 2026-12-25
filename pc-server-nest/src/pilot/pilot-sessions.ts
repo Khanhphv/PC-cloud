@@ -8,13 +8,13 @@ import { Settings } from '../settings';
 import { AttemptEvents } from './attempt-events';
 import { openPaidGrant } from './paid-reserve';
 import { PilotHosts } from './pilot-hosts';
-import { endSessions } from './pilot-leases';
+import { confirmOverdue, endSessions, reopenTrial } from './pilot-leases';
 import { PilotError, transaction } from './transaction';
 
 export type SessionAction = '' | 'reserve' | 'cancel' | 'frame' | 'resume' | 'takeover' | 'end';
 
 // Lượt thử tự động khi bật đăng ký tự do: closed = tắt hoặc không phải tài khoản Discord;
-// available = còn lượt (chưa nhận, hoặc đã giữ máy mà chưa lên hình và máy đã dọn xong);
+// available = còn lượt (chưa nhận, hoặc đã giữ máy mà chưa lên hình và máy đã dọn xong, hoặc TrialWatch đã trả lại lượt);
 // reserved = đang giữ máy chờ hình; cleanup = chờ chủ máy dọn trước khi chuyển PC khác;
 // used = đã lên hình (hoặc bị ngắt), hết lượt.
 export type TrialStatus = 'closed' | 'available' | 'reserved' | 'cleanup' | 'used';
@@ -88,7 +88,7 @@ export class PilotSessions {
     if (row.attempt === null) return { status: 'available', ...claimed };
     // Đã có hình đầu (deadline chốt khi host xác nhận 'committing') là hết lượt.
     if (Number(row.deadline) > 0 || row.phase === 'committing' || row.phase === 'running') return { status: 'used', ...claimed };
-    // Đã hủy hoặc hết hạn chờ: máy phải được dọn xong mới chuyển lượt sang PC khác.
+    // Đã hủy hoặc hết hạn chờ: chờ máy dọn xong mới chuyển lượt sang PC khác. Chờ lâu thì TrialWatch trả lại lượt.
     if (row.phase === 'cleanup' || row.phase === 'dirty') return { status: 'cleanup', ...claimed };
     if (Number(row.wait_until) > now) return { status: 'reserved', ...claimed };
     if (row.phase !== null) return { status: 'cleanup', ...claimed };
@@ -107,9 +107,11 @@ export class PilotSessions {
     if (trial.agent && trial.trialRenter) {
       this.db.prepare('DELETE FROM pilot_grants WHERE renter=? AND agent=?').run(trial.trialRenter, trial.agent);
     }
-    // Đã từng thuê trả tiền ở PC này: dòng phiên cũ (có hạn) sẽ làm lượt thử bị coi là đã dùng. Lịch sử ở rentals.
+    // Dòng phiên cũ ở PC này đã xong hẳn mà có hạn (thuê trả tiền, host báo muộn là đã nhận hạn) sẽ làm lượt thử bị coi
+    // là đã dùng. Lịch sử còn ở rentals và attempt_events.
     this.db.prepare(`DELETE FROM pilot_sessions WHERE renter=? AND agent=?
-      AND EXISTS(SELECT 1 FROM rentals r WHERE r.attempt=pilot_sessions.attempt AND r.status<>'held')`).run(renter, agent);
+      AND NOT EXISTS(SELECT 1 FROM rentals r WHERE r.attempt=pilot_sessions.attempt AND r.status='held')
+      AND NOT EXISTS(SELECT 1 FROM pilot_leases l WHERE l.attempt=pilot_sessions.attempt)`).run(renter, agent);
     this.db.prepare(`INSERT INTO pilot_signup_trials(discord,renter,agent)
       SELECT discord_id,renter,? FROM pilot_discord_accounts WHERE renter=?
       ON CONFLICT(discord) DO UPDATE SET renter=excluded.renter, agent=excluded.agent`).run(agent, renter);
@@ -126,7 +128,7 @@ export class PilotSessions {
         CASE WHEN EXISTS(SELECT 1 FROM pilot_sessions used WHERE used.renter=g.renter AND used.agent=g.agent AND used.deadline>0)
           THEN 0 ELSE coalesce(g.minutes,0) END AS minutes,
         g.renter IS NULL AS ungranted, p.minutes AS pc_minutes,
-        coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name, p.price, coalesce(a.gpu_name,'') AS gpu, coalesce(a.ram_mb,0) AS ram_mb,
+        coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name, p.price, coalesce(a.connect_mode,'') AS connect_mode, coalesce(a.gpu_name,'') AS gpu, coalesce(a.ram_mb,0) AS ram_mb,
         (SELECT m.rtt_avg_ms FROM metrics m WHERE m.agent_id=a.agent_id ORDER BY m.ts DESC LIMIT 1) AS rtt
       FROM agents a JOIN pilot_pcs p ON p.agent=a.agent_id LEFT JOIN pilot_grants g ON g.renter=? AND g.agent=a.agent_id
       WHERE p.enabled=1 AND p.owner IS NOT NULL
@@ -137,6 +139,8 @@ export class PilotSessions {
       agent: String(row.agent_id), minutes: trial && Number(row.ungranted) ? Number(row.pc_minutes) : Number(row.minutes),
       name: plainName(row.name), price: Number(row.price), gpu: plainName(row.gpu),
       ram_mb: Number(row.ram_mb),
+      // tailscale: app cài Tailscale trước khi giữ máy, để thời gian cài không ăn vào hạn chờ hình.
+      connect_mode: String(row.connect_mode),
       // RTT host → server: thẻ PC của app ước tính độ trễ theo số này (chưa đo khách ↔ host).
       rtt_ms: row.rtt == null ? null : Math.round(Number(row.rtt)),
       // Thuê trả tiền được không. Tắt thanh toán thì không có field này.
@@ -233,6 +237,12 @@ export class PilotSessions {
     if (!grant && action === 'reserve' && target && this.claimTrial(renter, target, now)) grant = findGrant();
     if (!grant) {
       if (withCatalog) return { leaseChanged: '', response: { status: 'empty', ...this.catalog(renter, now) } };
+      // Lần giữ máy mà lượt đã được trả lại (host từ chối, chờ dọn quá lâu): phiên đã dừng, không phải mất quyền thuê (403).
+      // App đang chờ host nhận 410 thì báo "PC chưa sẵn sàng kịp, lượt vẫn còn" rồi về danh sách.
+      if (action && action !== 'reserve' && this.db.prepare('SELECT 1 FROM pilot_sessions WHERE renter=? AND attempt=?').get(renter, queryAttempt)) {
+        if (action === 'end') throw new PilotError(409, 'stale attempt');
+        throw new PilotError(410, 'waiting deadline expired');
+      }
       throw new PilotError(403, 'no grant');
     }
     const agent = String(grant.agent);
@@ -324,22 +334,28 @@ export class PilotSessions {
         s.status = 'cleanup';
         leaseChanged = agent;
         break;
-      case 'end':
+      case 'end': {
         // Người thuê bấm "Kết thúc phiên": trả PC ngay như khi hết hạn (đã có hình thì lượt tính là đã dùng).
         if (!s.attempt || s.attempt !== queryAttempt || lease.attempt !== s.attempt ||
             !['arming', 'armed', 'committing', 'running'].includes(lease.phase)) throw new PilotError(409, 'stale attempt');
-        endSessions(this.db, [s.attempt]);
+        // Có hình đã lâu mà host không nhận hạn: app đã mất hình, bấm Kết thúc sớm hay để job tự kết thúc đều không mất lượt.
+        const unconfirmed = confirmOverdue(this.db, s.attempt, now);
+        endSessions(this.db, [s.attempt], unconfirmed);
         this.db.prepare("UPDATE pilot_leases SET phase='cleanup' WHERE attempt=?").run(s.attempt);
         this.events.record(s.attempt, agent, 'client', 'end', 'người thuê kết thúc phiên');
         this.rentals.finish(s.attempt, 'end', now);
+        if (unconfirmed) reopenTrial(this.db, s.attempt);
         s.deadline = Number(this.db.prepare('SELECT deadline FROM pilot_sessions WHERE attempt=?').get(s.attempt)?.deadline ?? 0);
         s.status = s.deadline > 0 ? 'expired' : 'cleanup';
         leaseChanged = agent;
         break;
+      }
       case 'frame':
       case 'resume':
         if (s.status === 'expired') throw new PilotError(410, 'trial expired');
         if (!s.attempt || s.attempt !== queryAttempt) throw new PilotError(409, 'stale attempt');
+        // Hết hạn chờ hình và máy đã tự mở lại: không còn phiên để nối.
+        if (action === 'resume' && s.status === 'available') throw new PilotError(410, 'waiting deadline expired');
         if (action === 'resume') claim();
         // App hỏi mỗi giây trong lúc chờ host: chỉ là đọc trạng thái, chưa phải kết nối lại.
         if (action === 'resume' && (s.status === 'arming' || s.status === 'committing')) break;
@@ -417,7 +433,7 @@ export class PilotSessions {
 
   // Mọi phiên (khu quản trị): đang chạy trước, rồi gần nhất. reserved_at/frame_at/ended_by lấy từ
   // timeline (attempt_events, giữ 90 ngày) nên là 0/'' với phiên cũ hơn. ended_by: sự kiện làm
-  // phiên dừng (cancel|end|stop|revoke|expired|lost), để phân biệt khách hủy với không lên hình.
+  // phiên dừng (cancel|end|stop|revoke|expired|lost|refused), để phân biệt khách hủy với không lên hình.
   all(limit = 200) {
     return this.db.prepare(`SELECT s.attempt, s.agent, coalesce(nullif(p.name,''),a.hostname,s.agent) AS name,
         coalesce(d.discord_id,'') AS discord_id, s.minutes, s.wait_until, s.deadline,
@@ -425,7 +441,7 @@ export class PilotSessions {
         coalesce((SELECT min(e.at_ms) FROM attempt_events e WHERE e.attempt=s.attempt AND e.kind='reserve'),0) AS reserved_at,
         coalesce((SELECT min(e.at_ms) FROM attempt_events e WHERE e.attempt=s.attempt AND e.kind='frame'),0) AS frame_at,
         coalesce((SELECT e.kind FROM attempt_events e WHERE e.attempt=s.attempt
-          AND e.kind IN ('cancel','end','stop','revoke','expired','lost') ORDER BY e.id LIMIT 1),'') AS ended_by
+          AND e.kind IN ('cancel','end','stop','revoke','expired','lost','refused') ORDER BY e.id LIMIT 1),'') AS ended_by
       FROM pilot_sessions s LEFT JOIN pilot_discord_accounts d USING(renter) LEFT JOIN pilot_leases l ON l.attempt=s.attempt
       LEFT JOIN pilot_pcs p ON p.agent=s.agent LEFT JOIN agents a ON a.agent_id=s.agent
       ORDER BY (l.phase IS NOT NULL) DESC, max(s.wait_until, s.deadline) DESC LIMIT ?`).all(limit);

@@ -613,4 +613,3 @@ DEFINES += PC_CLOUD_VERSION=\\\"$$PC_CLOUD_VERSION\\\" \
 
 VERSION = "$$cat(version.txt)"
 win32: VERSION = $$PC_CLOUD_VERSION
-DEFINES += VERSION_STR=\\\"$$cat(version.txt)\\\"

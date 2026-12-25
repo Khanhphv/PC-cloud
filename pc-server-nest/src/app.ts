@@ -59,6 +59,7 @@ import { PilotClientController } from './pilot/pilot-client.controller';
 import { PilotHosts } from './pilot/pilot-hosts';
 import { PilotLeases } from './pilot/pilot-leases';
 import { PilotSessions } from './pilot/pilot-sessions';
+import { TrialWatch } from './pilot/trial-watch';
 import { SpaController } from './web/spa.controller';
 import { TermsController } from './web/terms.controller';
 import { BillingApiController } from './web/billing-api.controller';
@@ -95,7 +96,7 @@ class AgentsController {
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
-    AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
+    AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, TrialWatch, DiscordOAuth, AdminAccounts, WebAuth,
     Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, FeeRates, Rentals, RentalWatch, FinanceAdmin, FinanceQueries, MetricsRetention, CrashReports, McpTokens, OpsReader,
     {
       provide: ListClientHosts,
@@ -109,8 +110,8 @@ class AgentsController {
     },
     {
       provide: UpdateHostStatus,
-      inject: [HostsSqlite],
-      useFactory: (store: HostsSqlite) => new UpdateHostStatus(store, probeSunshine),
+      inject: [HostsSqlite, Settings],
+      useFactory: (store: HostsSqlite, settings: Settings) => new UpdateHostStatus(store, probeSunshine, settings.headscale.loginServer),
     },
     {
       provide: EnrollClientDevice,

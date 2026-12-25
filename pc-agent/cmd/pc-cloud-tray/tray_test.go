@@ -122,6 +122,32 @@ func TestTrayMenuPutsTodoFirst(t *testing.T) {
 	}
 }
 
+// Phiên bản phải thấy ngay trong menu, kể cả khi agent chưa chạy; lệch nhau thì hiện cả hai.
+func TestTrayMenuShowsVersion(t *testing.T) {
+	old := version
+	version = "1.2.3"
+	t.Cleanup(func() { version = old })
+	for _, c := range []struct {
+		st   *traystate.State
+		want string
+	}{
+		{&traystate.State{AgentVersion: "1.2.3"}, "Phiên bản 1.2.3"},
+		{&traystate.State{AgentVersion: "1.2.4"}, "Phiên bản agent 1.2.4 · tray 1.2.3"},
+		{&traystate.State{}, "Phiên bản tray 1.2.3"},
+		{nil, "Phiên bản tray 1.2.3"},
+	} {
+		found := 0
+		for _, it := range trayMenu(c.st, traystate.View{}) {
+			if it.Text == c.want && it.Disabled {
+				found++
+			}
+		}
+		if found != 1 {
+			t.Errorf("menu phải có đúng 1 dòng %q, có %d", c.want, found)
+		}
+	}
+}
+
 func TestBuildDialog(t *testing.T) {
 	now := time.Unix(1000, 0)
 	d := buildDialog(nil, traystate.View{Level: traystate.LevelChecking}, now)
@@ -161,7 +187,7 @@ func TestBuildDialog(t *testing.T) {
 	if strings.Contains(d.Content, "đã cũ") {
 		t.Errorf("dữ liệu mới không được đánh dấu cũ")
 	}
-	if !strings.Contains(d.Footer, "10s") {
+	if !strings.Contains(d.Footer, "10s") || !strings.Contains(d.Footer, "Agent 1.0 ") {
 		t.Errorf("footer: %s", d.Footer)
 	}
 }

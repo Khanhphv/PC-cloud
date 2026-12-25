@@ -7,7 +7,7 @@ import { AgentQuota } from './agent-quota';
 import { Settings } from './settings';
 import { ManageUpdates } from './updates/manage-updates.use-case';
 import { Telemetry } from './telemetry';
-import { HostHealth, LiveHost, mergeHealth } from './hosts/host-directory.use-case';
+import { HostHealth, LiveHost, mergeHealth, nextRefusal, refusalLimit } from './hosts/host-directory.use-case';
 import type { PairCommand, PairRelay } from './hosts/pair-host.use-case';
 import { UpdateHostStatus } from './hosts/update-host-status.use-case';
 import { isSecure, peerAddress } from './request-security';
@@ -95,6 +95,20 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
     } catch {
       this.logger.warn('Could not sync pilot lease');
     }
+  }
+
+  // Agent không thực hiện được lệnh phiên thuê (vd Windows Firewall tắt). Từ chối liên tiếp thì dừng, không để khách chờ mù.
+  private refuse(agentId: string, connection: Connection, data: unknown) {
+    const { attempt, phase, until, error } = (data ?? {}) as Record<string, unknown>;
+    // committing: host hết hạn chờ hình thì từ chối mãi, PilotLeases.dropUnconfirmed lo phần đó.
+    if (typeof attempt !== 'string' || (phase !== 'arming' && phase !== 'cleanup') || !Number.isInteger(until)) return;
+    if (!this.leases.refused(agentId, { attempt, phase, until: until as number })) return;
+    const refusal = nextRefusal(connection.refusal, attempt, phase);
+    if (refusal === connection.refusal) return;
+    connection.refusal = refusal;
+    if (refusal.count !== refusalLimit) return;
+    this.leases.reject(agentId, attempt, phase, typeof error === 'string' ? error.slice(0, 300) : 'không rõ lý do');
+    if (phase === 'arming') this.syncLease(agentId, connection);
   }
 
   pair(agentId: string, command: PairCommand, signal?: AbortSignal): Promise<PairReply> {
@@ -208,6 +222,8 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
           void this.updateHostStatus.execute({
             agentId, status: message.data, peer: remote,
             signal: connection.status.signal, requestSetup,
+            // Chủ máy đăng xuất mạng kia xong thì phải gửi lại lệnh vào mạng PC Cloud, dù đã gửi một lần trong kết nối này.
+            otherNetwork: () => { connection.setupSent = false; },
           }).catch(() => this.logger.warn('Discarded invalid or unsaved host status'));
         } else if (message?.type === 'host.health') {
           const health = message.data as Partial<HostHealth> | undefined;
@@ -223,7 +239,13 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
           if (status) void this.sendOn(connection, 'pilot.status', status);
           this.syncLease(agentId, connection);
         } else if (message?.type === 'pilot.lease-ack') {
-          if (connection.secure) this.leases.confirm(agentId, message.data);
+          if (connection.secure) {
+            this.leases.confirm(agentId, message.data);
+            // Dọn xong lần giữ máy vừa bị từ chối chưa chứng tỏ máy mở được phiên mới.
+            if (message.data.phase === connection.refusal?.phase || message.data.phase === 'arming') connection.refusal = undefined;
+          }
+        } else if (message?.type === 'pilot.lease-error') {
+          if (connection.secure) this.refuse(agentId, connection, message.data);
         } else if (message?.type === 'sunshine.pair.result') {
           const result = message.data;
           if (typeof result?.req_id === 'string' && typeof result.ok === 'boolean') {

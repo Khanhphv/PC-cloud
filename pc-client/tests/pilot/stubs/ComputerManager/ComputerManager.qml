@@ -6,6 +6,7 @@ QtObject {
     property var api: null
     property var model: null
     property int setups: 0
+    property int installs: 0
     // Phần PilotApi giả nhớ qua lần mở app sau.
     // Các mã nối bằng dấu phẩy.
     property string pendingEnd: ""
@@ -18,9 +19,10 @@ QtObject {
     property var crashAnswers: []
     function crashPending() { return crashed }
     function answerCrash(send) { crashAnswers = crashAnswers.concat([send]); crashed = false }
-    function reset() { tailscaleInstalled = true; crashed = false; crashAnswers = []; setups = 0; pendingEnd = ""; savedLogin = ""; termsAccepted = "" }
+    function reset() { tailscaleInstalled = true; crashed = false; crashAnswers = []; setups = 0; installs = 0; pendingEnd = ""; savedLogin = ""; termsAccepted = "" }
     property bool tailscaleInstalled: true
     function cloudTailscaleInstalled() { return tailscaleInstalled }
+    function installPilotTailscale(agent) { installs++ }
     function setupPilotTailscale(agent, token, attempt, allowSwitch) { setups++ }
     function setPilotPair(token, attempt) {}
     function loadPilotHost(host) {}

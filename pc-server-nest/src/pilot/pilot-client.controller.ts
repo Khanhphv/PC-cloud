@@ -130,6 +130,8 @@ export class PilotClientController {
       const agent = this.sessions.pairTarget(hash, attempt);
       if (!agent) throw new PilotError(403, 'pair denied');
       if (!this.sockets.live(agent)?.secure) throw new PilotError(409, 'offline');
+      // Ghi trước khi gửi: từ đây có thể đã có người vào máy, kể cả khi không nhận được kết quả (PilotLeases.untouched).
+      this.events.record(attempt, agent, 'client', 'pair_request', 'gửi yêu cầu ghép nối');
       const result = await this.sockets.pair(agent, { pin, name: 'pc-cloud-' + attempt, attempt_id: pairId });
       this.events.record(attempt, agent, 'client', 'pair', result.status === 200 ? 'ghép nối thành công' : 'ghép nối lỗi ' + result.status);
       if (result.status !== 200) throw new PilotError(result.status, 'pair failed');

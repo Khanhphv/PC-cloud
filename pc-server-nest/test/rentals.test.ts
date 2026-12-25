@@ -4,7 +4,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AgentSocket } from '../src/agent-socket';
 import { Telemetry } from '../src/telemetry';
 import { freeStart } from '../web/src/lib/money';
-import { Database } from '../src/database';
 import { encoderSessions } from '../src/billing/encoder-signal';
 import { FeeRates } from '../src/billing/fee-rates';
 import { FinanceAdmin } from '../src/billing/finance-admin';
@@ -62,8 +61,8 @@ test('canceling or never getting a picture returns the money and leaves no free 
   assert.equal((await s.renter('/session/cancel?attempt=' + canceled)).status, 200);
   assert.deepEqual(await s.wallet(), { balance: 100_000, held: 0, available: 100_000 });
   assert.equal(s.grants(), 0);
-  s.ack();
-  s.app().get(Database).connection.prepare('DELETE FROM pilot_leases').run();
+  s.ack('host-1', false);
+  assert.equal(s.lease(), undefined, 'chưa ai vào máy thì không chờ chủ máy');
   assert.equal((await s.renter('/session?catalog=1', 'GET')).body.trial, 'available', 'thuê trả tiền không mất lượt thử');
 
   // Không có hình, host offline nên không ai chuyển lease: hết 2 phút là trả tiền.

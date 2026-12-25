@@ -19,6 +19,23 @@ type pilotGuard struct {
 	Committed int64  `json:"committed,omitempty"`
 }
 
+// pilotLeaseTimeout: hạn cho cả một lệnh phiên thuê. Dài hơn tổng hạn của các bước bên trong (mở/đóng cổng
+// firewall 2×20s, đặt lịch 30s, khởi động Sunshine 45s) để bước nào lỗi thì báo đúng lỗi của bước đó.
+const pilotLeaseTimeout = 2 * time.Minute
+
+// pilotRefusal: message pilot.lease-error, báo server là host không thực hiện được lệnh. Server dừng giữ máy và
+// trả lượt cho khách thay vì để khách chờ hết hạn (pc-server-nest/src/agent-socket.ts).
+type pilotRefusal struct {
+	Attempt string `json:"attempt"`
+	Phase   string `json:"phase"`
+	Until   int64  `json:"until"`
+	Error   string `json:"error"`
+}
+
+func newPilotRefusal(g pilotGuard, err error) pilotRefusal {
+	return pilotRefusal{Attempt: g.Attempt, Phase: g.Phase, Until: g.Until, Error: err.Error()}
+}
+
 var attemptID = regexp.MustCompile("^[a-f0-9]{32}$")
 
 func readGuard(dir string) (pilotGuard, error) {

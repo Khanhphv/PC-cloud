@@ -37,6 +37,29 @@ export interface HostDirectoryStore {
 export interface LiveHost {
   secure: boolean;
   health?: HostHealth;
+  refusal?: LeaseRefusal;
+}
+
+// Host báo không thực hiện được lệnh phiên thuê (pilot.lease-error). Giữ trong bộ nhớ: nối lại thì đếm từ đầu.
+export interface LeaseRefusal { attempt: string; phase: string; count: number; at: number }
+
+// Lần đầu có thể chỉ là Sunshine đang bận, server gửi lại sau 8 giây. Lần thứ hai mới coi là máy hỏng.
+export const refusalLimit = 2;
+// Ẩn máy với khách chừng này sau lần từ chối cuối: đủ cho vòng tự kiểm tra 5 phút của agent sửa máy.
+const refusalHideMs = 6 * 60_000;
+
+// Lệnh đẩy ngay lúc giữ máy có thể trùng với lần gửi theo host.health: hai lỗi sát nhau chỉ là một lần thử.
+const refusalGapMs = 5_000;
+
+export function nextRefusal(previous: LeaseRefusal | undefined, attempt: string, phase: string, now = Date.now()): LeaseRefusal {
+  const same = previous?.attempt === attempt && previous.phase === phase;
+  if (same && now - previous.at < refusalGapMs) return previous;
+  return { attempt, phase, count: same ? previous.count + 1 : 1, at: now };
+}
+
+export function refusing(live: LiveHost | undefined, now = Date.now()): boolean {
+  const refusal = live?.refusal;
+  return !!refusal && refusal.count >= refusalLimit && now - refusal.at < refusalHideMs;
 }
 
 export class ListClientHosts {
@@ -73,8 +96,8 @@ export function describeHost(host: HostRecord, live: LiveHost | undefined) {
   };
 }
 
-// Pilot cần thêm mục Desktop và cổng chặn hạn của bản Sunshine vá.
+// Pilot cần thêm mục Desktop và cổng chặn hạn của bản Sunshine vá, và host không vừa từ chối mở phiên.
 export function describePilotHost(host: HostRecord, live: LiveHost | undefined) {
   const described = describeHost(host, live);
-  return { ...described, ready: described.ready && !!live?.health?.desktop && !!live.health.pilot_lease_gate };
+  return { ...described, ready: described.ready && !!live?.health?.desktop && !!live.health.pilot_lease_gate && !refusing(live) };
 }

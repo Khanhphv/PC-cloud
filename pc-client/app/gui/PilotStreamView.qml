@@ -2,6 +2,7 @@ import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Window 2.15
 import PilotApi 1.0
+import AutoUpdateChecker 1.0
 import ComputerManager 1.0
 import ComputerModel 1.0
 import SdlGamepadKeyNavigation 1.0
@@ -10,7 +11,7 @@ import SystemProperties 1.0
 PilotView {
     id: page
     serverBacked: true
-    version: SystemProperties.versionString
+    version: AutoUpdateChecker.version
 
     // Tay cầm đi qua các nút bằng D-pad như màn Cài đặt (Tab/Space).
     StackView.onActivated: {
@@ -187,8 +188,29 @@ PilotView {
         networkReadyFor = ""
         connectStage = "reserve"
         notice = ""
+        if (!attempt && needsInstall()) {
+            installFirst = true
+            // Trả lời của lần đọc trạng thái gửi trước khi bấm Chơi sẽ đổi pcName và kéo màn về danh sách.
+            lookupValid = false
+            askInstall()
+            return
+        }
         catalog = "loading"
         send(attempt ? "resume" : "reserve")
+    }
+    // Cài Tailscale (tải, hỏi quyền Windows) mất khoảng 1 phút: làm trước khi giữ máy, nếu không thời gian cài ăn vào
+    // 120 giây chờ hình. Server cũ không gửi connect_mode thì vẫn hỏi sau khi giữ máy như trước (prepareHost).
+    function needsInstall() {
+        var offer = offerOf(pcName)
+        return !!offer && offer.connect_mode === "tailscale" && ComputerManager.cloudTailscaleSetupAvailable &&
+                !ComputerManager.cloudTailscaleInstalled()
+    }
+    // Bỏ lúc đang hỏi hoặc đang cài. Chưa giữ máy nên không có gì phải hủy ở server.
+    function abandonInstall(message) {
+        stopConnecting()
+        session = "none"
+        launchError = notice = message
+        reload()
     }
     // Nhận phiên từ thiết bị khác rồi vào luồng kết nối thường, hoặc kết thúc nó.
     // endWanted: mã phiên nhận về chỉ để kết thúc. Nhớ tới khi biết chắc, vì trả lời của takeover có thể bị mất.
@@ -223,6 +245,7 @@ PilotView {
     function send(action) {
         awaiting = action
         lookupValid = false
+        installFirst = false
         // Hủy mà server không nhận được thì sau đó gửi lại như Kết thúc, không để app tự nối lại phiên đã hủy.
         if (action === "cancel")
             api.addPendingEnd(attempt)
@@ -235,6 +258,8 @@ PilotView {
     onSessionChanged: if (session === "expired") stopConnecting()
     // Bỏ lần kết nối đang dở.
     function stopConnecting() {
+        installFirst = false
+        installAsking = false
         networkHost = null
         networkQueued = false
         discovery.stop()
@@ -249,6 +274,10 @@ PilotView {
         switchDialog.close()
     }
     onCancelRequested: {
+        if (installFirst) {
+            abandonInstall(qsTr("Đã hủy."))
+            return
+        }
         awaiting = ""
         stopConnecting()
         failLaunch(deadline ? qsTr("Đã hủy kết nối. Giờ thuê vẫn đang chạy.") :
@@ -477,9 +506,15 @@ PilotView {
     }
     property var networkHost: null
     // App chỉ thiết lập Tailscale được từng lượt, và lượt đã bỏ vẫn chạy nốt. Lượt sau xếp hàng đợi nó xong.
-    // Còn đang hỏi cài (installDialog) thì lượt mới chưa bắt đầu, nên kết quả về lúc đó là của lượt đã bỏ.
+    // Còn đang hỏi cài (installAsking) thì lượt mới chưa bắt đầu, nên kết quả về lúc đó là của lượt đã bỏ.
     property bool networkBusy: false
     property bool networkQueued: false
+    // Không dùng installDialog.visible: bấm xong hộp còn hiện vài trăm ms, mà Tailscale đã có sẵn thì báo xong ngay lúc đó.
+    property bool installAsking: false
+    function askInstall() {
+        installAsking = true
+        installDialog.open()
+    }
     // Một lượt vừa xong. Trả true nếu đó là lượt đã bỏ và lượt đang đợi được chạy thay.
     function networkIdle() {
         networkBusy = false
@@ -490,13 +525,22 @@ PilotView {
     Connections {
         target: ComputerManager
         function onCloudTailscaleSwitchNeeded(agent) {
-            if (page.networkIdle() || installDialog.visible) return
+            if (page.networkIdle() || installAsking) return
             if (!page.networkHost || agent !== page.networkHost.agent_id)
                 return
             switchDialog.open()
         }
         function onCloudTailscaleSetupFinished(agent, error) {
-            if (page.networkIdle() || installDialog.visible) return
+            if (page.networkIdle() || installAsking) return
+            if (page.installFirst) {
+                if (error) {
+                    page.abandonInstall(error)
+                    return
+                }
+                page.catalog = "loading"
+                page.send("reserve")
+                return
+            }
             if (!page.networkHost || agent !== page.networkHost.agent_id)
                 return
             page.networkHost = null
@@ -518,7 +562,7 @@ PilotView {
             networkHost = host
             if (!ComputerManager.cloudTailscaleInstalled()) {
                 // Báo trước hộp UAC của Windows thay vì để người thuê bất ngờ.
-                installDialog.open()
+                askInstall()
                 return
             }
             startNetworkSetup(false)
@@ -529,13 +573,16 @@ PilotView {
     }
 
     function startNetworkSetup(allowSwitch) {
-        connectStage = "network"
+        installAsking = false
+        if (!installFirst) connectStage = "network"
         networkQueued = networkBusy
         if (networkQueued) return
         networkBusy = true
-        ComputerManager.setupPilotTailscale(pcName, credential, attempt, allowSwitch)
+        if (installFirst) ComputerManager.installPilotTailscale(pcName)
+        else ComputerManager.setupPilotTailscale(pcName, credential, attempt, allowSwitch)
     }
     function cancelNetworkSetup(message) {
+        installAsking = false
         networkHost = null
         failLaunch(message)
     }
@@ -545,6 +592,7 @@ PilotView {
     }
     Dialog {
         id: installDialog
+        objectName: "installDialog"
         anchors.centerIn: parent
         modal: true
         title: qsTr("Cài thành phần kết nối")
@@ -558,7 +606,11 @@ PilotView {
             text: qsTr("PC này cần Tailscale để kết nối trực tiếp. PC Cloud sẽ tự tải và cài (khoảng 1 phút). Khi Windows hỏi quyền, hãy bấm Yes.")
         }
         onAccepted: page.startNetworkSetup(false)
-        onRejected: page.cancelNetworkSetup(qsTr("Chưa cài Tailscale nên chưa kết nối được PC này."))
+        onRejected: {
+            var message = qsTr("Chưa cài Tailscale nên chưa kết nối được PC này.")
+            if (page.installFirst) page.abandonInstall(message)
+            else page.cancelNetworkSetup(message)
+        }
     }
     Dialog {
         id: switchDialog

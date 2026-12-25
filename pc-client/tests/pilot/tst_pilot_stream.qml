@@ -104,7 +104,10 @@ Item {
             compare(page.view, "offers")
             var notice = findChild(page, "offersNotice").text
             verify(notice.indexOf("Đã hủy") === 0, notice)
-            verify(notice.indexOf("Máy A đang được dọn") > 0, notice)
+            verify(notice.indexOf("dọn") < 0, "dọn máy là việc của chủ máy: " + notice)
+            verify(notice.indexOf("Lượt miễn phí tạm chưa dùng được") > 0, notice)
+            verify(notice.indexOf("thuê được máy khác") < 0, "không có ví thì không thuê trả tiền được: " + notice)
+            verify(!findChild(page, "trialBanner").visible, "không mời dùng lượt đang bị giữ")
             // Trả lời của resume về sau cả trả lời của cancel.
             api.completed("resume", {status: "pending", agent: "a", attempt: "id1", deadline: 0, host: host()}, 200)
             compare(ComputerManager.setups, 0)
@@ -268,6 +271,107 @@ Item {
             compare(ComputerManager.setups, 2)
         }
 
+        // Khách mới: cài Tailscale xong mới giữ máy, để thời gian cài không ăn vào hạn chờ hình.
+        function listTailscalePc() {
+            ComputerManager.tailscaleInstalled = false
+            page.reload()
+            answer("", {status: "available", agent: "a", name: "Máy A", minutes: 30, trial: "available",
+                        offers: [Object.assign({}, offers[0], {connect_mode: "tailscale"})]}, 200)
+        }
+        function sent(action) { return api.requests.filter(function(r) { return r.action === action }).length }
+        function test_installsTailscaleBeforeReserving() {
+            listTailscalePc()
+            click("play0")
+            var dialog = findChild(page, "installDialog")
+            tryVerify(function() { return dialog.opened })
+            compare(sent("reserve"), 0, "đang hỏi thì chưa giữ máy")
+            dialog.accept()
+            compare(ComputerManager.installs, 1)
+            compare(sent("reserve"), 0, "đang cài thì chưa giữ máy")
+            compare(page.view, "connect")
+            ComputerManager.tailscaleInstalled = true
+            ComputerManager.cloudTailscaleSetupFinished("a", "")
+            answer("reserve", {status: "arming", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: 0}, 200)
+            compare(page.installFirst, false)
+            answerPoll({status: "pending", agent: "a", attempt: "id1", deadline: 0, host: host()}, 200)
+            compare(dialog.visible, false, "không hỏi cài lần hai")
+            compare(ComputerManager.setups, 1, "giữ máy rồi mới lấy khóa vào mạng")
+        }
+        function test_stoppingTheInstallHoldsNothing_data() {
+            return [{tag: "để sau"}, {tag: "hủy", accept: true}, {tag: "cài lỗi", accept: true, error: "Không tải được bộ cài"}]
+        }
+        function test_stoppingTheInstallHoldsNothing(data) {
+            listTailscalePc()
+            click("play0")
+            var dialog = findChild(page, "installDialog")
+            tryVerify(function() { return dialog.opened })
+            if (data.accept) dialog.accept()
+            else dialog.reject()
+            tryVerify(function() { return !dialog.visible })
+            if (data.error) ComputerManager.cloudTailscaleSetupFinished("a", data.error)
+            else if (data.accept) click("cancelConnect")
+            compare(page.installFirst, false)
+            answer("", {status: "available", agent: "a", offers: offers, trial: "available"}, 200)
+            compare(page.view, "offers")
+            verify(findChild(page, "offersNotice").text.length > 0)
+            if (data.error) compare(findChild(page, "offersNotice").text, data.error)
+            compare(sent("reserve"), 0)
+            compare(sent("cancel"), 0, "chưa giữ máy thì không có gì để hủy")
+            // Lượt cài đã bỏ xong muộn thì không tự giữ máy.
+            ComputerManager.cloudTailscaleSetupFinished("a", "")
+            compare(sent("reserve"), 0)
+        }
+        // Lượt cài đã bỏ xong ngay lúc app hỏi lại: bấm cài thì báo xong tức thì, không được đứng chờ.
+        function test_installFinishingWhileAskedAgain() {
+            listTailscalePc()
+            click("play0")
+            var dialog = findChild(page, "installDialog")
+            tryVerify(function() { return dialog.opened })
+            dialog.accept()
+            page.cancelRequested()
+            tryVerify(function() { return !dialog.visible })
+            listTailscalePc()
+            click("play0")
+            tryVerify(function() { return dialog.opened })
+            ComputerManager.cloudTailscaleSetupFinished("a", "")
+            compare(sent("reserve"), 0, "chưa trả lời thì chưa làm gì")
+            dialog.accept()
+            verify(dialog.visible, "hộp hỏi còn đang đóng")
+            ComputerManager.cloudTailscaleSetupFinished("a", "")
+            compare(sent("reserve"), 1)
+        }
+        // Lần đọc danh sách gửi ngay trước khi bấm Chơi, trả lời về lúc đang cài: không được đổi sang máy khác.
+        function test_lateLookupDoesNotChangeThePcBeingInstalledFor() {
+            listTailscalePc()
+            page.reload()
+            page.catalog = "ready"
+            page.pcName = "b"
+            page.offers = [{agent: "b", name: "Máy B", minutes: 30, price: 0, connect_mode: "tailscale"}]
+            page.reserveOffer(0)
+            verify(page.installFirst)
+            var dialog = findChild(page, "installDialog")
+            tryVerify(function() { return dialog.opened })
+            api.completed("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available"}, 200)
+            compare(page.view, "connect")
+            dialog.accept()
+            // Hộp modal còn đang đóng thì chặn cú bấm Hủy ở dưới.
+            tryVerify(function() { return !dialog.visible })
+            ComputerManager.tailscaleInstalled = true
+            ComputerManager.cloudTailscaleSetupFinished("b", "")
+            compare(api.last().action, "reserve")
+            compare(page.pcName, "b")
+            answer("reserve", {status: "arming", agent: "b", name: "Máy B", minutes: 30, attempt: "id2", deadline: 0}, 200)
+            click("cancelConnect")
+            compare(api.last().action, "cancel", "giữ máy rồi thì Hủy phải báo server")
+        }
+        function test_publicPcNeedsNoInstall() {
+            ComputerManager.tailscaleInstalled = false
+            page.reload()
+            answer("", {status: "available", agent: "a", trial: "available", offers: [Object.assign({}, offers[0], {connect_mode: "public"})]}, 200)
+            click("play0")
+            compare(api.last().action, "reserve")
+        }
+
         function test_cancelReconnectKeepsRunningSession() {
             var end = Date.now() + 600000
             var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}
@@ -410,6 +514,21 @@ Item {
                               rental: rental({status: "released", started_at: 0, end_reason: "cancel"})}, 200)
             compare(page.view, "offers")
             verify(page.notice.indexOf("không trừ tiền") > 0, page.notice)
+            compare(findChild(page, "offersNotice").text, page.notice, "thuê trả tiền thì máy chờ dọn không liên quan tới khách")
+        }
+        // Lượt miễn phí chờ máy trước nhưng có ví: nói rõ vẫn thuê được máy khác.
+        function test_heldFreeTurnStillRents() {
+            page.reload()
+            answer("", {status: "cleanup", agent: "z", name: "Máy Z", attempt: "id0", deadline: 0,
+                        offers: paidOffers, trial: "cleanup", wallet: money(20000)}, 200)
+            var notice = findChild(page, "offersNotice")
+            verify(notice.text.indexOf("Lượt miễn phí tạm chưa dùng được") === 0, notice.text)
+            verify(notice.text.indexOf("Bạn vẫn thuê được máy khác.") > 0, notice.text)
+            verify(findChild(page, "play0").enabled)
+            page.reload()
+            answer("", {status: "empty", offers: paidOffers, trial: "available", wallet: money(20000)}, 200)
+            compare(notice.text, "")
+            verify(findChild(page, "trialBanner").visible)
         }
 
         function test_rentRefusalsExplainWhy_data() {
@@ -994,6 +1113,19 @@ Item {
             answer("end", {error: "stale attempt"}, 409)
             compare(ComputerManager.pendingEnd, "")
             compare(page.view, "ended")
+        }
+
+        // Phiên bản hiện cho khách là của PC Cloud, không phải của Moonlight gốc.
+        function test_showsPcCloudVersion() {
+            var label = findChild(page, "appVersion")
+            verify(label !== null)
+            verify(label.visible)
+            compare(label.text, "PC Cloud 1.2.3")
+            page.catalog = "signedOut"
+            compare(page.view, "welcome")
+            label = findChild(page, "welcomeVersion")
+            verify(label.visible)
+            verify(label.text.indexOf("PC Cloud 1.2.3 · ") === 0, label.text)
         }
 
         function test_readinessShowsOnlyMeasuredValues() {
