@@ -56,7 +56,7 @@ Phân biệt mã lượt do quản trị cấp với mã lần kết nối do se
 | Chốt hạn | Ở tín hiệu đầu tiên hợp lệ, server lưu một hạn tuyệt đối bằng thời điểm server nhận tín hiệu cộng thời lượng đã cấp. Agent lưu và áp dụng hạn rồi xác nhận. Server mới chuyển sang đang chạy và đánh dấu đã dùng lượt. Tín hiệu lặp trả về cùng hạn, tín hiệu của lần cũ bị bỏ qua. |
 | Mất xác nhận | Server giữ PC và lượt ở trạng thái chờ đối soát. Agent gửi lại trạng thái đã lưu khi liên lạc được. Nếu chưa cài hạn, host ngắt theo hạn chờ rồi server trả lượt sau khi xác nhận. Nếu đã cài hạn, server ghi nhận đúng một lần với hạn cũ kể cả khi phiên đã kết thúc. |
 | Kết nối lại | Client truy vấn phiên của tài khoản khi khởi động. Trước hạn, người thuê trở lại đúng phiên qua **Phiên của bạn**. Yêu cầu đến đúng hoặc sau hạn bị từ chối, kể cả khi danh sách trên client còn cũ. |
-| Kết thúc và bàn giao | Host ngắt stream, thu hồi ghép nối của lần kết nối và xác nhận kết quả với server. Server chỉ đưa PC về sẵn sàng sau khi host đã dọn, desktop sạch, trạng thái còn mới và chủ máy vẫn mở cho thuê. Lỗi dọn hoặc mất xác nhận giữ PC ngoài danh sách. |
+| Kết thúc và bàn giao | Host ngắt stream, thu hồi ghép nối của lần kết nối và xác nhận kết quả với server. Server chỉ đưa PC về sẵn sàng sau khi host đã dọn, desktop sạch, trạng thái còn mới và chủ máy vẫn mở cho thuê. Lỗi dọn hoặc mất xác nhận giữ PC ngoài danh sách. Chưa thiết bị nào từng ghép nối trong lần giữ máy đó thì host dọn xong là PC tự về sẵn sàng (đổi 2026-12-25). |
 
 ## 6. Các mốc triển khai và điều kiện chuyển bước
 
