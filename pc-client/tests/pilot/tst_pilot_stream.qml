@@ -271,6 +271,83 @@ Item {
             compare(ComputerManager.setups, 2)
         }
 
+        // Khách mới: cài Tailscale xong mới giữ máy, để thời gian cài không ăn vào hạn chờ hình.
+        function listTailscalePc() {
+            ComputerManager.tailscaleInstalled = false
+            page.reload()
+            answer("", {status: "available", agent: "a", name: "Máy A", minutes: 30, trial: "available",
+                        offers: [Object.assign({}, offers[0], {connect_mode: "tailscale"})]}, 200)
+        }
+        function sent(action) { return api.requests.filter(function(r) { return r.action === action }).length }
+        function test_installsTailscaleBeforeReserving() {
+            listTailscalePc()
+            click("play0")
+            var dialog = findChild(page, "installDialog")
+            tryVerify(function() { return dialog.opened })
+            compare(sent("reserve"), 0, "đang hỏi thì chưa giữ máy")
+            dialog.accept()
+            compare(ComputerManager.installs, 1)
+            compare(sent("reserve"), 0, "đang cài thì chưa giữ máy")
+            compare(page.view, "connect")
+            ComputerManager.tailscaleInstalled = true
+            ComputerManager.cloudTailscaleSetupFinished("a", "")
+            answer("reserve", {status: "arming", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: 0}, 200)
+            compare(page.installFirst, false)
+            answerPoll({status: "pending", agent: "a", attempt: "id1", deadline: 0, host: host()}, 200)
+            compare(dialog.visible, false, "không hỏi cài lần hai")
+            compare(ComputerManager.setups, 1, "giữ máy rồi mới lấy khóa vào mạng")
+        }
+        function test_stoppingTheInstallHoldsNothing_data() {
+            return [{tag: "để sau"}, {tag: "hủy", accept: true}, {tag: "cài lỗi", accept: true, error: "Không tải được bộ cài"}]
+        }
+        function test_stoppingTheInstallHoldsNothing(data) {
+            listTailscalePc()
+            click("play0")
+            var dialog = findChild(page, "installDialog")
+            tryVerify(function() { return dialog.opened })
+            if (data.accept) dialog.accept()
+            else dialog.reject()
+            tryVerify(function() { return !dialog.visible })
+            if (data.error) ComputerManager.cloudTailscaleSetupFinished("a", data.error)
+            else if (data.accept) click("cancelConnect")
+            compare(page.installFirst, false)
+            answer("", {status: "available", agent: "a", offers: offers, trial: "available"}, 200)
+            compare(page.view, "offers")
+            verify(findChild(page, "offersNotice").text.length > 0)
+            if (data.error) compare(findChild(page, "offersNotice").text, data.error)
+            compare(sent("reserve"), 0)
+            compare(sent("cancel"), 0, "chưa giữ máy thì không có gì để hủy")
+            // Lượt cài đã bỏ xong muộn thì không tự giữ máy.
+            ComputerManager.cloudTailscaleSetupFinished("a", "")
+            compare(sent("reserve"), 0)
+        }
+        // Lượt cài đã bỏ xong ngay lúc app hỏi lại: bấm cài thì báo xong tức thì, không được đứng chờ.
+        function test_installFinishingWhileAskedAgain() {
+            listTailscalePc()
+            click("play0")
+            var dialog = findChild(page, "installDialog")
+            tryVerify(function() { return dialog.opened })
+            dialog.accept()
+            page.cancelRequested()
+            tryVerify(function() { return !dialog.visible })
+            listTailscalePc()
+            click("play0")
+            tryVerify(function() { return dialog.opened })
+            ComputerManager.cloudTailscaleSetupFinished("a", "")
+            compare(sent("reserve"), 0, "chưa trả lời thì chưa làm gì")
+            dialog.accept()
+            verify(dialog.visible, "hộp hỏi còn đang đóng")
+            ComputerManager.cloudTailscaleSetupFinished("a", "")
+            compare(sent("reserve"), 1)
+        }
+        function test_publicPcNeedsNoInstall() {
+            ComputerManager.tailscaleInstalled = false
+            page.reload()
+            answer("", {status: "available", agent: "a", trial: "available", offers: [Object.assign({}, offers[0], {connect_mode: "public"})]}, 200)
+            click("play0")
+            compare(api.last().action, "reserve")
+        }
+
         function test_cancelReconnectKeepsRunningSession() {
             var end = Date.now() + 600000
             var active = {status: "active", agent: "a", name: "Máy A", minutes: 30, attempt: "id1", deadline: end, offers: [], trial: "used"}

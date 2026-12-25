@@ -22,6 +22,8 @@ Page {
     property string version: ""
     // Bước kết nối đang làm: reserve | network | pair | frame.
     property string connectStage: "reserve"
+    // Đang hỏi hoặc cài Tailscale trước khi giữ máy: chưa có mã lần kết nối nhưng hủy được.
+    property bool installFirst: false
     property string sortKey: "ping"
     property string errorDetail: ""
     // Lần kết nối app thấy còn sống: hết giờ thì hiện màn "Hết giờ thuê".
