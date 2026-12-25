@@ -4,7 +4,7 @@
 
 ## 2026-12-25
 
-- **App không tìm thấy PC vừa thuê (người dùng gửi log, Claude sửa, nhánh `fix/client-host-discovery`):** app dò lại PC mỗi 5,5 giây trong tối đa 45 giây (trước: một lần), và nối lại Tailscale bằng máy đã đăng ký thay vì xin khóa mới mỗi lần thuê. Chưa phát hành, chưa thử trên Windows. Chi tiết: `docs/moonlight-connectivity-checklist.md`.
+- **App không tìm thấy PC vừa thuê (người dùng gửi log, Claude sửa, nhánh `fix/client-host-discovery`):** app dò lại PC mỗi 5,5 giây trong tối đa 45 giây (trước: một lần), và nối lại Tailscale bằng máy đã đăng ký thay vì xin khóa mới mỗi lần thuê (đang bật thì không gọi `tailscale up`, đã tắt thì gọi không kèm cờ, để chạy được cả trên máy từng cài agent). Chưa phát hành, chưa thử trên Windows. Chi tiết: `docs/moonlight-connectivity-checklist.md`.
 - **Phát hành `pc-agent-v0.5.8` (người dùng yêu cầu và chọn chỉ phát hành agent, Claude merge PR 43 rồi đẩy tag trên `main` 2e09e1b):** chỉ gồm bản sửa task hết hạn phiên ở mục dưới. App giữ 0.4.3 vì không có gì mới. Chưa thử trên host thật.
 - **Host không cài được hạn thuê vì lỗi tạo Scheduled Task (người dùng gửi log, Claude sửa, nhánh `fix/pilot-expiry-trigger`, PR 43):** trigger thức dậy tạo bằng `New-CimInstance -ClassName` thiếu kiểu cha nên `Register-ScheduledTask` từ chối, có từ 2026-12-16 tới agent 0.5.7. Test Windows mới `pilot_guard_windows_test.go` đã pass trên CI Windows. Chi tiết `docs/moonlight-connectivity-checklist.md`.
 - **Phát hành `pc-agent-v0.5.7` + `pc-client-v0.4.3` (người dùng yêu cầu, Claude đẩy tag trên `main` e12b2ab):** gồm PR 40, hiện phiên bản, bỏ câu "đang được dọn", sửa lỗi cập nhật 1619. CI `main` và cả 2 workflow release xanh; chưa thử trên Windows thật. App ≤ 0.4.2 nên cài tay một lần.

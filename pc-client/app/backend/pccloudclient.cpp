@@ -232,7 +232,12 @@ void PcCloudClient::resumeOrJoinHeadscale(const QString& agentId, const QString&
         prefs->deleteLater();
         const auto output = status == QProcess::NormalExit && code == 0 ? prefs->readAllStandardOutput() : QByteArray();
         if (pcCloudTailscaleProfileMatches(output, server)) {
-            runHeadscaleLogin(agentId, executable, {});
+            if (pcCloudTailscaleSwitchedOn(output)) {
+                logActivity(tr("Đang kết nối mạng PC Cloud."));
+                confirmHeadscaleOnline(agentId, executable, 16);
+            } else {
+                runHeadscaleLogin(agentId, executable, {});
+            }
         } else if (!m_TailscaleAllowSwitch && pcCloudTailscaleOtherNetwork(output, server)) {
             m_TailscaleSetupRunning = false;
             m_TailscalePilotToken.clear();
@@ -306,7 +311,7 @@ void PcCloudClient::runHeadscaleLogin(const QString& agentId, const QString& exe
     auto process = new QProcess(this);
     const bool resuming = key.isEmpty();
     const QUrl server(QStringLiteral(PC_CLOUD_HEADSCALE_URL));
-    auto command = pcCloudTailscaleResumeArguments(server);
+    auto command = pcCloudTailscaleResumeArguments();
     if (!resuming) {
         auto file = new QTemporaryFile(QDir::temp().filePath("pc-cloud-headscale-XXXXXX"), process);
         if (!file->open() || file->write(key) != key.size() || !file->flush()) {
@@ -336,7 +341,7 @@ void PcCloudClient::runHeadscaleLogin(const QString& agentId, const QString& exe
             finishTailscaleSetup(agentId, tr("Tailscale chưa kết nối được Headscale (mã %1).").arg(code));
         }
     });
-    QTimer::singleShot(resuming ? 20000 : 50000, process, [process]() { process->kill(); });
+    QTimer::singleShot(resuming ? 15000 : 50000, process, [process]() { process->kill(); });
     logActivity(tr("Đang kết nối mạng PC Cloud."));
     process->start(executable, command);
 #else
