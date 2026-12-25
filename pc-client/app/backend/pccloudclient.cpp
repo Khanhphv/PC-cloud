@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QTemporaryFile>
+#include <utility>
 
 #include <QEventLoop>
 
@@ -121,6 +122,13 @@ bool PcCloudClient::tailscaleInstalled() const
     return !executable.isEmpty() && QFileInfo(executable).isFile();
 }
 
+void PcCloudClient::installTailscale(const QString& agentId)
+{
+    // Lượt khác đang chạy thì setupTailscale báo bận, không được đổi cách kết thúc của lượt đó.
+    if (!m_TailscaleSetupRunning) m_TailscaleInstallOnly = true;
+    setupTailscale(agentId);
+}
+
 void PcCloudClient::setupTailscale(const QString& agentId, const QString& token, const QString& attempt, bool allowSwitch)
 {
 #ifdef PC_CLOUD_HEADSCALE_URL
@@ -145,7 +153,8 @@ void PcCloudClient::setupTailscale(const QString& agentId, const QString& token,
     m_TailscaleAllowSwitch = allowSwitch;
     m_TailscaleSetupRunning = true;
     if (QFileInfo(executable).isFile()) {
-        resumeOrJoinHeadscale(agentId, executable);
+        if (m_TailscaleInstallOnly) finishTailscaleSetup(agentId, {});
+        else resumeOrJoinHeadscale(agentId, executable);
         return;
     }
 
@@ -190,7 +199,8 @@ void PcCloudClient::setupTailscale(const QString& agentId, const QString& token,
         connect(installer, &QProcess::finished, this, [this, installer, executable, agentId](int code, QProcess::ExitStatus status) {
             installer->deleteLater();
             if (status == QProcess::NormalExit && code == 0 && QFileInfo(executable).isFile()) {
-                resumeOrJoinHeadscale(agentId, executable);
+                if (m_TailscaleInstallOnly) finishTailscaleSetup(agentId, {});
+                else resumeOrJoinHeadscale(agentId, executable);
                 return;
             }
             finishTailscaleSetup(agentId, code == 3010 ? tr("Hãy khởi động lại Windows rồi thiết lập Tailscale.")
@@ -337,12 +347,13 @@ void PcCloudClient::runHeadscaleLogin(const QString& agentId, const QString& exe
 
 void PcCloudClient::finishTailscaleSetup(const QString& agentId, const QString& error)
 {
+    const bool installed = std::exchange(m_TailscaleInstallOnly, false);
     m_TailscaleSetupRunning = false;
     m_TailscalePilotToken.clear();
     m_TailscalePilotAttempt.clear();
-    logActivity(error.isEmpty() ? tr("Đã kết nối mạng PC Cloud.") : error);
+    logActivity(!error.isEmpty() ? error : installed ? tr("Đã cài Tailscale.") : tr("Đã kết nối mạng PC Cloud."));
     emit tailscaleSetupFinished(agentId, error);
-    if (error.isEmpty()) {
+    if (error.isEmpty() && !installed) {
         emit hostsReady(m_ReadyHosts);
         refreshHosts();
     }

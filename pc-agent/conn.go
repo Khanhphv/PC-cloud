@@ -186,8 +186,13 @@ func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 	case "pilot.lease":
 		var g pilotGuard
 		if json.Unmarshal(cmd.Data, &g) == nil {
-			if err := applyPilotGuard(ctx, exeDir(), g, h.mgr); err != nil {
+			// Vòng đọc lệnh đứng chờ ở đây: một lệnh con treo thì máy vẫn online mà không nhận lệnh nào nữa.
+			leaseCtx, cancel := context.WithTimeout(ctx, pilotLeaseTimeout)
+			err := applyPilotGuard(leaseCtx, exeDir(), g, h.mgr)
+			cancel()
+			if err != nil {
 				log.Printf("pilot lease: %v", err)
+				h.ob.Push(envelope(h.agentID, "pilot.lease-error", newPilotRefusal(g, err)))
 			} else {
 				if stored, e := readGuard(exeDir()); e == nil && stored.Attempt == g.Attempt {
 					g.Committed = stored.Committed

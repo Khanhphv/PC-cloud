@@ -66,6 +66,7 @@ export function pcReason(pc: Pc, now = Date.now(), owner = false): string {
     return timed && left > 0 ? t('reason.timeLeft', { phase, count: Math.max(1, Math.floor(left / 60_000)) }) : phase;
   }
   if (group === 'cleaning') {
+    if (pc.lease?.phase === 'cleanup' && pc.advice_code === 'host_refused') return adviceText(pc);
     return t(pc.lease?.phase === 'cleanup' ? 'reason.cleanup' : owner ? 'reason.waitYou' : 'reason.waitOwner');
   }
   if (group === 'offline') return pc.last_seen ? t('reason.lost', { ago: ago(pc.last_seen * 1000, now) }) : t('reason.never');

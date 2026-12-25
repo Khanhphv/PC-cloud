@@ -33,6 +33,13 @@ Flickable {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 14
+                Label {
+                    objectName: "installNote"
+                    visible: root.app.installFirst
+                    text: qsTr("Đang cài Tailscale, khoảng 1 phút. Cài xong app sẽ giữ máy cho bạn. Khi Windows hỏi quyền, hãy bấm Yes.")
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
                 Repeater {
                     model: [
                         {title: qsTr("Giữ máy"), text: qsTr("PC đang cài hạn phiên cho bạn")},
@@ -92,7 +99,7 @@ Flickable {
                 Button {
                     objectName: "cancelConnect"
                     text: qsTr("Hủy")
-                    enabled: root.app.canCancel(root.app.session, root.app.attempt)
+                    enabled: root.app.installFirst || root.app.canCancel(root.app.session, root.app.attempt)
                     onClicked: root.app.cancelRequested()
                 }
             }

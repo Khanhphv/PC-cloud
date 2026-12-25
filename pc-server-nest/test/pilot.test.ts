@@ -426,7 +426,7 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
 
   const catalog = await renter('/session?catalog=1');
   assert.equal(catalog.status, 200);
-  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000, gpu: '', ram_mb: 16384, rtt_ms: null }]);
+  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000, gpu: '', ram_mb: 16384, connect_mode: 'tailscale', rtt_ms: null }]);
   assert.equal(catalog.body.trial, 'closed', 'tắt đăng ký tự do: app không hiện lượt thử tự động');
   assert.equal(catalog.body.status, 'available');
   assert.equal((await admin('/admin/grants', 'POST', { discord: '300', agent: 'host-1', request: 'request-again-00000' })).status, 409);
@@ -519,6 +519,10 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
   for (const kind of ['reserve', 'armed', 'pair', 'frame', 'running', 'stop', 'dirty', 'clean']) assert.ok(timeline.includes(kind), kind);
 });
 
+// Khách đã ghép nối vào máy trong lần giữ này, nên dọn xong vẫn phải chờ chủ máy xác nhận.
+const entered = (db: DatabaseSync, attempt: string) =>
+  db.prepare("INSERT INTO attempt_events(attempt,agent,source,kind,detail,at_ms) SELECT attempt,agent,'client','pair','',? FROM pilot_leases WHERE attempt=?").run(Date.now(), attempt);
+
 test('admin takes back an unused grant but not one whose PC is still held or uncleaned', { timeout: 20_000 }, async (t) => {
   t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
   const { url, db, admin, owner, agent, renter, renter2 } = await rentablePc(t);
@@ -538,6 +542,7 @@ test('admin takes back an unused grant but not one whose PC is still held or unc
   assert.equal((await admin('/admin/grants/301/host-1', 'DELETE')).status, 409);
   assert.equal((await renter2('/session/cancel?attempt=' + held.body.attempt, 'POST')).status, 200);
   const cleanup = await lastLease(agent, 'cleanup');
+  entered(db, cleanup.attempt);
   agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: cleanup }));
   await eventually(async () => assert.equal((await owner('/host/pcs')).body[0].lease?.phase, 'dirty'));
   assert.equal((await admin('/admin/grants/301/host-1', 'DELETE')).status, 409);
@@ -609,7 +614,7 @@ test('renter ends the session early, client login slides for 30 days and logout 
 
 test('revoking a renter stops the running lease and invalidates the client login', async (t) => {
   t.after(() => t_sockets.splice(0).forEach((s) => s.terminate()));
-  const { admin, owner, agent, renter, renter2 } = await rentablePc(t);
+  const { db, admin, owner, agent, renter, renter2 } = await rentablePc(t);
   const reserved = await renter('/session/reserve', 'POST');
   assert.equal(reserved.status, 200);
   await lastLease(agent, 'arming');
@@ -618,6 +623,7 @@ test('revoking a renter stops the running lease and invalidates the client login
   const cleanup = await lastLease(agent, 'cleanup');
   assert.equal(cleanup.attempt, reserved.body.attempt);
   assert.equal((await renter('/session')).status, 401);
+  entered(db, cleanup.attempt);
   agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: cleanup }));
   await eventually(async () => assert.equal((await owner('/host/pcs')).body[0].lease?.phase, 'dirty'));
   assert.equal((await owner('/host/pcs/host-1/clean', 'POST', { attempt: cleanup.attempt })).status, 200);
@@ -635,6 +641,7 @@ test('revoking a renter stops the running lease and invalidates the client login
     assert.equal(lease.attempt, second);
     return lease;
   });
+  entered(db, second);
   agent.socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: stopped }));
   await eventually(async () => assert.equal((await owner('/host/pcs')).body[0].lease?.phase, 'dirty'));
   assert.equal((await admin('/admin/owners/200', 'DELETE')).status, 409, 'còn chờ xác nhận sạch');
@@ -690,6 +697,7 @@ test('open signup gives any Discord account one free trial on any PC and keeps r
   assert.equal((await renter('/session/cancel?attempt=' + first.body.attempt, 'POST')).status, 200);
   assert.equal(await trial(), 'cleanup');
   const cleanup = await lastLease(agents[0], 'cleanup');
+  entered(db, cleanup.attempt);
   agents[0].socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: cleanup }));
   await eventually(async () => assert.equal((await owner('/host/pcs')).body.find((pc: { agent: string }) => pc.agent === 'host-1').lease?.phase, 'dirty'));
   db.prepare('UPDATE pilot_sessions SET wait_until=1').run(); // giả lập đã qua 120s chờ hình

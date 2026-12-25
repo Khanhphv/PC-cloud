@@ -37,6 +37,8 @@ public:
     void cancelResolve();
     bool tailscaleSetupAvailable() const;
     // allowSwitch: người thuê đã đồng ý chuyển Tailscale từ mạng khác sang mạng PC Cloud.
+    // Chỉ tải và cài, chưa vào mạng: khóa mạng chỉ cấp khi đã giữ máy.
+    void installTailscale(const QString& agentId);
     void setupTailscale(const QString& agentId, const QString& token = {}, const QString& attempt = {}, bool allowSwitch = false);
     bool tailscaleInstalled() const;
 
@@ -75,6 +77,7 @@ private:
     bool m_TailscaleSetupRunning = false;
     bool m_TailscaleAllowSwitch = false;
     QString m_TailscalePilotToken, m_TailscalePilotAttempt;
+    bool m_TailscaleInstallOnly = false;
     void logActivity(const QString& message);
     QStringList m_ActivityLog;
     QString m_LastHostSummary; // tránh log lặp dòng tóm tắt host giống nhau mỗi lần poll fallback

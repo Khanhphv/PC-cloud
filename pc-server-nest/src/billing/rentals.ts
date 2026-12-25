@@ -8,7 +8,7 @@ import { encoderBase, encoderIdle, lastEncoding } from './encoder-signal';
 import { FeeRates } from './fee-rates';
 import { Ledger } from './ledger';
 
-export type EndReason = 'cancel' | 'end' | 'stop' | 'revoke' | 'expired' | 'lost';
+export type EndReason = 'cancel' | 'end' | 'stop' | 'revoke' | 'expired' | 'lost' | 'refused';
 
 // Khách mất nhịp bao lâu thì coi là đã thoát; cũng là thời gian chờ host xác nhận trước khi trả tiền.
 export const lostAfterMs = 10 * 60_000;

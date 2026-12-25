@@ -193,7 +193,12 @@ jobs:
           mkdir "%RUNNER_TEMP%\pc-client-tests" || exit /b 1
           cd /d "%RUNNER_TEMP%\pc-client-tests" || exit /b 1
           qmake "%GITHUB_WORKSPACE%\pc-client\tests\pc-client-tests.pro" || exit /b 1
+          rem Kết quả Qt Test không hiện trong log của runner: ghi ra file rồi in lại test lỗi.
+          set "TESTARGS=-o results.txt,txt"
           nmake /NOLOGO check
+          set "RESULT=%ERRORLEVEL%"
+          for /r %%f in (results.txt) do @if exist "%%f" findstr /b /c:"FAIL" /c:"   Actual" /c:"   Expected" /c:"   Loc" /c:"Totals" "%%f"
+          exit /b %RESULT%
 
   client-build:
     name: Build Windows client

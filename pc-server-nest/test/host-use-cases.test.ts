@@ -208,3 +208,26 @@ test('SQLite migrates Go pairing schema v1 and keeps enrolled clients and grants
   assert.equal(db.prepare('SELECT moonlight_result FROM pair_attempts').get()?.moonlight_result, null);
   assert.equal(new HostsSqlite(database, settings).hostMode('client', 'agent'), 'tailscale');
 });
+
+test('a host signed in to another Tailscale network is not offered to renters', async () => {
+  const saved: HostConnection[] = [];
+  let setups = 0;
+  let left = 0;
+  const update = new UpdateHostStatus({
+    latestStunAddress: () => '', saveStatus: (_id, _status, _checked, connection) => { saved.push(connection); },
+  }, async () => false, 'https://hs.example.com');
+  const mode = async (control_url?: unknown) => {
+    await update.execute({
+      agentId: 'host', peer: '', signal: new AbortController().signal, requestSetup: () => { setups++; }, otherNetwork: () => { left++; },
+      status: { sunshine: { running: true }, tailscale: { ip: '100.127.99.121', control_url } },
+    });
+    return [saved.at(-1)!.mode, saved.at(-1)!.detail.tailnet];
+  };
+  assert.deepEqual(await mode('https://controlplane.tailscale.com'), ['none', 'other']);
+  assert.equal(setups, 0, 'không tự kéo máy của chủ ra khỏi mạng riêng của họ');
+  assert.deepEqual(await mode('https://hs.example.com/'), ['tailscale', undefined]);
+  assert.deepEqual(await mode('https://hs.example.com:8443'), ['tailscale', undefined], 'PC join bằng cổng cũ vẫn đúng mạng');
+  assert.equal(left, 1);
+  // Agent cũ hoặc không đọc được: giữ như trước.
+  for (const unknown of [undefined, '', 'rác', 5]) assert.deepEqual(await mode(unknown), ['tailscale', undefined]);
+});

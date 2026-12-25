@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func withPilotLock(fn func() error) error {
@@ -50,6 +51,8 @@ func schedulePilotExpiry(ctx context.Context, g pilotGuard) error {
  }
  $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
  Register-ScheduledTask -TaskName ('pc-agent-pilot-'+$env:PC_GUARD_SLOT) -Principal $base.Principal -Trigger @($trigger,$resume) -Action $action -Settings $settings -Force | Out-Null`
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
 	hideChild(cmd)
 	cmd.Env = append(os.Environ(), "PC_GUARD_EXE="+exe, "PC_GUARD_END="+strconv.FormatInt(g.Until, 10), "PC_GUARD_SLOT="+g.Phase)

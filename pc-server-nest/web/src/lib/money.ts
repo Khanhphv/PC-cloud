@@ -111,6 +111,7 @@ export function endReason(rental: Pick<RentalRow, 'status' | 'started_ms' | 'end
     case 'end': return t(rental.started_ms ? 'end.ended' : 'end.canceled', { who });
     case 'stop': case 'revoke': return t('end.stopped');
     case 'expired': return t(rental.started_ms ? 'end.timeUp' : 'end.waitExpired');
+    case 'refused': return t('end.refused');
     case 'lost': return t(rental.started_ms ? 'end.lost' : 'end.lostBefore');
     default: return '';
   }

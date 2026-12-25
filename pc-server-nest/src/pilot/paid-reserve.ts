@@ -23,8 +23,10 @@ export function openPaidGrant(db: DatabaseSync, rentals: Rentals, input: {
   }
   if (db.prepare(`SELECT 1 FROM pilot_grants g LEFT JOIN pilot_sessions s USING(renter,agent)
     WHERE g.renter=? AND g.agent=? AND coalesce(s.deadline,0)=0`).get(renter, agent)) throw new PilotError(409, 'free trial still available on this PC');
+  // Tính cả phiên có hình mà host không xác nhận hạn: tiền được trả đủ nên không được dùng để khóa từng máy một.
+  // Host tự từ chối mở phiên thì không phải khách bỏ máy: không tính.
   const { waiting } = db.prepare(`SELECT count(*) AS waiting FROM rentals r JOIN pilot_leases l USING(attempt)
-    WHERE r.renter=? AND r.started_ms=0 AND l.phase IN ('cleanup','dirty')`).get(discord)!;
+    WHERE r.renter=? AND r.confirmed=0 AND r.end_reason<>'refused' AND l.phase IN ('cleanup','dirty')`).get(discord)!;
   if (Number(waiting) >= maxAwaitingCleanup) throw new PilotError(409, 'too many PCs awaiting cleanup');
   const quote = rentals.quote(discord, agent, minutes, price, now);
   db.prepare('DELETE FROM pilot_sessions WHERE renter=? AND agent=?').run(renter, agent);
