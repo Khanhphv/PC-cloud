@@ -44,6 +44,7 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **Headscale production đã lên 0.29.9 (2026-12-25, Claude), nhánh `chore/headscale-0.29.9`:** sửa lỗi máy khác bản Tailscale không nối được nhau. Còn: thuê lại DESKTOP-EEKK86E từ LAPTOP-24T7PE48 để xác nhận. PR 45 còn thiếu: `tailscale up --login-server --timeout` vẫn bị từ chối trên máy từng cài agent (có `--hostname`), `tailscale up` không cờ thì được.
 - **Host không tạo được task hết hạn phiên (2026-12-25, PR 43):** đã merge, đã phát hành trong `pc-agent-v0.5.8`. Còn: cập nhật agent trên các host rồi giữ máy thử, `agent.log` không còn `pilot lease:` lỗi (`docs/unverified-on-windows.md`).
 - **Gỡ các lượt thuê bị kẹt (2026-12-25, Claude), nhánh `fix/trial-cleanup-timeout`, PR 40:** job trả lượt sau 2 phút, máy chưa ai vào tự mở lại, agent báo lý do từ chối, kết thúc phiên host không xác nhận, ẩn PC ở mạng Tailscale khác, app cài Tailscale trước khi giữ máy. Đã merge, đã phát hành (`pc-agent-v0.5.7`, `pc-client-v0.4.3`). Còn: thử trên Windows (`docs/unverified-on-windows.md`).
 - **Hiện phiên bản trên tray và app (2026-12-25, Claude): xong code, nhánh `feat/show-version`.** Tray: dòng "Phiên bản" trong menu và chân cửa sổ Chi tiết. App: màn chào và Cài đặt trước đây hiện nhầm bản Moonlight `6.2.0`, giờ hiện bản PC Cloud, thêm ở màn chọn máy. Đã merge, đã phát hành (`pc-agent-v0.5.7`, `pc-client-v0.4.3`). Còn: xem trên máy thật.
