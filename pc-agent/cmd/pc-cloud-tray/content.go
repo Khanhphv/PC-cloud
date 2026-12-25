@@ -62,7 +62,19 @@ func trayMenu(st *traystate.State, v traystate.View) []menuItem {
 		}
 		support = append(support, menuItem{ID: actLogin, Text: label})
 	}
-	return append(items, menuItem{Text: "Hỗ trợ", Sub: support}, menuItem{Separator: true}, menuItem{ID: actExit, Text: "Thoát tray (agent vẫn chạy)"})
+	return append(items, menuItem{Text: "Hỗ trợ", Sub: support}, menuItem{Separator: true},
+		menuItem{Text: versionText(st), Disabled: true}, menuItem{ID: actExit, Text: "Thoát tray (agent vẫn chạy)"})
+}
+
+// versionText: bản agent đang chạy. Tray là file riêng, lệch bản (cập nhật dở) thì hiện cả hai.
+func versionText(st *traystate.State) string {
+	switch {
+	case st == nil || st.AgentVersion == "":
+		return "Phiên bản tray " + version
+	case st.AgentVersion == version:
+		return "Phiên bản " + version
+	}
+	return "Phiên bản agent " + st.AgentVersion + " · tray " + version
 }
 
 // dialogButton: nút lệnh lớn (command link) trong cửa sổ "Chi tiết": dòng đầu là tên, dòng sau mô tả.
@@ -162,7 +174,7 @@ func buildDialog(st *traystate.State, v traystate.View, now time.Time) dialogCon
 		if ago < 0 {
 			ago = 0
 		}
-		d.Footer = fmt.Sprintf("Agent cập nhật %s trước (%s)", ago, time.Unix(st.Updated, 0).Format("15:04:05"))
+		d.Footer = fmt.Sprintf("%s cập nhật %s trước (%s)", strings.TrimSpace("Agent "+st.AgentVersion), ago, time.Unix(st.Updated, 0).Format("15:04:05"))
 	}
 	return d
 }

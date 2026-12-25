@@ -1014,6 +1014,19 @@ Item {
             compare(page.view, "ended")
         }
 
+        // Phiên bản hiện cho khách là của PC Cloud, không phải của Moonlight gốc.
+        function test_showsPcCloudVersion() {
+            var label = findChild(page, "appVersion")
+            verify(label !== null)
+            verify(label.visible)
+            compare(label.text, "PC Cloud 1.2.3")
+            page.catalog = "signedOut"
+            compare(page.view, "welcome")
+            label = findChild(page, "welcomeVersion")
+            verify(label.visible)
+            verify(label.text.indexOf("PC Cloud 1.2.3 · ") === 0, label.text)
+        }
+
         function test_readinessShowsOnlyMeasuredValues() {
             page.logoutRequested()
             compare(page.view, "welcome")

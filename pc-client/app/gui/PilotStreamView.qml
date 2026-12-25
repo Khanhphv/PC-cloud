@@ -2,6 +2,7 @@ import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Window 2.15
 import PilotApi 1.0
+import AutoUpdateChecker 1.0
 import ComputerManager 1.0
 import ComputerModel 1.0
 import SdlGamepadKeyNavigation 1.0
@@ -10,7 +11,7 @@ import SystemProperties 1.0
 PilotView {
     id: page
     serverBacked: true
-    version: SystemProperties.versionString
+    version: AutoUpdateChecker.version
 
     // Tay cầm đi qua các nút bằng D-pad như màn Cài đặt (Tab/Space).
     StackView.onActivated: {
