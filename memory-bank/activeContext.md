@@ -44,6 +44,7 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **MCP chỉ đọc cho AI của quản trị (2026-12-25), nhánh `feat/admin-mcp`:** xong code + review Opus, đã mở PR. Hướng dẫn: `pc-server-nest/README.md` § MCP. Còn: merge (tự lên production), kiểm `/healthz` 200 và `/mcp` không token 401, cấp token trên EC2 bằng `mcp-token.js` rồi `claude mcp add`.
 - **App tự cập nhật lỗi 1619 (2026-12-25), nhánh `fix/client-update-1619`:** xong code, đã mở PR. Còn: CI Windows, merge, phát hành client mới, khách cài tay một lần, thử cập nhật thật (`docs/unverified-on-windows.md`). **Chưa đặt bản app tối thiểu `0.4.2`** tới khi xong: khách bản cũ sẽ bị bắt cập nhật bằng trình cập nhật đang lỗi.
 - **Ẩn PC 1 phút thay vì 5 phút (2026-12-25), nhánh `fix/in-use-one-minute`:** xong code, Node 204 test pass. Còn: push, mở PR, merge (tự lên production).
 - **Agent báo firewall tắt (2026-12-25, ca F-20), phát hành trong `pc-agent-v0.5.6`.** Còn: bật firewall trên F-20, PC-41, LAPTOP-24T7PE48, cập nhật agent rồi thuê thử (`docs/unverified-on-windows.md`).

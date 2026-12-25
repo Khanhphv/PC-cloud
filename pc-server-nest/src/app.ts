@@ -47,6 +47,9 @@ import { CrashReports } from './operations/crash-reports';
 import { RecentLogs } from './operations/recent-logs';
 import { AgentQueries } from './operations/agent-queries';
 import { OperationsController } from './operations/operations.controller';
+import { McpController } from './mcp/mcp.controller';
+import { McpTokens } from './mcp/mcp-tokens';
+import { OpsReader } from './mcp/ops-reader';
 import { Settings } from './settings';
 import { Telemetry } from './telemetry';
 import { AttemptEvents } from './pilot/attempt-events';
@@ -88,12 +91,12 @@ class AgentsController {
     AgentsController, HostsController, ClientApiController, UpdatesController, OperationsController, AdminController,
     PilotClientController, AgentEnrollController, WebLoginController, AdminLoginController, WebApiController, ToolsApiController, SpaController,
     DownloadsController, PaymentsController, BillingApiController, TermsController, CrashController, HealthController,
-    DocsController,
+    DocsController, McpController,
   ],
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
     AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, DiscordOAuth, AdminAccounts, WebAuth,
-    Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, FeeRates, Rentals, RentalWatch, FinanceAdmin, FinanceQueries, MetricsRetention, CrashReports,
+    Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, FeeRates, Rentals, RentalWatch, FinanceAdmin, FinanceQueries, MetricsRetention, CrashReports, McpTokens, OpsReader,
     {
       provide: ListClientHosts,
       inject: [HostsSqlite, AgentSocket],
