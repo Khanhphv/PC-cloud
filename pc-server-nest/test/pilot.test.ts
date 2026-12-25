@@ -692,7 +692,7 @@ test('open signup gives any Discord account one free trial on any PC and keeps r
   const cleanup = await lastLease(agents[0], 'cleanup');
   agents[0].socket.send(JSON.stringify({ type: 'pilot.lease-ack', data: cleanup }));
   await eventually(async () => assert.equal((await owner('/host/pcs')).body.find((pc: { agent: string }) => pc.agent === 'host-1').lease?.phase, 'dirty'));
-  db.prepare('UPDATE pilot_sessions SET wait_until=?').run(Date.now() - 1); // giả lập vừa qua 120s chờ hình
+  db.prepare('UPDATE pilot_sessions SET wait_until=1').run(); // giả lập đã qua 120s chờ hình
   assert.equal(await trial(), 'cleanup', 'chưa dọn xong');
   assert.equal((await renter('/session/reserve?agent=host-2', 'POST')).status, 409);
   assert.equal((await owner('/host/pcs/host-1/clean', 'POST', { attempt: cleanup.attempt })).status, 200);
