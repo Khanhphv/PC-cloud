@@ -349,9 +349,13 @@ Item {
             page.offers = [{agent: "b", name: "Máy B", minutes: 30, price: 0, connect_mode: "tailscale"}]
             page.reserveOffer(0)
             verify(page.installFirst)
+            var dialog = findChild(page, "installDialog")
+            tryVerify(function() { return dialog.opened })
             api.completed("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available"}, 200)
             compare(page.view, "connect")
-            findChild(page, "installDialog").accept()
+            dialog.accept()
+            // Hộp modal còn đang đóng thì chặn cú bấm Hủy ở dưới.
+            tryVerify(function() { return !dialog.visible })
             ComputerManager.tailscaleInstalled = true
             ComputerManager.cloudTailscaleSetupFinished("b", "")
             compare(api.last().action, "reserve")
