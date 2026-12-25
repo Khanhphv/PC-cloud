@@ -145,6 +145,16 @@ func pilotNeedsRecovery(g pilotGuard, now int64) bool {
 	return g.Attempt != "" && g.Phase != "cleaned" && g.Until <= now
 }
 
+// hideBlockedHost báo Desktop=false khi firewall chắc chắn làm lượt thuê thất bại, để server không
+// cho khách giữ máy. Đang có phiên còn hạn thì giữ nguyên: server cũng dùng health khi khách nối lại.
+func hideBlockedHost(h hostsetup.Health, firewallErr string, g pilotGuard, now int64) hostsetup.Health {
+	live := (g.Phase == "arming" || g.Phase == "committing") && g.Until > now
+	if firewallErr != "" && !live {
+		h.Desktop = false
+	}
+	return h
+}
+
 func recoverPilotDesktop(ctx context.Context, mgr *hostsetup.Manager, attempt string) error {
 	if err := hostsetup.PilotNetworkGate(ctx, 0); err != nil {
 		return err

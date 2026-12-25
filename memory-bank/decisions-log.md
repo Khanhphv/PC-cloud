@@ -2,6 +2,10 @@
 
 > Nhật ký các quyết định/thay đổi quan trọng theo thời gian, mới nhất lên đầu. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì chuyển vào `CLAUDE.md` § Quyết định thiết kế, chỉ ghi ở đây một dòng trỏ tới đó. Mục từ 2026-12-18 trở về trước: xem `decisions-log-archive.md`.
 
+## 2026-12-25
+
+- **F-20 không kết nối được: Windows Firewall tắt nên `PilotNetworkGate` từ chối mọi lượt thuê (người dùng yêu cầu sửa và phát hành, Claude làm, nhánh `fix/agent-firewall-off`, `pc-agent-v0.5.6`):** agent giờ báo rõ, ẩn máy khỏi danh sách thuê (trừ khi đang có phiên còn hạn) và log đủ câu lỗi PowerShell. Agent **không** tự bật firewall của chủ máy. Chi tiết: `docs/moonlight-connectivity-checklist.md`.
+
 ## 2026-12-24
 
 - **Mỗi phiên một thiết bị, ẩn PC khi có người ngồi tại máy, soát lỗi phiên và thanh toán (người dùng duyệt kế hoạch, Claude làm, nhánh `feat/one-device-session`, mỗi task một subagent Opus review):** 18 lỗi, không lỗi nào làm mất tiền trên bản đang chạy. Báo cáo `docs/bug-report-2026-12.md`, quyết định ở `docs/design-decisions.md`. Đáng nhớ: ghép nối xong app mở desktop ngay nên luôn lỗi, phiên chưa lên hình bị hủy, vì `pairState` chỉ đổi ở lần hỏi PC kế tiếp mà stub test luôn trả về được. Người dùng chưa trả lời câu "chủ máy đang dùng thì làm gì" nên lấy phương án tạm ẩn.

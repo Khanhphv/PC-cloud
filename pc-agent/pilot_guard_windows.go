@@ -8,8 +8,10 @@ import (
 	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
+	"pc-agent/internal/hostsetup"
 	"runtime"
 	"strconv"
+	"strings"
 )
 
 func withPilotLock(fn func() error) error {
@@ -51,5 +53,10 @@ func schedulePilotExpiry(ctx context.Context, g pilotGuard) error {
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
 	hideChild(cmd)
 	cmd.Env = append(os.Environ(), "PC_GUARD_EXE="+exe, "PC_GUARD_END="+strconv.FormatInt(g.Until, 10), "PC_GUARD_SLOT="+g.Phase)
-	return cmd.Run()
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return hostsetup.PSError(err, stderr.String())
+	}
+	return nil
 }

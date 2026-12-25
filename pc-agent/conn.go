@@ -79,6 +79,9 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 			probe, cancel := context.WithTimeout(healthCtx, 4*time.Second)
 			health := cmds.mgr.Health(probe)
 			cancel()
+			if guard, err := readGuard(exeDir()); err == nil {
+				health = hideBlockedHost(health, cmds.mgr.PilotFirewallError(), guard, time.Now().UnixMilli())
+			}
 			select {
 			case healthReports <- health:
 			case <-healthCtx.Done():

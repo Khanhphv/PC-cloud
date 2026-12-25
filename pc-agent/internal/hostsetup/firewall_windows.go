@@ -138,11 +138,7 @@ func runPS(ctx context.Context, timeout time.Duration, script string, env ...str
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if len(msg) > 300 {
-			msg = msg[:300] + "..."
-		}
-		return nil, fmt.Errorf("%v: %s", err, msg)
+		return nil, PSError(err, stderr.String())
 	}
 	return []byte(stdout.String()), nil
 }

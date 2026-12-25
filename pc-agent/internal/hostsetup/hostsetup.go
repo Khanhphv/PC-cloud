@@ -95,6 +95,8 @@ type Manager struct {
 	pilotLinked atomic.Bool
 	pilotTries  int   // số lần đã thử cài đè bản vá trong tiến trình này
 	pilotErr    error // lỗi lần cài đè gần nhất, báo lại tới lần thử sau
+	// pilotFirewall: xem PilotFirewallError. Atomic vì vòng health đọc trong lúc Ensure giữ m.mu.
+	pilotFirewall atomic.Pointer[string]
 }
 
 // SetPilotLinked: gọi khi nhận pilot.status từ server (account khác rỗng = đã liên kết chủ máy).
@@ -189,6 +191,11 @@ func (m *Manager) Ensure(ctx context.Context) proto.HostStatus {
 		// Chỉ sửa firewall ở mode auto và khi có quyền admin; còn lại chỉ đọc để báo cáo.
 		st.Firewall = firewall(ctx, st.Sunshine.Port, m.cfg.Mode == "auto" && st.Elevated)
 	}
+	pilotFirewall := ""
+	if st.Sunshine.Installed {
+		pilotFirewall = pilotFirewallError(st.Firewall)
+	}
+	m.pilotFirewall.Store(&pilotFirewall)
 	if st.Stage == "" {
 		switch {
 		case !st.Sunshine.Installed:
@@ -207,6 +214,9 @@ func (m *Manager) Ensure(ctx context.Context) proto.HostStatus {
 			if !st.Elevated {
 				st.Error += " (cần quyền Administrator để agent tự mở)"
 			}
+		case pilotFirewall != "" && m.pilotLinked.Load():
+			// Chỉ là lỗi với máy cho thuê; máy thường tắt firewall vẫn chơi được.
+			st.Stage, st.Error = "error", pilotFirewall
 		default:
 			st.Stage = "ready"
 		}

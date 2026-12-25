@@ -2,6 +2,7 @@
 
 > Tách ra từ `AGENTS.md`. Khi có log thực tế thì ưu tiên sửa các điểm dưới đây. Xác nhận được điểm nào thì sửa code trước, xóa điểm đó khỏi file này và ghi 1 dòng vào `memory-bank/decisions-log.md`.
 
+- **Agent báo firewall tắt trên máy cho thuê (2026-12-25, ca F-20):** `go test` + `GOOS=windows go vet` pass trong Docker, chưa chạy trên Windows. Cần xem trên F-20: `agent.log` có `Windows Firewall đang tắt (...)`, web ẩn máy, bật cả ba profile thì trong 5 phút máy tự hiện lại; và câu lỗi thật của `pilot lease` có đúng là do profile tắt không.
 - Tên service Sunshine: đang thử lần lượt `SunshineService`, `sunshinesvc`, `Sunshine`.
 - URL MSI ghim `v2026.1202.222431` (tên file `Sunshine-Windows-AMD64-installer.msi`) — đã tự tải lại và đối chiếu SHA256 với GitHub thật (2026-12-04), khác bản `v2026.1128.53041` cũ: bản đó **không tồn tại** trên GitHub (tag không có, lỗi 404 khi agent tải — thấy trong log thật), và `LizardByte/Sunshine` giờ chỉ redirect 301 sang `SunshineStream/Sunshine`. Chưa thử: `msiexec /i` đè lên bản cũ có nâng cấp được không (hay báo 1638 → phải gỡ tay), và `ProductVersion` của `sunshine.exe` có đúng dạng `2026.914.233613` không (không đọc được thì agent bỏ qua, không nâng cấp).
 - Tên trường CSRF token từ `GET /api/csrf-token`: đang thử `csrf_token`, `token`, `csrfToken`.

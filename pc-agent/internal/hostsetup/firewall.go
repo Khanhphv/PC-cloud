@@ -162,7 +162,7 @@ func summarizeFirewall(fs *proto.FirewallStatus, st fwState, exe string, tcp, ud
 // trường nào khác trong st — tách riêng để test được không cần PowerShell.
 func firewallReadOK(st fwState) (ok bool, errMsg string) {
 	if !st.ServiceRunning {
-		return false, "dịch vụ Windows Firewall (MpsSvc) không chạy — không xác định được có chặn Moonlight hay không"
+		return false, errFirewallService
 	}
 	return true, ""
 }

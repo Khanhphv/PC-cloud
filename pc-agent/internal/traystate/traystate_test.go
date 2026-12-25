@@ -45,6 +45,11 @@ func TestComposeLevels(t *testing.T) {
 			h.Firewall.Open, h.Firewall.Blocking = false, []string{"x"}
 			return h
 		}()}, LevelAttention, "Firewall"},
+		{"firewall tắt trên máy cho thuê", Inputs{Conn: ConnConnected, Host: func() *proto.HostStatus {
+			h := healthyHost()
+			h.Stage, h.Error = "error", "Windows Firewall đang tắt (Public)"
+			return h
+		}()}, LevelAttention, "Bật Windows Firewall"},
 		{"thiếu quyền admin", Inputs{Conn: ConnConnected, Host: func() *proto.HostStatus {
 			h := healthyHost()
 			h.Stage = "need_admin"
