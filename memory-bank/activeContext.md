@@ -44,6 +44,7 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **Trả lại lượt thử sau 5 phút khi PC cũ chưa dọn (2026-12-25), nhánh `fix/trial-cleanup-timeout`:** xong code, test Node pass. Còn: người dùng merge (tự lên production).
 - **Hiện phiên bản trên tray và app (2026-12-25, Claude): xong code, nhánh `feat/show-version`.** Tray: dòng "Phiên bản" trong menu và chân cửa sổ Chi tiết. App: màn chào và Cài đặt trước đây hiện nhầm bản Moonlight `6.2.0`, giờ hiện bản PC Cloud, thêm ở màn chọn máy. Đã mở PR 39. Còn: CI Windows, merge, phát hành agent + client mới.
 - **App bỏ dòng "đang được dọn" (2026-12-25), nhánh `fix/client-hide-cleanup-notice`:** xong code. Còn: CI Windows, merge, đi cùng bản client kế tiếp.
 - **App tự cập nhật lỗi 1619 (2026-12-25), nhánh `fix/client-update-1619`:** xong code, đã mở PR. Còn: CI Windows, merge, phát hành client mới, khách cài tay một lần, thử cập nhật thật (`docs/unverified-on-windows.md`). **Chưa đặt bản app tối thiểu `0.4.2`** tới khi xong: khách bản cũ sẽ bị bắt cập nhật bằng trình cập nhật đang lỗi.

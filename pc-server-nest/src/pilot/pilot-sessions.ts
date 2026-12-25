@@ -14,7 +14,7 @@ import { PilotError, transaction } from './transaction';
 export type SessionAction = '' | 'reserve' | 'cancel' | 'frame' | 'resume' | 'takeover' | 'end';
 
 // Lượt thử tự động khi bật đăng ký tự do: closed = tắt hoặc không phải tài khoản Discord;
-// available = còn lượt (chưa nhận, hoặc đã giữ máy mà chưa lên hình và máy đã dọn xong);
+// available = còn lượt (chưa nhận, hoặc đã giữ máy mà chưa lên hình và máy đã dọn xong hay đã quá trialCleanupMs);
 // reserved = đang giữ máy chờ hình; cleanup = chờ chủ máy dọn trước khi chuyển PC khác;
 // used = đã lên hình (hoặc bị ngắt), hết lượt.
 export type TrialStatus = 'closed' | 'available' | 'reserved' | 'cleanup' | 'used';
@@ -32,6 +32,12 @@ const waitForFrameMs = 120_000;
 // Hình đầu tới sát hạn chờ hơn mức này thì từ chối: lệnh cài hạn chơi tới host sau hạn sẽ bị host bỏ qua vĩnh viễn
 // (stale lease transition), PC bận tới hết phiên mà không ai chơi được.
 const frameMarginMs = 5_000;
+// Lượt thử chưa lên hình chỉ chờ PC cũ dọn tới mức này rồi trả lại cho khách: việc dọn là của chủ máy, họ bỏ quên thì
+// khách không phải chịu. PC cũ vẫn ẩn tới khi chủ máy xác nhận sạch.
+const trialCleanupMs = 5 * 60_000;
+// Một tài khoản để lại chừng này PC chờ dọn thì thôi trả lượt sớm, để không khóa lần lượt cả đội máy bằng cách giữ
+// rồi hủy. Cùng mức với thuê trả tiền (paid-reserve.ts).
+const maxTrialCleanups = 2;
 
 export interface SessionInput {
   // device: token_hash của lần đăng nhập đang gọi. Mỗi phiên chỉ một thiết bị giữ (docs/design-decisions.md).
@@ -73,7 +79,8 @@ export class PilotSessions {
   }
 
   // 1 lượt thử tự động cho mỗi tài khoản Discord (docs/design-decisions.md § Đăng ký tự do).
-  trial(renter: string, now = Date.now()): { status: TrialStatus; agent?: string; trialRenter?: string } {
+  // abandoned: lượt được trả lại dù PC cũ (agent) chưa dọn xong.
+  trial(renter: string, now = Date.now()): { status: TrialStatus; agent?: string; trialRenter?: string; abandoned?: boolean } {
     if (!this.settings.openSignup) return { status: 'closed' };
     const row = this.db.prepare(`SELECT t.renter AS trial_renter, t.agent, t.used, s.attempt, s.deadline, s.wait_until,
         (SELECT l.phase FROM pilot_leases l WHERE l.attempt=s.attempt) AS phase
@@ -88,11 +95,28 @@ export class PilotSessions {
     if (row.attempt === null) return { status: 'available', ...claimed };
     // Đã có hình đầu (deadline chốt khi host xác nhận 'committing') là hết lượt.
     if (Number(row.deadline) > 0 || row.phase === 'committing' || row.phase === 'running') return { status: 'used', ...claimed };
-    // Đã hủy hoặc hết hạn chờ: máy phải được dọn xong mới chuyển lượt sang PC khác.
-    if (row.phase === 'cleanup' || row.phase === 'dirty') return { status: 'cleanup', ...claimed };
-    if (Number(row.wait_until) > now) return { status: 'reserved', ...claimed };
-    if (row.phase !== null) return { status: 'cleanup', ...claimed };
-    return { status: 'available', ...claimed };
+    // Đã hủy hoặc hết hạn chờ: chờ máy dọn xong, tối đa trialCleanupMs, mới chuyển lượt sang PC khác.
+    if (row.phase !== 'cleanup' && row.phase !== 'dirty' && Number(row.wait_until) > now) return { status: 'reserved', ...claimed };
+    if (row.phase === null) return { status: 'available', ...claimed };
+    if (now - Number(row.wait_until) >= trialCleanupMs && this.awaitingCleanup(claimed.trialRenter) < maxTrialCleanups) {
+      return { status: 'available', ...claimed, abandoned: true };
+    }
+    return { status: 'cleanup', ...claimed };
+  }
+
+  // Số PC người thuê giữ bằng lượt miễn phí rồi bỏ khi chưa có hình, tới giờ chưa dọn xong.
+  private awaitingCleanup(renter: string): number {
+    return Number(this.db.prepare(`SELECT count(*) AS n FROM pilot_leases l JOIN pilot_sessions s USING(agent,attempt)
+      WHERE s.renter=? AND s.deadline=0 AND NOT EXISTS(SELECT 1 FROM rentals r WHERE r.attempt=s.attempt)`).get(renter)!.n);
+  }
+
+  // Trả lại lượt thử đang kẹt ở PC chờ dọn quá lâu: bỏ cả lượt lẫn dòng nhận lượt, để PC đó về sau được thuê trả tiền
+  // thì phiên trả tiền không bị tính là lượt thử. Dòng pilot_sessions giữ lại làm lịch sử. Gọi trong transaction của step().
+  private releaseAbandonedTrial(renter: string, now: number) {
+    const trial = this.trial(renter, now);
+    if (!trial.abandoned) return;
+    this.db.prepare('DELETE FROM pilot_grants WHERE renter=? AND agent=?').run(trial.trialRenter!, trial.agent!);
+    this.db.prepare('DELETE FROM pilot_signup_trials WHERE renter=? AND agent=? AND used=0').run(trial.trialRenter!, trial.agent!);
   }
 
   // Nhận (hoặc chuyển) lượt thử tự động sang PC agent cho người thuê chưa có lượt ở PC đó.
@@ -211,6 +235,7 @@ export class PilotSessions {
     }
     const finished = this.finished(input, now);
     if (finished) return { leaseChanged: '', response: finished };
+    this.releaseAbandonedTrial(renter, now);
 
     let quote: Quote | undefined;
     if (action === 'reserve' && input.minutes !== undefined) {
@@ -233,6 +258,10 @@ export class PilotSessions {
     if (!grant && action === 'reserve' && target && this.claimTrial(renter, target, now)) grant = findGrant();
     if (!grant) {
       if (withCatalog) return { leaseChanged: '', response: { status: 'empty', ...this.catalog(renter, now) } };
+      // App gửi lại Kết thúc cho lần giữ máy mà lượt đã được trả lại: phiên đã dừng rồi, không phải mất quyền thuê.
+      if (action === 'end' && this.db.prepare('SELECT 1 FROM pilot_sessions WHERE renter=? AND attempt=?').get(renter, queryAttempt)) {
+        throw new PilotError(409, 'stale attempt');
+      }
       throw new PilotError(403, 'no grant');
     }
     const agent = String(grant.agent);
