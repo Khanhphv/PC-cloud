@@ -308,6 +308,10 @@ func firewallCheck(h *proto.HostStatus) Check {
 			c.Detail += ": " + f.Error
 		}
 		c.Hint = "Agent cần quyền Administrator để kiểm tra Windows Firewall."
+	case f.Open && h.Stage == "error" && strings.Contains(h.Error, "Firewall"):
+		// Không cản stream nhưng máy cho thuê bắt buộc firewall phải bật (hostsetup.pilotFirewallError).
+		c.Level, c.Detail = CheckFail, h.Error
+		c.Hint = "Bật Windows Firewall cho cả ba mạng Domain, Private và Public. Agent đã thử tự bật nhưng chưa được."
 	case f.Open:
 		c.Level, c.Detail = CheckOK, "Cho phép kết nối stream"
 		if len(f.Profiles) == 0 {

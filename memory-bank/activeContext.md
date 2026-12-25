@@ -44,6 +44,7 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **Agent báo firewall tắt (2026-12-25, ca F-20), phát hành trong `pc-agent-v0.5.6`.** Còn: bật firewall trên F-20, PC-41, LAPTOP-24T7PE48, cập nhật agent rồi thuê thử (`docs/unverified-on-windows.md`).
 - **Tray báo nhầm "Cần xử lý" rồi "Sẵn sàng" (2026-12-24): xong code.** Đã merge `main` 605d0a9, server production đã chạy bản sửa, đã phát hành `pc-agent-v0.5.4`; CI Windows xanh. Còn: cài 0.5.4 lên host thật, theo dõi tray 10–15 phút (2–3 lượt `Ensure`).
 - `pc-server/dashboard.go` lệch `gofmt` (Go cũ, không CI). Vài chỗ `pccloudclient.cpp` chỉ check `reply->error()`. `Ensure()` (pc-agent) giữ `m.mu` lâu có thể làm `Pair()` trễ.
 - Headscale: `HEADSCALE_CLIENT_API_KEY` hết hạn ~2027-03-10; chưa có ACL cho user `pccloud-client`.

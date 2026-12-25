@@ -25,6 +25,7 @@ func fwRead(context.Context, string, []int, []int) (fwState, error) {
 	return fwState{}, errors.New("unsupported")
 }
 func fwApply(context.Context, string, []int, []int) error { return errors.New("unsupported") }
+func fwEnable(context.Context) error                      { return errors.New("unsupported") }
 func fwDisable(context.Context, []string) error           { return errors.New("unsupported") }
 
 func runningProcessNames(context.Context) ([]string, error) { return nil, errors.New("unsupported") }
