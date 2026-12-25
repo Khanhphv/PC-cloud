@@ -13,6 +13,7 @@
 #include "pccloudcrash.h"
 #include "crashwriter.h"
 #include "autoupdatechecker.h"
+#include "updatecommand.h"
 #include <QNetworkReply>
 #include <QTimer>
 #include <QDateTime>
@@ -396,6 +397,37 @@ private slots:
         QVERIFY(!AutoUpdateChecker::pendingIsNewer("0.2.0", "0.2.0"));
         QVERIFY(!AutoUpdateChecker::pendingIsNewer("0.1.9", "0.2.0"));
         QVERIFY(!AutoUpdateChecker::pendingIsNewer("", "0.2.0"));
+    }
+
+    // Qt trả đường dẫn dấu "/", msiexec có thể không mở được MSI (lỗi 1619).
+    void updateCommandUsesNativePaths()
+    {
+        PcCloudUpdateCommand update;
+        update.pid = 42;
+        update.package = "C:/Users/O'Neil Lê/AppData/Local/PC Cloud/updates/PCCloud-0.4.3.msi";
+        update.previous = "C:/Program Files/PC Cloud/PCCloud.exe";
+        update.installed = "C:\\Program Files/PC Cloud/PCCloud.exe";
+        update.msiexec = "C:\\WINDOWS/System32/msiexec.exe";
+        update.log = "C:/Users/O'Neil Lê/AppData/Local/Temp/PCCloudUpdate.log";
+        const auto script = update.script();
+        QVERIFY(script.contains("Get-Process -Id 42 "));
+        QVERIFY2(script.contains("$package='C:\\Users\\O''Neil Lê\\AppData\\Local\\PC Cloud\\updates\\PCCloud-0.4.3.msi';"),
+                 qPrintable(script));
+        QVERIFY(script.contains("$previous='C:\\Program Files\\PC Cloud\\PCCloud.exe';"));
+        QVERIFY(script.contains("$installed='C:\\Program Files\\PC Cloud\\PCCloud.exe';"));
+        QVERIFY(script.contains("-FilePath 'C:\\WINDOWS\\System32\\msiexec.exe'"));
+    }
+
+    // Cài lỗi phải để lại log và chỉ chỗ xem; log nằm ngoài thư mục bị xóa sau khi cài.
+    void updateCommandKeepsInstallerLog()
+    {
+        PcCloudUpdateCommand update;
+        update.package = "C:/Temp/pc-cloud-update-abc/PCCloud.msi";
+        update.log = "C:/Temp/My Logs/PCCloudUpdate.log";
+        const auto script = update.script();
+        QVERIFY(script.contains("$log='C:\\Temp\\My Logs\\PCCloudUpdate.log';"));
+        QVERIFY(script.contains("' /passive /norestart /l*v ' + [char]34 + $log + [char]34;"));
+        QVERIFY(script.contains("throw ('Windows Installer: ' + $result.ExitCode + [Environment]::NewLine + $log)"));
     }
 
     void pilotReminderWarnsBeforeDeadline()

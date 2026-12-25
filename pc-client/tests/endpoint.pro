@@ -18,3 +18,5 @@ SOURCES += ../app/backend/pccloudcrash.cpp ../app/backend/crashwriter.cpp
 
 HEADERS += ../app/backend/pilotapi.h ../app/backend/pilotheartbeat.h
 SOURCES += ../app/backend/pilotapi.cpp
+
+HEADERS += ../app/backend/updatecommand.h

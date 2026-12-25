@@ -1,5 +1,6 @@
 #include "autoupdatechecker.h"
 #include "pccloudclient.h"
+#include "updatecommand.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -53,37 +54,18 @@ bool verifiesRelease(const QJsonObject& release)
 }
 
 #ifdef Q_OS_WIN
-QString psQuote(QString text)
-{
-    return "'" + text.replace("'", "''") + "'";
-}
-
 bool launchInstaller(const QString& fileName)
 {
     const QString shell = qEnvironmentVariable("SystemRoot") + "/System32/WindowsPowerShell/v1.0/powershell.exe";
-    const QString installer = qEnvironmentVariable("SystemRoot") + "/System32/msiexec.exe";
-    const QString installed = qEnvironmentVariable("ProgramFiles") + "/PC Cloud/PCCloud.exe";
-    const auto pid = QCoreApplication::applicationPid();
-    const QString command = QStringLiteral(
-        "$ErrorActionPreference='Stop';"
-        "$old=Get-Process -Id %1 -ErrorAction SilentlyContinue;"
-        "$package=%2; $previous=%3; $installed=%4;"
-        "try {"
-        "  if ($old -and !$old.WaitForExit(20000)) { throw 'PC Cloud is still running' };"
-        "  $arguments='/i ' + [char]34 + $package + [char]34 + ' /passive /norestart';"
-        "  $result=Start-Process -FilePath %5 -ArgumentList $arguments -Wait -PassThru;"
-        "  if ($result.ExitCode -eq 0 -and (Test-Path -LiteralPath $installed)) { Start-Process -FilePath $installed }"
-        "  elseif ($result.ExitCode -eq 3010) {"
-        "    Add-Type -AssemblyName System.Windows.Forms;"
-        "    [void][Windows.Forms.MessageBox]::Show('Restart Windows to finish updating.', 'PC Cloud');"
-        "  } else { throw ('Windows Installer: ' + $result.ExitCode) }"
-        "} catch {"
-        "  if ((!$old -or $old.HasExited) -and (Test-Path -LiteralPath $previous)) { Start-Process -FilePath $previous };"
-        "  Add-Type -AssemblyName System.Windows.Forms;"
-        "  [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'PC Cloud');"
-        "} finally { Remove-Item -LiteralPath (Split-Path -Parent $package) -Recurse -Force -ErrorAction SilentlyContinue }")
-        .arg(pid).arg(psQuote(fileName), psQuote(QCoreApplication::applicationFilePath()),
-                      psQuote(installed), psQuote(installer));
+    PcCloudUpdateCommand update;
+    update.pid = QCoreApplication::applicationPid();
+    update.package = fileName;
+    update.previous = QCoreApplication::applicationFilePath();
+    update.installed = qEnvironmentVariable("ProgramFiles") + "/PC Cloud/PCCloud.exe";
+    update.msiexec = qEnvironmentVariable("SystemRoot") + "/System32/msiexec.exe";
+    // Tên không khớp "PCCloud-*.log" để không bị dọn chung với log app (main.cpp).
+    update.log = QDir::tempPath() + "/PCCloudUpdate.log";
+    const QString command = update.script();
     QByteArray utf16;
     utf16.reserve(command.size() * 2);
     for (QChar ch : command) {
