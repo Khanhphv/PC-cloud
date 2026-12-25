@@ -472,7 +472,8 @@ private slots:
     }
     void headscaleLoginRequiresKeyForConfiguredOrigin();
     void headscaleReusesOnlySignedInProfileForConfiguredOrigin();
-    void headscaleResumeNamesTheConfiguredServer();
+    void headscaleResumeOnlyWhenSwitchedOff();
+    void headscaleResumeHasNoFlags();
     void headscaleOnlineNeedsRunningAndAccepted();
     void rentedHostIsProbedAgainAfterATimeout();
     void headscaleKeyRequest();
@@ -998,12 +999,20 @@ void TestPcCloudEndpoint::headscaleReusesOnlySignedInProfileForConfiguredOrigin(
     QVERIFY(!pcCloudTailscaleOtherNetwork("invalid JSON", server));
 }
 
-// `tailscale up` có cờ mà không nhắc lại --login-server thì bị từ chối khi server không phải của Tailscale. App khi đó
-// đăng nhập lại bằng khóa mới, thành một máy mới trong mạng ở mỗi lần thuê.
-void TestPcCloudEndpoint::headscaleResumeNamesTheConfiguredServer()
+// Đang bật thì app chỉ chờ Headscale xác nhận: gọi `tailscale up` lúc này bị lỗi và app phải xin khóa mới.
+void TestPcCloudEndpoint::headscaleResumeOnlyWhenSwitchedOff()
 {
-    const QStringList expected{"up", "--login-server=https://headscale.example:8443", "--timeout=15s"};
-    QCOMPARE(pcCloudTailscaleResumeArguments(QUrl("https://headscale.example:8443")), expected);
+    QVERIFY(pcCloudTailscaleSwitchedOn(R"({"WantRunning":true})"));
+    QVERIFY(!pcCloudTailscaleSwitchedOn(R"({"WantRunning":false})"));
+    QVERIFY(!pcCloudTailscaleSwitchedOn(R"({})"));
+    QVERIFY(!pcCloudTailscaleSwitchedOn("invalid JSON"));
+}
+
+// `tailscale up` có bất kỳ cờ nào mà thiếu một tùy chọn đang đặt (--login-server, --hostname và --unattended do agent
+// đặt...) thì bị từ chối. App khi đó đăng nhập lại bằng khóa mới ở mỗi lần thuê.
+void TestPcCloudEndpoint::headscaleResumeHasNoFlags()
+{
+    QCOMPARE(pcCloudTailscaleResumeArguments(), QStringList{"up"});
 }
 
 void TestPcCloudEndpoint::headscaleOnlineNeedsRunningAndAccepted()
