@@ -126,15 +126,19 @@ private slots:
         QVERIFY(findHost());
     }
 
-    // Máy vừa gỡ agent cho thuê: Tailscale còn hồ sơ của agent, có tên máy riêng (tailscale.go).
+    // Máy từng cài agent cho thuê: Tailscale còn tùy chọn của agent, có tên máy riêng (tailscale.go). `tailscale up`
+    // có cờ mà thiếu một tùy chọn đang đặt thì bị từ chối, app phải xin khóa mới ở mọi lần thuê (lỗi 2026-12-25).
     void joinsWithTheProfileLeftByTheAgent()
     {
         output(kTailscale, {"set", "--hostname=may-cua-agent"});
-        QCOMPARE(joinForRental(), QString());
-        QVERIFY(findHost());
         const auto ip = clientIp();
-        QCOMPARE(joinForRental(), QString());
-        QCOMPARE(clientIp(), ip);
+        const int issued = keys();
+        for (int rental = 0; rental < 2; ++rental) {
+            QCOMPARE(joinForRental(), QString());
+            QCOMPARE(keys(), issued);
+            QCOMPARE(clientIp(), ip);
+        }
+        QVERIFY(findHost());
     }
 
     // Quản trị xóa máy khách khỏi Headscale: lần thuê sau phải tự vào lại được bằng khóa mới.
