@@ -472,6 +472,8 @@ private slots:
     }
     void headscaleLoginRequiresKeyForConfiguredOrigin();
     void headscaleReusesOnlySignedInProfileForConfiguredOrigin();
+    void headscaleResumeNamesTheConfiguredServer();
+    void rentedHostIsProbedAgainAfterATimeout();
     void headscaleKeyRequest();
 
     void lostEnrollmentResponse()
@@ -993,6 +995,25 @@ void TestPcCloudEndpoint::headscaleReusesOnlySignedInProfileForConfiguredOrigin(
     QVERIFY(!pcCloudTailscaleOtherNetwork(signedOut, server));
     QVERIFY(!pcCloudTailscaleOtherNetwork(R"({"ControlURL":"","LoggedOut":false})", server));
     QVERIFY(!pcCloudTailscaleOtherNetwork("invalid JSON", server));
+}
+
+// `tailscale up` có cờ mà không nhắc lại --login-server thì bị từ chối khi server không phải của Tailscale. App khi đó
+// đăng nhập lại bằng khóa mới, thành một máy mới trong mạng ở mỗi lần thuê.
+void TestPcCloudEndpoint::headscaleResumeNamesTheConfiguredServer()
+{
+    const QStringList expected{"up", "--login-server=https://headscale.example:8443", "--timeout=15s"};
+    QCOMPARE(pcCloudTailscaleResumeArguments(QUrl("https://headscale.example:8443")), expected);
+}
+
+void TestPcCloudEndpoint::rentedHostIsProbedAgainAfterATimeout()
+{
+    const qint64 start = 1000000;
+    // Lần dò hết 5 giây: PC đang thuê được dò tiếp ngay, không chồng lên lần đang chạy.
+    QVERIFY(!pcCloudProbeDue(start, start + 5000, true));
+    QVERIFY(pcCloudProbeDue(start, start + 5500, true));
+    // PC khác trong danh sách vẫn chờ 15 giây.
+    QVERIFY(!pcCloudProbeDue(start, start + 14999, false));
+    QVERIFY(pcCloudProbeDue(start, start + 15000, false));
 }
 
 void TestPcCloudEndpoint::headscaleKeyRequest()

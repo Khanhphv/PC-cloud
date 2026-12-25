@@ -35,6 +35,13 @@ inline bool pcCloudTailscaleOtherNetwork(const QByteArray& prefsJson, const QUrl
            !pcCloudTailscaleSameOrigin(server, QUrl(control, QUrl::StrictMode));
 }
 
+// Nối lại bằng đúng máy đã đăng ký trong mạng. Phải nhắc lại --login-server: có cờ khác (--timeout) mà thiếu nó thì
+// `tailscale up` từ chối, và app sẽ phải đăng nhập lại thành máy mới, địa chỉ mới.
+inline QStringList pcCloudTailscaleResumeArguments(const QUrl& server)
+{
+    return {QStringLiteral("up"), QStringLiteral("--login-server=") + server.toString(), QStringLiteral("--timeout=15s")};
+}
+
 inline QStringList pcCloudTailscaleLoginArguments(const QUrl& configuredServer, const QUrl& loginServer,
                                                  const QString& keyFile)
 {

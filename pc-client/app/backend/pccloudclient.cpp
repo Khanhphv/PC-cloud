@@ -305,7 +305,8 @@ void PcCloudClient::runHeadscaleLogin(const QString& agentId, const QString& exe
 #ifdef PC_CLOUD_HEADSCALE_URL
     auto process = new QProcess(this);
     const bool resuming = key.isEmpty();
-    QStringList command{"up", "--timeout=15s"};
+    const QUrl server(QStringLiteral(PC_CLOUD_HEADSCALE_URL));
+    auto command = pcCloudTailscaleResumeArguments(server);
     if (!resuming) {
         auto file = new QTemporaryFile(QDir::temp().filePath("pc-cloud-headscale-XXXXXX"), process);
         if (!file->open() || file->write(key) != key.size() || !file->flush()) {
@@ -314,7 +315,6 @@ void PcCloudClient::runHeadscaleLogin(const QString& agentId, const QString& exe
             return;
         }
         file->close();
-        const QUrl server(QStringLiteral(PC_CLOUD_HEADSCALE_URL));
         command = pcCloudTailscaleLoginArguments(server, server, QDir::toNativeSeparators(file->fileName()));
     }
 

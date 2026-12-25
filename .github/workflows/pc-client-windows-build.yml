@@ -13,7 +13,14 @@ on:
     paths:
       - 'pc-client/**'
       - '.github/workflows/pc-client-windows-build.yml'
-  workflow_dispatch: {}
+  # Bản chạy thử với server thật: nhập số của bản phát hành mới nhất (vd 0.4.3). Để trống là 0.1.0, server
+  # từ chối (426) vì dưới phiên bản tối thiểu. Không phát hành gì, chỉ tạo artifact.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Phiên bản ghi vào bản chạy thử (X.Y.Z, để trống = 0.1.0)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -49,6 +56,8 @@ jobs:
           scripts\build-arch.bat Release x64
         env:
           QT_PATH: ${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin
+          PC_CLOUD_VERSION: ${{ inputs.version }}
+          PC_CLOUD_UPDATE_KEY: ${{ inputs.version && vars.PC_CLOUD_UPDATE_KEY || '' }}
 
       # build-arch.bat đã đóng gói MSI: cài thử thẳng MSI (giống release + tự cập nhật) rồi gỡ.
       - name: Smoke install MSI

@@ -4,6 +4,7 @@
 #include "nvpairingmanager.h"
 #include "path.h"
 #include "pccloudcrash.h"
+#include "pccloudendpoint.h"
 
 #include <Limelight.h>
 #include <QtEndian>
@@ -745,6 +746,10 @@ void ComputerManager::loadPilotHost(QVariantMap d) {
                   static_cast<quint16>(d.value("port").toUInt()), d.value("uuid").toString()};
     if (h.uuid.isEmpty() || h.agentId.isEmpty() || h.address.isEmpty() || !h.port) return;
     m_PcCloudClient->pilotHost=h;
+    // Người thuê đang chờ PC này (PilotStreamView gọi lại liên tục): không chờ hết 15 giây như PC khác trong danh sách.
+    const QString key = h.address + ":" + QString::number(h.port);
+    if (pcCloudProbeDue(m_PcCloudAddCooldown.value(key, 0), QDateTime::currentMSecsSinceEpoch(), true))
+        m_PcCloudAddCooldown.remove(key);
     handlePcCloudHostsReady({h});
 }
 
@@ -1210,7 +1215,7 @@ void ComputerManager::handlePcCloudHostsReady(QVector<PcCloudHost> hosts)
         // lỗi + chiếm QThreadPool khi host chưa tới được (Tailscale/UPnP chưa xong).
         QString cooldownKey = h.address + ":" + QString::number(h.port);
         qint64 now = QDateTime::currentMSecsSinceEpoch();
-        if (now - m_PcCloudAddCooldown.value(cooldownKey, 0) < 15000) {
+        if (!pcCloudProbeDue(m_PcCloudAddCooldown.value(cooldownKey, 0), now, false)) {
             continue;
         }
         m_PcCloudAddCooldown[cooldownKey] = now;
