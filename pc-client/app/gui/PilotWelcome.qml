@@ -190,6 +190,7 @@ Flickable {
         }
 
         Label {
+            objectName: "welcomeVersion"
             Layout.columnSpan: grid.columns
             Layout.fillWidth: true
             text: (root.app.version ? "PC Cloud " + root.app.version + " · " : "") + qsTr("Cài đặt stream ở biểu tượng bánh răng phía trên")

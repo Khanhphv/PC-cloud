@@ -254,6 +254,7 @@ Flickable {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
+            Label { objectName: "appVersion"; visible: text.length > 0; text: root.app.version ? "PC Cloud " + root.app.version : ""; color: "#9d9d9d"; font.pixelSize: 12 }
             Button { objectName: "logout"; text: qsTr("Đăng xuất"); flat: true; onClicked: root.app.logoutRequested() }
         }
     }
