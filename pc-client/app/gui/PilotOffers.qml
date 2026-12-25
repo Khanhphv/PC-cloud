@@ -102,7 +102,7 @@ Flickable {
             }
         }
 
-        // Kết quả của thao tác vừa rồi, hoặc PC trước đang được dọn.
+        // Kết quả của thao tác vừa rồi, hoặc lượt miễn phí đang bị giữ.
         PilotCard {
             visible: !root.failed && offersNotice.text.length > 0
             Layout.fillWidth: true
@@ -117,8 +117,9 @@ Flickable {
                     var lines = []
                     if (root.app.notice)
                         lines.push(root.app.notice)
-                    if (root.app.session === "cleanup")
-                        lines.push(qsTr("%1 đang được dọn. Dọn xong bạn chọn máy được ngay.").arg(root.app.pcTitle))
+                    if (root.app.freeTurnHeld)
+                        lines.push(qsTr("Lượt miễn phí tạm chưa dùng được, sẽ mở lại sau.") +
+                                   (root.app.canRentAny ? " " + qsTr("Bạn vẫn thuê được máy khác.") : ""))
                     else if (root.app.session === "failed" && !root.app.notice)
                         lines.push(qsTr("Không mở được màn hình PC.") + " " + root.app.nothingLost() + " " + qsTr("Hãy thử lại sau ít phút."))
                     return lines.join("\n")
@@ -127,7 +128,7 @@ Flickable {
         }
         PilotCard {
             objectName: "trialBanner"
-            visible: root.hasOffers && !root.failed && root.app.trial === "available"
+            visible: root.hasOffers && !root.failed && root.app.trial === "available" && !root.app.freeTurnHeld
             Layout.fillWidth: true
             padding: 12
             color: "#393d1b"
