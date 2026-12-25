@@ -104,7 +104,10 @@ Item {
             compare(page.view, "offers")
             var notice = findChild(page, "offersNotice").text
             verify(notice.indexOf("Đã hủy") === 0, notice)
-            verify(notice.indexOf("Máy A đang được dọn") > 0, notice)
+            verify(notice.indexOf("dọn") < 0, "dọn máy là việc của chủ máy: " + notice)
+            verify(notice.indexOf("Lượt miễn phí tạm chưa dùng được") > 0, notice)
+            verify(notice.indexOf("thuê được máy khác") < 0, "không có ví thì không thuê trả tiền được: " + notice)
+            verify(!findChild(page, "trialBanner").visible, "không mời dùng lượt đang bị giữ")
             // Trả lời của resume về sau cả trả lời của cancel.
             api.completed("resume", {status: "pending", agent: "a", attempt: "id1", deadline: 0, host: host()}, 200)
             compare(ComputerManager.setups, 0)
@@ -410,6 +413,21 @@ Item {
                               rental: rental({status: "released", started_at: 0, end_reason: "cancel"})}, 200)
             compare(page.view, "offers")
             verify(page.notice.indexOf("không trừ tiền") > 0, page.notice)
+            compare(findChild(page, "offersNotice").text, page.notice, "thuê trả tiền thì máy chờ dọn không liên quan tới khách")
+        }
+        // Lượt miễn phí chờ máy trước nhưng có ví: nói rõ vẫn thuê được máy khác.
+        function test_heldFreeTurnStillRents() {
+            page.reload()
+            answer("", {status: "cleanup", agent: "z", name: "Máy Z", attempt: "id0", deadline: 0,
+                        offers: paidOffers, trial: "cleanup", wallet: money(20000)}, 200)
+            var notice = findChild(page, "offersNotice")
+            verify(notice.text.indexOf("Lượt miễn phí tạm chưa dùng được") === 0, notice.text)
+            verify(notice.text.indexOf("Bạn vẫn thuê được máy khác.") > 0, notice.text)
+            verify(findChild(page, "play0").enabled)
+            page.reload()
+            answer("", {status: "empty", offers: paidOffers, trial: "available", wallet: money(20000)}, 200)
+            compare(notice.text, "")
+            verify(findChild(page, "trialBanner").visible)
         }
 
         function test_rentRefusalsExplainWhy_data() {
