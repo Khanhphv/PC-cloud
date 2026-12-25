@@ -63,3 +63,13 @@ func TestSuspiciousRoutes(t *testing.T) {
 		})
 	}
 }
+
+func TestParseTSPrefs(t *testing.T) {
+	got, ok := parseTSPrefs([]byte(`{"ControlURL":"https://hs.example.com","ShieldsUp":true,"RouteAll":false}`))
+	if !ok || got != (tsPrefs{ShieldsUp: true, ControlURL: "https://hs.example.com"}) {
+		t.Fatalf("prefs = %+v, %v", got, ok)
+	}
+	if _, ok := parseTSPrefs([]byte("unknown subcommand")); ok {
+		t.Fatal("đọc không được mà vẫn báo ok")
+	}
+}

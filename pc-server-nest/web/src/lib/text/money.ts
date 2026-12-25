@@ -32,6 +32,7 @@ export const moneyText = {
   'end.stopped': ['Quản trị ngắt phiên', 'Stopped by an admin', '管理员终止了会话'],
   'end.timeUp': ['Hết giờ', 'Time ran out', '时间已用完'],
   'end.waitExpired': ['Quá thời gian chờ, chưa lên hình', 'Timed out before the picture appeared', '等待超时，未出现画面'],
+  'end.refused': ['Máy không mở được phiên', 'The PC could not start the session', '主机无法开始会话'],
   'end.lost': ['Mất kết nối', 'Connection lost', '连接中断'],
   'end.lostBefore': ['Máy mất kết nối, chưa lên hình', 'The PC disconnected before the picture appeared', '主机断开连接，未出现画面'],
 

@@ -35,11 +35,11 @@ func tailscaleStatus(ctx context.Context) proto.TailscaleStatus {
 		return t
 	}
 	t.IP = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
-	// Cả 2 mục dưới chỉ để cảnh báo/log (xem docs/moonlight-connectivity-checklist.md mục 2):
+	// Các mục dưới chỉ để cảnh báo/log (riêng ControlURL: server dùng để ẩn PC đang ở mạng Tailscale khác) (xem docs/moonlight-connectivity-checklist.md mục 2):
 	// không chặn/sửa gì, lỗi đọc thì bỏ qua lặng lẽ, không tính vào t.Error.
 	t.SuspiciousRoutes = tsSubnetRouteWarnings(ctx, exe)
-	if up, ok := tsShieldsUp(ctx, exe); ok {
-		t.ShieldsUp = up
+	if prefs, ok := tsReadPrefs(ctx, exe); ok {
+		t.ShieldsUp, t.ControlURL = prefs.ShieldsUp, prefs.ControlURL
 	}
 	return t
 }
@@ -161,24 +161,31 @@ func tsSubnetRouteWarnings(ctx context.Context, exe string) []string {
 	return suspiciousRoutes(st.Peer)
 }
 
-// tsShieldsUp đọc "Block incoming connections" (ipn.Prefs.ShieldsUp) của chính host qua
-// `tailscale debug prefs`. CHƯA KIỂM CHỨNG: tên subcommand/field JSON có đúng với bản Tailscale
-// ghim không (xem CLAUDE.md § "chưa kiểm chứng") — lỗi hoặc không parse được thì ok=false,
-// KHÔNG coi là lỗi của agent (t.Error ở tailscaleStatus không bị ảnh hưởng).
-func tsShieldsUp(ctx context.Context, exe string) (shieldsUp, ok bool) {
+// tsPrefs: phần cần từ `tailscale debug prefs`.
+type tsPrefs struct {
+	ShieldsUp  bool   // "Block incoming connections"
+	ControlURL string // server điều phối đang đăng nhập
+}
+
+// tsReadPrefs đọc cấu hình Tailscale của chính host. CHƯA KIỂM CHỨNG: tên subcommand/field JSON có đúng với bản
+// Tailscale ghim không (xem docs/unverified-on-windows.md) — lỗi hoặc không parse được thì ok=false, KHÔNG coi là
+// lỗi của agent (t.Error ở tailscaleStatus không bị ảnh hưởng).
+func tsReadPrefs(ctx context.Context, exe string) (tsPrefs, bool) {
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, exe, "debug", "prefs")
 	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		return false, false
+		return tsPrefs{}, false
 	}
-	var prefs struct {
-		ShieldsUp bool `json:"ShieldsUp"`
-	}
+	return parseTSPrefs(out)
+}
+
+func parseTSPrefs(out []byte) (tsPrefs, bool) {
+	var prefs tsPrefs
 	if json.Unmarshal(out, &prefs) != nil {
-		return false, false
+		return tsPrefs{}, false
 	}
-	return prefs.ShieldsUp, true
+	return prefs, true
 }

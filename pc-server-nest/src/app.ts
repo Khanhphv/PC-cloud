@@ -107,8 +107,8 @@ class AgentsController {
     },
     {
       provide: UpdateHostStatus,
-      inject: [HostsSqlite],
-      useFactory: (store: HostsSqlite) => new UpdateHostStatus(store, probeSunshine),
+      inject: [HostsSqlite, Settings],
+      useFactory: (store: HostsSqlite, settings: Settings) => new UpdateHostStatus(store, probeSunshine, settings.headscale.loginServer),
     },
     {
       provide: EnrollClientDevice,

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { DatabaseSync } from 'node:sqlite';
 import { Database } from '../database';
-import { describePilotHost, HostRecord, LiveHost } from '../hosts/host-directory.use-case';
+import { describePilotHost, HostRecord, LiveHost, refusing } from '../hosts/host-directory.use-case';
 import { AttemptEvents } from './attempt-events';
 import { sha256 } from './pilot-accounts';
 import { PilotError, transaction } from './transaction';
@@ -48,6 +48,7 @@ export interface PcView {
 // chữ tiếng Việt vì agent, tray đã phát hành so khớp nguyên văn.
 export function pcStatus(input: {
   owner: string; phase: string; online: boolean; ready: boolean; leaseGate?: boolean; hasHealth: boolean; inUse?: boolean;
+  refusing?: boolean; otherNetwork?: boolean;
 }) {
   if (!input.owner) return { status: 'Cần xử lý', advice_code: 'link_account', advice: 'Đăng nhập Discord để liên kết PC.' };
   if (input.phase === 'dirty') return { status: 'Cần xử lý', advice_code: 'clean_desktop', advice: 'Khôi phục desktop rồi xác nhận trong trang quản lý PC.' };
@@ -55,6 +56,13 @@ export function pcStatus(input: {
     return { status: 'Cần xử lý', advice_code: 'install_patched_sunshine', advice: 'Cài bản Sunshine dành cho pilot có kiểm tra hạn tại host.' };
   }
   if (!input.online) return { status: 'Offline', advice_code: 'agent_offline', advice: 'PC chưa kết nối tới server: kiểm tra máy đã bật và PC Cloud agent đang chạy.' };
+  // Agent mới báo lý do trong timeline phiên và agent.log; ở đây nói việc chủ máy tự kiểm được.
+  if (input.refusing) {
+    return { status: 'Cần xử lý', advice_code: 'host_refused', advice: 'PC không mở hoặc không dọn được phiên thuê nên tạm ẩn với khách. Kiểm tra Windows Firewall đang bật và Sunshine đang chạy, rồi khởi động lại PC.' };
+  }
+  if (input.otherNetwork) {
+    return { status: 'Cần xử lý', advice_code: 'other_tailnet', advice: 'Tailscale trên PC đang ở mạng khác nên khách không vào được. Đăng xuất Tailscale (bấm phải biểu tượng Tailscale ở khay hệ thống), PC sẽ tự vào mạng PC Cloud trong khoảng 5 phút.' };
+  }
   if (!input.ready) return { status: 'Cần xử lý', advice_code: 'check_sunshine', advice: 'Kiểm tra Sunshine, mục Desktop và đường kết nối mạng.' };
   // Vẫn là "Sẵn sàng": chủ máy dùng máy của mình không phải lỗi, tray không được bật cảnh báo mỗi lần họ chạm chuột.
   if (input.inUse) return { status: 'Sẵn sàng', advice_code: 'in_use', advice: 'Đang có người dùng PC nên tạm ẩn với khách thuê. PC hiện lại sau 1 phút không chạm chuột, bàn phím.' };
@@ -66,6 +74,7 @@ const pcColumns = `p.agent, coalesce(nullif(p.name,''), a.hostname, p.agent) AS 
   p.price, p.minutes, p.enabled, coalesce(a.version,'') AS agent_version,
   coalesce(json_extract(a.host_json,'$.sunshine.version'),'') AS sunshine_version,
   coalesce(a.connect_mode,'') AS connect_mode, coalesce(a.connect_addr,'') AS address,
+  coalesce(json_extract(a.connect_detail,'$.tailnet'),'')='other' AS other_network,
   coalesce(nullif(json_extract(a.host_json,'$.sunshine.port'),0),47989) AS port, coalesce(a.last_seen,0) AS last_seen,
   coalesce(l.attempt,'') AS attempt, coalesce(l.phase,'') AS phase, coalesce(l.until_ms,0) AS until_ms`;
 const pcFrom = 'FROM pilot_pcs p JOIN agents a ON a.agent_id=p.agent LEFT JOIN pilot_leases l ON l.agent=p.agent';
@@ -244,6 +253,7 @@ export class PilotHosts {
     const { status, advice, advice_code } = pcStatus({
       owner, phase, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate,
       inUse: enabled && !phase && this.inUse(agent),
+      refusing: refusing(connection), otherNetwork: !!row.other_network,
       hasHealth: !!health?.api_ok, // API không trả lời thì chưa biết bản Sunshine có vá hay không
     });
     const state = !described.online ? 'offline' : rentingPhases.has(phase) ? 'renting'
