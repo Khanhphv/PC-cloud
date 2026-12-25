@@ -189,7 +189,11 @@ func (m *Manager) Ensure(ctx context.Context) proto.HostStatus {
 	m.logCreds(st.Sunshine.Port)
 	if st.Sunshine.Installed {
 		// Chỉ sửa firewall ở mode auto và khi có quyền admin; còn lại chỉ đọc để báo cáo.
-		st.Firewall = firewall(ctx, st.Sunshine.Port, m.cfg.Mode == "auto" && st.Elevated)
+		fix := m.cfg.Mode == "auto" && st.Elevated
+		st.Firewall = firewall(ctx, st.Sunshine.Port, fix)
+		st.Firewall = enablePilotFirewall(st.Firewall, fix && m.pilotLinked.Load(),
+			func() error { return fwEnable(ctx) },
+			func() proto.FirewallStatus { return firewall(ctx, st.Sunshine.Port, false) })
 	}
 	pilotFirewall := ""
 	if st.Sunshine.Installed {

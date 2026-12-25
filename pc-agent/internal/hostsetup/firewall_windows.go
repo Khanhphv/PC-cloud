@@ -117,6 +117,12 @@ func fwApply(ctx context.Context, exe string, tcp, udp []int) error {
 	return err
 }
 
+// fwEnable bật firewall cho cả ba profile, không đụng rule hay hành động mặc định của người dùng.
+func fwEnable(ctx context.Context) error {
+	_, err := runPS(ctx, 60*time.Second, `$ErrorActionPreference='Stop'; Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True`)
+	return err
+}
+
 func fwDisable(ctx context.Context, ids []string) error {
 	_, err := runPS(ctx, 60*time.Second, psFwDisable, "PCAGENT_IDS="+strings.Join(ids, "|"))
 	return err

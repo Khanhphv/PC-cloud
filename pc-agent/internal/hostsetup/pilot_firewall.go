@@ -1,6 +1,7 @@
 package hostsetup
 
 import (
+	"log"
 	"slices"
 	"strings"
 
@@ -38,4 +39,26 @@ func (m *Manager) PilotFirewallError() string {
 		return *s
 	}
 	return ""
+}
+
+// enablePilotFirewall bật Windows Firewall trên máy cho thuê khi có profile đang tắt, rồi trả trạng thái
+// đọc lại. allowed: máy đã liên kết chủ máy, mode auto và có quyền admin. Chỉ bật khi rule Allow cho
+// Sunshine đã đúng, không thì bật xong lại tự chặn khách. Bật không được thì giữ nguyên lỗi để ẩn máy.
+func enablePilotFirewall(fs proto.FirewallStatus, allowed bool, enable func() error, reread func() proto.FirewallStatus) proto.FirewallStatus {
+	reason := pilotFirewallError(fs)
+	if reason == "" || !allowed || !fs.Checked || !fs.RulesOK {
+		return fs
+	}
+	log.Printf("firewall: %s; agent tự bật cả ba profile", reason)
+	if err := enable(); err != nil {
+		log.Printf("firewall: tự bật lỗi: %v", err)
+		return fs
+	}
+	fs = reread()
+	if after := pilotFirewallError(fs); after != "" {
+		log.Printf("firewall: đã chạy lệnh bật nhưng %s (có thể do Group Policy hoặc phần mềm khác)", after)
+	} else if fs.Checked {
+		log.Print("firewall: đã bật Windows Firewall")
+	}
+	return fs
 }
