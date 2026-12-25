@@ -13,7 +13,7 @@ const rentingPhases = new Set(['arming', 'armed', 'committing', 'running']);
 
 // Có thao tác chuột/bàn phím tại PC trong khoảng này là đang có người ngồi máy: không cho thuê, vì khách sẽ vào
 // chung desktop với người đó (docs/design-decisions.md).
-const inUseSeconds = 5 * 60;
+const inUseSeconds = 60;
 // Agent gửi số đo 15 giây một lần. Số đo cũ hơn mức này thì coi như không biết.
 const idleFreshSeconds = 60;
 
@@ -57,7 +57,7 @@ export function pcStatus(input: {
   if (!input.online) return { status: 'Offline', advice_code: 'agent_offline', advice: 'PC chưa kết nối tới server: kiểm tra máy đã bật và PC Cloud agent đang chạy.' };
   if (!input.ready) return { status: 'Cần xử lý', advice_code: 'check_sunshine', advice: 'Kiểm tra Sunshine, mục Desktop và đường kết nối mạng.' };
   // Vẫn là "Sẵn sàng": chủ máy dùng máy của mình không phải lỗi, tray không được bật cảnh báo mỗi lần họ chạm chuột.
-  if (input.inUse) return { status: 'Sẵn sàng', advice_code: 'in_use', advice: 'Đang có người dùng PC nên tạm ẩn với khách thuê. PC hiện lại sau 5 phút không chạm chuột, bàn phím.' };
+  if (input.inUse) return { status: 'Sẵn sàng', advice_code: 'in_use', advice: 'Đang có người dùng PC nên tạm ẩn với khách thuê. PC hiện lại sau 1 phút không chạm chuột, bàn phím.' };
   return { status: 'Sẵn sàng', advice_code: '', advice: '' };
 }
 

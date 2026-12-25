@@ -20,7 +20,7 @@ Sao chép phiếu cho mỗi lần chạy. Ghi giờ UTC và độ lệch đồng
 5. **Kiểm tra ghép nối cũ.** Khi Sunshine vẫn hoạt động và đường mạng đã xác nhận thông, thử mở lại Desktop bằng client đã ghép nối ở lần vừa hết hạn. Ghi phản hồi của host và kiểm tra rằng client không nhận được hình mới. Khôi phục agent, kiểm tra PC vẫn chờ bàn giao cho đến khi host dọn xong và chủ máy xác nhận desktop sạch.
 
 6. **Hai thiết bị, một tài khoản.** Đang chơi trên máy khách 1, đăng nhập cùng Discord trên máy khách 2 rồi bấm **Chuyển sang thiết bị này**. Ghi giờ bấm, giờ hình trên máy 1 dừng, giờ máy 2 có hình. Game đang mở phải còn nguyên. Trên máy 1 thử vào lại: app phải báo phiên đang ở thiết bị khác. Kết thúc phiên từ máy 2 và kiểm tra ví chỉ bị trừ một lần.
-7. **Chủ máy đang dùng PC.** Khi không có phiên, chạm chuột tại host: trong khoảng 15 giây PC phải biến khỏi danh sách của khách và trang PC của tôi ghi lý do. Để yên 5 phút thì PC hiện lại. Trong lúc khách đang chơi, chạm chuột tại host không được làm phiên bị ảnh hưởng.
+7. **Chủ máy đang dùng PC.** Khi không có phiên, chạm chuột tại host: trong khoảng 15 giây PC phải biến khỏi danh sách của khách và trang PC của tôi ghi lý do. Để yên khoảng 1 phút thì PC hiện lại. Trong lúc khách đang chơi, chạm chuột tại host không được làm phiên bị ảnh hưởng.
 
 | Ca | Mã lần kết nối | Giờ client | Giờ server | Giờ host | Kết quả thực tế và bằng chứng |
 | --- | --- | --- | --- | --- | --- |

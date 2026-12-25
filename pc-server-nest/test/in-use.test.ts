@@ -13,7 +13,7 @@ test('a PC somebody is using at the desk is hidden from new renters but never fr
   };
   assert.equal(await offers(), 1, 'chưa có số đo thì không chặn');
   for (const [idle, ago, seen, why] of [
-    [0, 0, 0, 'đang chạm chuột'], [299, 0, 0, 'vừa rời tay'], [300, 0, 1, 'nghỉ đủ 5 phút'],
+    [0, 0, 0, 'đang chạm chuột'], [59, 0, 0, 'vừa rời tay'], [60, 0, 1, 'nghỉ đủ 1 phút'],
     [-1, 0, 1, 'không đo được'], [0, 90, 1, 'số đo đã cũ'],
   ] as const) {
     measure(idle, ago);
