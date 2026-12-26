@@ -6,6 +6,11 @@
 
 - **PC tự dọn sau phiên thuê, bỏ bước chủ máy bấm xác nhận (người dùng chốt dọn tại chỗ, bật sẵn, tắt được; Claude làm, nhánh `feat/auto-clean`):** dọn lỗi hoặc không chắc thì vẫn chờ xác nhận tay. Quyết định và giới hạn: `docs/design-decisions.md`. **Thứ tự bắt buộc:** merge server và web → báo chủ máy → nghiệm thu bước 8 của `docs/pilot-windows-run.md` → áp dụng điều khoản 1.2 (`docs/terms-1.2-draft.md`) → mới gắn tag phát hành agent. Review Opus tìm ra 3 lỗi xóa nhầm file của chủ máy (file bị bỏ vào Thùng rác hoặc kéo sang thư mục khác, thư mục OneDrive, khách đổi vị trí Desktop), đã sửa kèm test. Chưa thử trên Windows thật.
 
+## 2026-12-26
+
+- **Phải cảnh báo mỗi khi thay đổi ảnh hưởng phần kết nối giữa 2 máy (người dùng quyết, Claude ghi):** quy tắc và danh sách chỗ cần để ý ở `AGENTS.md` § "Cảnh báo khi đụng phần kết nối giữa 2 máy".
+- **Mốc ổn định `stable-2026-12-26` = `main` d2a3592 (người dùng tạo tag):** tag `stable-<ngày>` chỉ đánh dấu, không kích hoạt CI hay deploy. Quay server về mốc này: dừng timer rồi `deploy.sh ...:sha-d2a3592` (`pc-server-nest/deploy/ec2/README.md`).
+
 ## 2026-12-25
 
 - **Nâng Headscale production 0.29.7 → 0.29.9 (người dùng duyệt, Claude làm):** đây là nguyên nhân khách không nối được DESKTOP-EEKK86E: bản cũ làm Tailscale 1.106 và máy bản cũ hơn không nói chuyện được. Gián đoạn khoảng 1 giây, 9 máy giữ nguyên địa chỉ và khóa. Bản sao lưu trên EC2: `~/headscale-backup-20261225T112217Z` (dữ liệu, cấu hình, compose). Chưa thuê thử lại trên máy thật. Chi tiết: `docs/moonlight-connectivity-checklist.md`.
