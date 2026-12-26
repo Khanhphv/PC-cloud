@@ -39,6 +39,25 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(result["caddy"], caddy)
                 self.assertEqual(result["server"], others)
 
+    def test_network_it(self):
+        # (paths, main, chạy bài IT mạng)
+        cases = [
+            (["pc-client/app/backend/pccloudclient.cpp"], False, True),
+            (["pc-client/README.md"], False, False),
+            (["pc-server-nest/src/hosts/headscale-http.ts"], False, True),
+            (["pc-server-nest/src/main.ts"], False, False),
+            (["pc-server/headscale/docker-compose.yml"], False, True),
+            (["pc-server/main.go"], False, False),
+            (["pc-agent/internal/hostsetup/hostsetup.go"], False, True),
+            (["pc-agent/main.go"], False, False),
+            # main-release chờ bài này: bị bỏ qua thì bản build main cũng bị bỏ qua.
+            (["pc-agent/main.go"], True, True),
+            ([".github/workflows/pc-cloud-ci.yml"], False, True),
+        ]
+        for paths, main, network in cases:
+            with self.subTest(paths=paths):
+                self.assertEqual(select(paths, main)["network"], network)
+
     def test_sunshine_patch(self):
         # (paths, chạy job sunshine-pilot)
         cases = [
