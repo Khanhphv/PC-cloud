@@ -2,6 +2,7 @@ package cleanup
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 )
 
@@ -57,6 +58,31 @@ func (p places) appData(local, roaming string) error {
 		return errAppData
 	}
 	return nil
+}
+
+var serviceExe = regexp.MustCompile(`(?i)^\s*(?:"([^"]+\.exe)"|(.+?\.exe)(?:\s|$))`)
+
+// serviceDir trả thư mục cài của phần mềm từ lệnh chạy service, rỗng nếu không rõ hoặc thư mục quá rộng (gốc ổ đĩa,
+// Program Files, trong Windows): chừa cả thư mục đó thì ứng dụng của khách cũng được chừa.
+func serviceDir(command, windowsDir string, programs ...string) string {
+	m := serviceExe.FindStringSubmatch(command)
+	if m == nil {
+		return ""
+	}
+	dir := m[1] + m[2]
+	dir = dir[:max(strings.LastIndex(dir, `\`), 0)]
+	if hasSuffixFold(dir, `\tools`) { // service của Sunshine nằm ở Sunshine\tools\sunshinesvc.exe
+		dir = dir[:len(dir)-len(`\tools`)]
+	}
+	if len(dir) <= len(`C:\`) || dir[1] != ':' || within(dir, windowsDir) {
+		return ""
+	}
+	for _, wide := range append([]string{windowsDir}, programs...) {
+		if within(wide, dir) {
+			return ""
+		}
+	}
+	return dir
 }
 
 // within: path là dir hoặc nằm trong dir.

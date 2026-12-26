@@ -18,7 +18,8 @@ import (
 
 type windowsSystem struct {
 	windowsDir string
-	kept       []string // thư mục phần mềm host cần
+	programs   string // Program Files
+	agentDir   string
 }
 
 func newSystem() system {
@@ -34,12 +35,8 @@ func newSystem() system {
 	if err != nil {
 		return nil
 	}
-	s := &windowsSystem{windowsDir: dir, kept: []string{filepath.Dir(exe)}}
-	for _, name := range []string{"PC Cloud Agent", "Sunshine", "Tailscale", "NVIDIA Corporation"} {
-		s.kept = append(s.kept, filepath.Join(programs, name))
-	}
 	enableDebugPrivilege()
-	return s
+	return &windowsSystem{windowsDir: dir, programs: programs, agentDir: filepath.Dir(exe)}
 }
 
 // enableDebugPrivilege để mở được cả tiến trình tự chặn quyền truy cập. Không được cấp (không phải admin) thì những
@@ -390,14 +387,44 @@ var shell = map[string]bool{
 	"useroobebroker.exe": true,
 }
 
-func (s *windowsSystem) keep(path string) bool {
-	for _, dir := range s.kept {
+// hostServices: service của phần mềm mà khách cần để kết nối. Khóa service ở HKLM nên khách không sửa được.
+var hostServices = []string{"SunshineService", "sunshinesvc", "Sunshine", "Tailscale", "NvContainerLocalSystem"}
+
+func (s *windowsSystem) keep() func(string) bool {
+	dirs := []string{s.agentDir, filepath.Join(s.windowsDir, "SystemApps"), filepath.Join(s.windowsDir, `System32\DriverStore`)}
+	for _, name := range []string{"PC Cloud Agent", "Sunshine", "Tailscale", "NVIDIA Corporation"} {
+		dirs = append(dirs, filepath.Join(s.programs, name))
+	}
+	// Đọc lại mỗi lần dọn: agent có thể vừa cài hoặc cập nhật Sunshine, Tailscale.
+	for _, name := range hostServices {
+		if dir := serviceDir(serviceCommand(name), s.windowsDir, s.programs, s.programs+" (x86)"); dir != "" {
+			dirs = append(dirs, dir)
+		}
+	}
+	return func(path string) bool { return s.kept(path, dirs) }
+}
+
+func serviceCommand(name string) string {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+name, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer key.Close()
+	command, _, err := key.GetStringValue("ImagePath")
+	if err != nil {
+		return ""
+	}
+	if expanded, err := registry.ExpandString(command); err == nil {
+		return expanded
+	}
+	return command
+}
+
+func (s *windowsSystem) kept(path string, dirs []string) bool {
+	for _, dir := range dirs {
 		if inside(path, dir) {
 			return true
 		}
-	}
-	if inside(path, filepath.Join(s.windowsDir, "SystemApps")) {
-		return true
 	}
 	if samePath(path, filepath.Join(s.windowsDir, "explorer.exe")) {
 		return true

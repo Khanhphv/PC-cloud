@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,7 +126,7 @@ func TestWindowsAutoruns(t *testing.T) {
 }
 
 func TestWindowsKeep(t *testing.T) {
-	s := &windowsSystem{windowsDir: `C:\Windows`, kept: []string{`C:\Program Files\Sunshine`}}
+	keep := (&windowsSystem{windowsDir: `C:\Windows`, programs: `C:\Program Files`, agentDir: `D:\agent`}).keep()
 	for path, want := range map[string]bool{
 		`C:\Windows\explorer.exe`:                              true,
 		`C:\WINDOWS\System32\RuntimeBroker.exe`:                true,
@@ -136,8 +137,11 @@ func TestWindowsKeep(t *testing.T) {
 		`C:\Windows\System32\Tasks\dllhost.exe`:                false,
 		`C:\Program Files\Sunshine\sunshine.exe`:               true,
 		`C:\Program Files\Sunshine2\x.exe`:                     false,
+		`C:\Program Files\Tailscale\tailscale-ipn.exe`:         true,
+		`D:\agent\pc-cloud-tray.exe`:                           true,
+		`C:\Windows\System32\DriverStore\FileRepository\nv_dispi.inf_amd64_1\Display.NvContainer\NVDisplay.Container.exe`: true,
 	} {
-		if s.keep(path) != want {
+		if keep(path) != want {
 			t.Errorf("%s: muốn %v", path, want)
 		}
 	}
@@ -199,6 +203,17 @@ func TestWindowsProcessOwners(t *testing.T) {
 	}
 	if system == 0 {
 		t.Fatal("không thấy tiến trình nào của SYSTEM")
+	}
+}
+
+func TestWindowsServiceCommand(t *testing.T) {
+	// Service có sẵn trên mọi máy Windows, lệnh chạy ghi bằng biến môi trường.
+	command := serviceCommand("Schedule")
+	if !strings.Contains(strings.ToLower(command), `\system32\svchost.exe`) || strings.Contains(command, "%") {
+		t.Fatalf("command = %q", command)
+	}
+	if serviceCommand("pc-cloud-khong-co") != "" {
+		t.Fatal("service không có mà vẫn trả lệnh")
 	}
 }
 

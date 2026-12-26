@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -71,8 +72,10 @@ func (f *fakeSystem) kill(p process) error {
 	f.apps = left
 	return nil
 }
-func (f *fakeSystem) keep(path string) bool { return strings.HasPrefix(path, `C:\Windows\`) }
-func (f *fakeSystem) self() uint32          { return 2 }
+func (f *fakeSystem) keep() func(string) bool {
+	return func(path string) bool { return strings.HasPrefix(path, `C:\Windows\`) }
+}
+func (f *fakeSystem) self() uint32 { return 2 }
 func (f *fakeSystem) autoruns() (map[string]setting, error) {
 	out := map[string]setting{}
 	for k, v := range f.runs {
@@ -142,6 +145,7 @@ func capture(t *testing.T, f *fakeSystem) *Baseline {
 	if err != nil {
 		t.Fatal(err)
 	}
+	time.Sleep(50 * time.Millisecond) // giờ ghi trên file thô hơn giờ của tiến trình; khách thật tới sau vài giây
 	// Qua file như chạy thật.
 	path := filepath.Join(t.TempDir(), "baseline.json")
 	if err := b.Save(path); err != nil {
@@ -545,6 +549,9 @@ func TestPlaces(t *testing.T) {
 
 // Windows cắt dấu chấm và dấu cách ở cuối tên: không xóa theo tên đó, chỉ báo còn sót.
 func TestCleanDoesNotTouchTrailingDotNames(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("đường dẫn thường không tạo được tên này, xem TestWindowsSweepTrailingDotKeepsOwnerFile")
+	}
 	for _, name := range []string{"a.txt.", "a.txt ", "thu-muc."} {
 		f := newFake(t)
 		write(t, f.path("Desktop", "a.txt"), "1")
@@ -570,5 +577,36 @@ func TestRetryable(t *testing.T) {
 	locked := errors.New("file đang bị khóa")
 	if !Retryable(locked) || Retryable(errors.Join(locked, fmt.Errorf("Steam: %w", Final(errors.New("x"))))) {
 		t.Fatal("phân loại lỗi sai")
+	}
+}
+
+// Sunshine, Tailscale cài ở chỗ khác mặc định vẫn phải được chừa, nhưng không được chừa cả ổ đĩa.
+func TestServiceDir(t *testing.T) {
+	for command, want := range map[string]string{
+		`"D:\Apps\Sunshine\tools\sunshinesvc.exe"`:           `D:\Apps\Sunshine`,
+		`"D:\Mang\Tailscale\tailscaled.exe" --state x.exe`:   `D:\Mang\Tailscale`,
+		`C:\Program Files\Sunshine\Tools\sunshinesvc.exe -k`: `C:\Program Files\Sunshine`,
+		`D:\sunshinesvc.exe`:                                 ``,
+		`D:\tools\sunshinesvc.exe`:                           ``,
+		`C:\Program Files\sunshinesvc.exe`:                   ``,
+		`C:\Program Files (x86)\tools\x.exe`:                 ``,
+		`C:\Windows\System32\svchost.exe -k netsvcs`:         ``,
+		`\\may-khac\Sunshine\sunshinesvc.exe`:                ``,
+		`\SystemRoot\System32\drivers\x.sys`:                 ``,
+		``:                                                   ``,
+	} {
+		if got := serviceDir(command, `C:\Windows`, `C:\Program Files`, `C:\Program Files (x86)`); got != want {
+			t.Errorf("%s: %q, muốn %q", command, got, want)
+		}
+	}
+}
+
+// File chủ máy tạo ngay trước lúc chụp, ở chỗ không theo dõi, cũng là file cũ.
+func TestCaptureTimeCoversWholeCapture(t *testing.T) {
+	f := newFake(t)
+	before := time.Now()
+	b := capture(t, f)
+	if b.Taken.Before(before) {
+		t.Fatalf("Taken = %v, trước lúc bắt đầu chụp %v", b.Taken, before)
 	}
 }

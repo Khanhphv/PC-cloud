@@ -48,8 +48,8 @@ type system interface {
 	userSteam() (string, error)
 	processes() ([]process, error)
 	kill(process) error
-	// keep: tiến trình nền của Windows, agent hoặc phần mềm mà host cần, không đóng.
-	keep(path string) bool
+	// keep trả hàm nhận ra tiến trình nền của Windows, agent hoặc phần mềm mà host cần, không đóng.
+	keep() func(path string) bool
 	self() uint32 // PID của agent
 	autoruns() (map[string]setting, error)
 	setAutorun(key string, old *setting) error // nil: xóa mục
@@ -91,8 +91,7 @@ func (c *Cleaner) Capture(ctx context.Context, attempt string) (*Baseline, error
 	if err != nil {
 		return nil, err
 	}
-	// Lùi một giây: giờ ghi trên file làm tròn thô hơn giờ của tiến trình.
-	b := &Baseline{Schema: baselineSchema, Attempt: attempt, User: user, Taken: time.Now().Add(-time.Second)}
+	b := &Baseline{Schema: baselineSchema, Attempt: attempt, User: user}
 	budget := &budget{left: maxEntries}
 	folders, err := c.sys.folders()
 	if err != nil {
@@ -129,6 +128,8 @@ func (c *Cleaner) Capture(ctx context.Context, attempt string) (*Baseline, error
 	if b.Registry, err = c.sys.registryLogins(); err != nil {
 		return nil, fmt.Errorf("không đọc được đăng nhập trong registry: %w", bare(err))
 	}
+	// Lấy giờ sau cùng: chưa có khách nào vào trước lúc này, nên file chủ máy tạo trong lúc đang chụp vẫn được giữ.
+	b.Taken = time.Now()
 	return b, nil
 }
 
@@ -291,9 +292,10 @@ func (c *Cleaner) sessionApps(b *Baseline) ([]process, error) {
 	for _, p := range all {
 		byPID[p.PID] = p
 	}
+	keep := c.sys.keep()
 	var out []process
 	for _, p := range all {
-		if isAccountApp(p.Path) || !known[p.key()] && !c.sys.keep(p.Path) && !c.ours(p, byPID) {
+		if isAccountApp(p.Path) || !known[p.key()] && !keep(p.Path) && !c.ours(p, byPID) {
 			out = append(out, p)
 		}
 	}

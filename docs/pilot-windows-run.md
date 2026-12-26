@@ -28,6 +28,7 @@ Sao chép phiếu cho mỗi lần chạy. Ghi giờ UTC và độ lệch đồng
    - Trong một phiên khác, lần lượt: xóa một file có sẵn trên Desktop vào Thùng rác (phải còn và khôi phục được); kéo một file có sẵn từ Desktop sang Downloads (phải còn); kéo một thư mục cũ từ ổ khác vào Desktop (phải còn, PC về xác nhận tay); chuyển vị trí Desktop trong Properties (PC về xác nhận tay).
    - Bật sao lưu Desktop của OneDrive rồi thuê: PC phải về xác nhận tay, web nói rõ thư mục đang đồng bộ.
    - Khởi động lại service Sunshine giữa phiên rồi kết thúc: PC vẫn phải tự dọn được. Lỗi "không đóng được (PID …)" thì tra PID đó trong Task Manager và ghi lại tên.
+   - Mở lại Tailscale từ menu Start giữa phiên rồi kết thúc: dọn xong `tailscale status` vẫn online và lượt thuê sau kết nối được.
    - Để ổ HDD phụ ngủ rồi giữ máy: ghi thời gian chụp trong `agent.log`.
    - Kết thúc phiên rồi chạm chuột tại host ngay sau 20 giây trong lúc rút mạng, cắm mạng lại: PC không được tự dọn.
    - Lặp lại ba ca: giữ một file mới bị khóa bằng ứng dụng chạy quyền admin (PC phải ở lại "Chờ dọn", web ghi lý do, xác nhận tay được); kết thúc `pc-agent.exe` giữa lúc dọn; chủ máy xác nhận tay giữa lúc dọn rồi khách mới giữ máy ngay.
