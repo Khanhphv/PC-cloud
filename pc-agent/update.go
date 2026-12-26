@@ -61,6 +61,7 @@ type agentUpdater struct {
 	ob       *outbox
 	agentID  string
 	port     int
+	cleaner  *pilotCleaner
 }
 
 func newAgentUpdater(dir, server, id string, ob *outbox, stop context.CancelFunc, port int) *agentUpdater {
@@ -206,6 +207,9 @@ func (u *agentUpdater) sunshineIdle(ctx context.Context) bool {
 	if g, err := readGuard(u.dir); err == nil && g.Attempt != "" && g.Phase != "cleaned" && g.Until > time.Now().UnixMilli() {
 		return false
 	}
+	if u.cleaner.busy() {
+		return false
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://127.0.0.1:%d/serverinfo", u.port), nil)
 	if err != nil {
 		return false
@@ -301,6 +305,16 @@ func (u *agentUpdater) stage(ctx context.Context, job updateRequest) error {
 	if !job.Immediate && !u.sunshineIdle(ctx) {
 		return errSunshineBusy
 	}
+	// Cập nhật ngay (Immediate) không đợi rảnh. Script cài chạy ngoài agent nên bộ dọn đang chạy sẽ đóng nhầm nó.
+	resume, err := u.cleaner.pause(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !started {
+			resume()
+		}
+	}()
 	powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	scheduleCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()

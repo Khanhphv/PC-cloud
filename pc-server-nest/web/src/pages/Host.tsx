@@ -6,7 +6,7 @@ import { rich } from '../i18n';
 import { Icon } from '../icons';
 import { formatVnd, numberSeparators } from '../lib/format';
 import { t } from '../lib/i18n';
-import { countGroups, countPcs, Pc, pcGroup, pcNoun, pcReason, pcSpecs, runEach } from '../lib/pcs';
+import { autoCleaning, countGroups, countPcs, Pc, pcGroup, pcNoun, pcReason, pcSpecs, runEach } from '../lib/pcs';
 import { filterRows } from '../lib/table';
 import { BulkBar, Callout, DataTable, ErrorText, InlineNumber, Notice, Page, pasteAmount, Section, SidePanel, Stat, useConfirm, usePoll } from '../ui';
 import { CleanModal } from './HostClean';
@@ -14,7 +14,7 @@ import { PcDetails, PcPill } from './PcPanel';
 
 // Link cố định tới bộ cài 1 chạm của bản mới nhất (server chuyển tới GitHub Releases).
 const setupUrl = '/download/agent-setup';
-type Settings = Partial<Pick<Pc, 'name' | 'price' | 'minutes' | 'enabled'>>;
+type Settings = Partial<Pick<Pc, 'name' | 'price' | 'minutes' | 'enabled' | 'auto_clean'>>;
 
 export function HostPage() {
   const { data, error, refresh } = usePoll(() => api<Pc[]>('/host/pcs'), 10_000);
@@ -59,7 +59,7 @@ export function HostPage() {
     }
     return ok;
   };
-  // API nhận cả 4 giá trị nên gửi kèm giá trị hiện tại của những mục không đổi.
+  // API cần đủ tên, giá, lượt thử, bật tắt nên gửi kèm giá trị hiện tại; auto_clean chỉ gửi khi đổi.
   const save = (list: Pc[], change: Settings) => each(list, (pc) => api(`/host/pcs/${encodeURIComponent(pc.agent)}`, 'PUT', {
     name: pc.name, price: pc.price, minutes: pc.minutes, enabled: pc.enabled, ...change,
   }), t('host.saved'));
@@ -69,7 +69,8 @@ export function HostPage() {
     if (!await ask(t('host.release'), rich('host.releaseText', { name: <b>{pc.name}</b> }), t('host.release'), true)) return;
     if (await each([pc], () => api(`/host/pcs/${encodeURIComponent(pc.agent)}`, 'DELETE'), t('host.released'))) setOpen(undefined);
   };
-  const action = (pc: Pc) => pc.lease?.phase === 'dirty'
+  // Đang tự dọn thì không mời xác nhận tay; cần gấp vẫn có nút trong khung chi tiết.
+  const action = (pc: Pc) => pc.lease?.phase === 'dirty' && !autoCleaning(pc)
     ? <Button size="xs" onClick={() => setCleaning(pc.agent)}>{t('host.confirmClean')}</Button>
     : <Button size="xs" variant="default" onClick={() => setOpen(pc.agent)}>{t('host.details')}</Button>;
 
@@ -92,9 +93,9 @@ export function HostPage() {
       <Notice message={message} onDismiss={() => setMessage(undefined)} />
       {!data ? (!error && <Text c="dimmed">{t('ui.loading')}</Text>) : data.length === 0 ? <Onboarding /> : (
         <>
-          {dirty.map((pc) => (
+          {dirty.filter((pc) => !autoCleaning(pc)).map((pc) => (
             <Callout key={pc.agent} tone="yellow" title={t('host.dirtyTitle', { name: pc.name })}>
-              {t('host.dirtyText')}
+              {pc.advice_code === 'clean_failed' ? t('host.cleanFailedText', { error: pc.clean_error }) : t('host.dirtyText')}
               <div><Button size="xs" mt="xs" onClick={() => setCleaning(pc.agent)}>{t('host.clean')}</Button></div>
             </Callout>
           ))}
@@ -187,8 +188,8 @@ function PcCard({ pc, busy, action, onEnable }: { pc: Pc; busy: boolean; action:
 
 function SettingsForm({ pc, busy, onSave }: { pc: Pc; busy: boolean; onSave: (change: Settings) => Promise<boolean> }) {
   // Chỉ giữ mục đang sửa; mục khác theo dữ liệu mới nhất, để Lưu không ghi đè giá/bật tắt vừa đổi ở bảng.
-  const [edit, setEdit] = useState<{ name?: string; price?: string | number; minutes?: string | number; enabled?: boolean }>({});
-  const { name, price, minutes, enabled } = { name: pc.name, price: pc.price as string | number, minutes: pc.minutes as string | number, enabled: pc.enabled, ...edit };
+  const [edit, setEdit] = useState<{ name?: string; price?: string | number; minutes?: string | number; enabled?: boolean; autoClean?: boolean }>({});
+  const { name, price, minutes, enabled, autoClean } = { name: pc.name, price: pc.price as string | number, minutes: pc.minutes as string | number, enabled: pc.enabled, autoClean: pc.auto_clean, ...edit };
   const valid = !!name.trim() && price !== '' && Number(price) >= 0 && Number.isInteger(Number(minutes)) && Number(minutes) >= 1 && Number(minutes) <= 1440;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -198,6 +199,7 @@ function SettingsForm({ pc, busy, onSave }: { pc: Pc; busy: boolean; onSave: (ch
     if (edit.price !== undefined) change.price = Number(price);
     if (edit.minutes !== undefined) change.minutes = Number(minutes);
     if (edit.enabled !== undefined) change.enabled = enabled;
+    if (edit.autoClean !== undefined) change.auto_clean = autoClean;
     if (await onSave(change)) setEdit({});
   };
   return (
@@ -211,6 +213,8 @@ function SettingsForm({ pc, busy, onSave }: { pc: Pc; busy: boolean; onSave: (ch
           <NumberInput label={t('host.trial')} min={1} max={1440} allowDecimal={false} value={minutes} onChange={(value) => { if (value !== minutes) setEdit({ ...edit, minutes: value }); }} />
         </Group>
         <Switch label={t('host.open')} checked={enabled} onChange={(event) => setEdit({ ...edit, enabled: event.currentTarget.checked })} />
+        <Switch label={t('host.autoClean')} checked={autoClean} onChange={(event) => setEdit({ ...edit, autoClean: event.currentTarget.checked })}
+          description={<>{t('host.autoCleanText')}<br />{t('host.autoCleanLimit')}{pc.online && !pc.can_clean && <><br /><b>{t('host.autoCleanUpdate')}</b></>}</>} />
         <div><Button type="submit" loading={busy} disabled={!valid}>{t('host.save')}</Button></div>
       </Stack>
     </form>

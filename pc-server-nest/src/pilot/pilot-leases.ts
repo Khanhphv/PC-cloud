@@ -23,7 +23,7 @@ const activePhases = "('arming','armed','committing','running')";
 
 // Lệnh lease bền giữa server và host (port từ pc-server/pilot_lease.go):
 //   arming → (host cài hạn chờ hình) armed → (có hình đầu) committing → (host cài hạn ngắt) running
-//   hết hạn / hủy / thu hồi → cleanup → (host ngắt stream + thu hồi ghép nối) dirty → (chủ máy xác nhận sạch) xóa lease.
+//   hết hạn / hủy / thu hồi → cleanup → (host ngắt stream + thu hồi ghép nối) dirty → (agent tự dọn xong, hoặc chủ máy xác nhận sạch) xóa lease.
 //   Chưa thiết bị nào từng ghép nối thì không ai vào được máy: host dọn xong là xóa lease luôn, không cần chủ máy.
 // Server gửi lại lệnh mỗi lần agent báo host.health cho tới khi agent xác nhận.
 @Injectable()

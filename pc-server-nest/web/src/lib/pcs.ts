@@ -8,11 +8,12 @@ export interface Pc {
   price: number; minutes: number; enabled: boolean; agent_version: string; sunshine_version: string;
   connect_mode: string; last_seen: number; lease: { attempt: string; phase: string; until: number } | null;
   online: boolean; ready: boolean; state: string; status: string; advice: string; advice_code: string;
+  auto_clean: boolean; can_clean: boolean; clean_error: string;
 }
 
 export type PcGroup = 'ready' | 'renting' | 'cleaning' | 'needs_action' | 'closed' | 'offline';
 export type PcTone = 'green' | 'blue' | 'yellow' | 'red' | 'gray';
-type PcState = Pick<Pc, 'state' | 'online' | 'lease'>;
+type PcState = Pick<Pc, 'state' | 'online' | 'lease'> & Partial<Pick<Pc, 'advice_code'>>;
 
 // Server gộp "chờ dọn" vào needs_action (agent và tray đã phát hành đọc như vậy), web tách riêng.
 // Chờ xác nhận sạch thì hiện cả khi PC đã tắt, vì chỉ chủ máy gỡ được trạng thái này.
@@ -26,7 +27,13 @@ const groups: Record<PcGroup, { tone: PcTone; key: TextKey }> = {
   needs_action: { tone: 'red', key: 'pc.needsAction' }, closed: { tone: 'gray', key: 'pc.closed' }, offline: { tone: 'gray', key: 'pc.offline' },
 };
 
+// Agent đang tự dọn, chưa ai phải làm gì.
+export function autoCleaning(pc: PcState): boolean {
+  return pc.lease?.phase === 'dirty' && pc.advice_code === 'auto_cleaning';
+}
+
 export function pcStatus(pc: PcState): { tone: PcTone; label: string } {
+  if (autoCleaning(pc)) return { tone: 'yellow', label: t('pc.autoCleaning') };
   const { tone, key } = groups[pcGroup(pc)];
   return { tone, label: t(key) };
 }
@@ -53,7 +60,7 @@ export function abandoned(lease: { phase: string; until: number }, now: number):
 
 // PC cần người xử lý: lỗi hoặc chờ dọn (số cạnh menu Đội máy).
 export function needsAttention(pc: PcState): boolean {
-  return ['needs_action', 'cleaning'].includes(pcGroup(pc));
+  return ['needs_action', 'cleaning'].includes(pcGroup(pc)) && !autoCleaning(pc);
 }
 
 // Cột "Phiên / lý do". Người xem là chủ máy thì xưng "bạn".
@@ -67,6 +74,8 @@ export function pcReason(pc: Pc, now = Date.now(), owner = false): string {
   }
   if (group === 'cleaning') {
     if (pc.lease?.phase === 'cleanup' && pc.advice_code === 'host_refused') return adviceText(pc);
+    if (autoCleaning(pc)) return t('reason.autoCleaning');
+    if (pc.lease?.phase === 'dirty' && pc.advice_code === 'clean_failed') return t('reason.cleanFailed', { error: pc.clean_error });
     return t(pc.lease?.phase === 'cleanup' ? 'reason.cleanup' : owner ? 'reason.waitYou' : 'reason.waitOwner');
   }
   if (group === 'offline') return pc.last_seen ? t('reason.lost', { ago: ago(pc.last_seen * 1000, now) }) : t('reason.never');

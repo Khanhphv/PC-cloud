@@ -1,6 +1,10 @@
 # Decisions Log
 
-> Nhật ký các quyết định/thay đổi quan trọng theo thời gian, mới nhất lên đầu. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì chuyển vào `CLAUDE.md` § Quyết định thiết kế, chỉ ghi ở đây một dòng trỏ tới đó. Mục từ 2026-12-18 trở về trước: xem `decisions-log-archive.md`.
+> Nhật ký các quyết định/thay đổi quan trọng theo thời gian, mới nhất lên đầu. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì chuyển vào `CLAUDE.md` § Quyết định thiết kế, chỉ ghi ở đây một dòng trỏ tới đó. Mục từ 2026-12-19 trở về trước: xem `decisions-log-archive.md`.
+
+## 2026-12-26
+
+- **PC tự dọn sau phiên thuê, bỏ bước chủ máy bấm xác nhận (người dùng chốt dọn tại chỗ, bật sẵn, tắt được; Claude làm, nhánh `feat/auto-clean`):** dọn lỗi hoặc không chắc thì vẫn chờ xác nhận tay. Quyết định và giới hạn: `docs/design-decisions.md`. **Thứ tự bắt buộc:** merge server và web → báo chủ máy → nghiệm thu bước 8 của `docs/pilot-windows-run.md` → áp dụng điều khoản 1.2 (`docs/terms-1.2-draft.md`) → mới gắn tag phát hành agent. Review Opus tìm ra 3 lỗi xóa nhầm file của chủ máy (file bị bỏ vào Thùng rác hoặc kéo sang thư mục khác, thư mục OneDrive, khách đổi vị trí Desktop), đã sửa kèm test. Chưa thử trên Windows thật.
 
 ## 2026-12-26
 
@@ -77,9 +81,3 @@
 - **P2 xong (Claude, `feat/payments`):** webhook SePay ký HMAC, đối soát API mỗi 10 phút, mã QR qua server. Nghi trùng thì để `review`, không tự cộng. Mới test với SePay giả, chưa có giao dịch thật.
 - **Chốt cách biết người thuê đã thoát, ưu tiên quyền lợi người thuê** (`docs/payments-plan.md`): có thể đang chơi thì không ngắt; chỉ tính tiền tới lần cuối có bằng chứng đang dùng (nhịp của app + `enc_sessions`); chấp nhận rủi ro khách cố tình tắt cả hai tín hiệu được chơi miễn phí tới hết phiên. Làm ở P3/P6.
 - **Review hiệu năng + bảo mật (Claude), đã vá trên `feat/payments`:** sổ cái bị `INSERT OR REPLACE` ghi đè (thêm trigger), agent dội dữ liệu làm đầy ổ (`src/agent-quota.ts`), `metrics` không bao giờ xóa (giữ 30 ngày), khóa webhook ≥ 16 ký tự, giá tối đa 10 triệu đ/giờ. Chưa vá: xem `progress.md`.
-
-## 2026-12-19
-
-- **Phát hành `pc-agent-v0.5.1`** (từ `ed90fbf`): sửa bộ cài v0.5.0 dừng giữa chừng, tray báo đang thuê/chờ dọn.
-- **Thêm `scripts/check.py`: kiểm tra từng module tại máy dev, chọn module giống CI** (Claude). Test `pc-server-nest` giờ chạy thẳng trên Windows, không cần Docker: sửa 5 test xóa thư mục tạm khi SQLite còn mở (làm treo trên Windows). Sửa `AGENTS.md` và các tài liệu còn ghi production là server Go.
-- **App, tray và web đồng bộ câu chữ, icon, màu** (người dùng chốt "Sửa hết" sau khi đối chiếu; chi tiết `docs/design-decisions.md`). Server trả 410 cho cả hết giờ lẫn quá hạn chờ hình, app phân biệt bằng `deadline`. Agent chỉ cập nhật khi quản trị xếp hàng hoặc đặt phiên bản tối thiểu nên web không ghi "tự cập nhật" nữa.

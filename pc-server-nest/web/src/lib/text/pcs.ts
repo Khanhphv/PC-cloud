@@ -5,6 +5,7 @@ export const pcText = {
   'pc.ready': ['Sẵn sàng', 'Ready', '可出租'],
   'pc.renting': ['Đang thuê', 'In use', '租用中'],
   'pc.cleaning': ['Chờ dọn', 'Needs cleanup', '待清理'],
+  'pc.autoCleaning': ['Đang tự dọn', 'Cleaning itself', '正在自动清理'],
   'pc.needsAction': ['Cần xử lý', 'Needs attention', '需处理'],
   'pc.closed': ['Tắt cho thuê', 'Renting off', '已关闭出租'],
   'pc.offline': ['Offline', 'Offline', '离线'],
@@ -22,6 +23,8 @@ export const pcText = {
 
   'reason.timeLeft': ['{phase} · còn {count} phút', '{phase} · {count} min left', '{phase} · 剩余 {count} 分钟'],
   'reason.cleanup': ['Máy đang tự ngắt và dọn phiên', 'The PC is disconnecting and closing the session', '主机正在断开连接并结束会话'],
+  'reason.autoCleaning': ['Dọn xong sẽ tự mở lại cho thuê', 'Opens for renting again when done', '清理完成后自动重新开放出租'],
+  'reason.cleanFailed': ['Không tự dọn được: {error}', 'Automatic cleanup failed: {error}', '自动清理失败：{error}'],
   'reason.waitYou': ['Chờ bạn xác nhận sạch', 'Waiting for you to confirm cleanup', '等待你确认清理'],
   'reason.waitOwner': ['Chờ chủ máy xác nhận sạch', 'Waiting for the owner to confirm cleanup', '等待机主确认清理'],
   'reason.lost': ['Mất kết nối {ago}', 'Disconnected {ago}', '{ago}断开连接'],
@@ -31,6 +34,16 @@ export const pcText = {
   'advice.link_account': ['Đăng nhập Discord để liên kết PC.', 'Sign in with Discord to link this PC.', '请使用 Discord 登录以关联此主机。'],
   'advice.clean_desktop': [
     'Khôi phục desktop rồi xác nhận trong trang quản lý PC.', 'Restore the desktop, then confirm on the My PCs page.', '请恢复桌面，然后在“我的主机”页面确认。',
+  ],
+  'advice.auto_cleaning': [
+    'PC đang tự dọn sau phiên thuê và sẽ tự mở lại, bạn không cần làm gì.',
+    'This PC is cleaning itself after the rental and will open again on its own. You do not need to do anything.',
+    '主机正在租用结束后自动清理，完成后会自动重新开放，你无需操作。',
+  ],
+  'advice.clean_failed': [
+    'PC không tự dọn sạch được. Khôi phục desktop rồi xác nhận trong trang quản lý PC.',
+    'This PC could not clean itself. Restore the desktop, then confirm on the My PCs page.',
+    '主机未能自动清理干净。请恢复桌面，然后在“我的主机”页面确认。',
   ],
   'advice.install_patched_sunshine': [
     'Cài bản Sunshine dành cho pilot có kiểm tra hạn tại host.',
@@ -125,6 +138,11 @@ export const pcText = {
     'Check that the desktop is clean, then confirm to put the PC back on the rental list.',
     '请检查桌面已清理干净，确认后主机将重新开放出租。',
   ],
+  'host.cleanFailedText': [
+    'PC không tự dọn sạch được ({error}). Kiểm tra desktop rồi xác nhận để PC quay lại danh sách cho thuê.',
+    'This PC could not clean itself ({error}). Check the desktop, then confirm to put the PC back on the rental list.',
+    '主机未能自动清理干净（{error}）。请检查桌面，确认后主机将重新开放出租。',
+  ],
   'host.clean': ['Dọn máy', 'Clean up', '清理主机'],
   'host.filter': ['Lọc PC', 'Filter PCs', '筛选主机'],
   'host.filterHint': ['Lọc theo tên, GPU…', 'Filter by name, GPU…', '按名称、GPU 筛选…'],
@@ -160,6 +178,20 @@ export const pcText = {
   'host.noPrice': ['Chưa đặt giá', 'No price set', '未设置价格'],
   'host.trialShort': ['thử {count} phút', '{count} min trial', '试玩 {count} 分钟'],
   'host.open': ['Mở cho thuê', 'Open for renting', '开放出租'],
+  'host.autoClean': ['Tự dọn sau phiên', 'Clean up automatically after each session', '会话结束后自动清理'],
+  'host.autoCleanText': [
+    'Mỗi khi hết phiên, PC tự đóng ứng dụng, xóa file mới trong Desktop, Downloads, Documents, Pictures, Videos, Music, dọn Thùng rác rồi mở lại cho thuê. Launcher và trình duyệt có thay đổi trong phiên bị xóa toàn bộ dữ liệu, kể cả tài khoản, bookmark và mật khẩu của bạn. File do ứng dụng của bạn tải về trong lúc có khách cũng bị xóa. Game đã cài và file có sẵn được giữ lại.',
+    'After each session the PC closes apps, deletes new files in Desktop, Downloads, Documents, Pictures, Videos and Music, clears new items from the Recycle Bin, then opens for renting again. Launchers and browsers that changed during the session lose all their data, including your own accounts, bookmarks and saved passwords. Files your own apps download while a renter is connected are deleted too. Installed games and existing files are kept.',
+    '每次会话结束后，主机会关闭应用，删除桌面、下载、文档、图片、视频和音乐文件夹中的新文件，清理回收站中的新内容，然后重新开放出租。会话期间有变化的启动器和浏览器会被清除全部数据，包括你自己的账号、书签和已保存的密码。租用期间由你自己的应用下载的文件也会被删除。已安装的游戏和原有文件会保留。',
+  ],
+  'host.autoCleanLimit': [
+    'Không gỡ được mã độc, file để ở thư mục hoặc ổ khác, và tài khoản Microsoft thêm vào Windows. Desktop hoặc Documents nằm trong OneDrive thì PC không tự dọn. Nếu bạn đồng bộ các thư mục này bằng Google Drive, Dropbox hay dịch vụ khác, hãy tắt mục này, vì xóa trên PC có thể xóa cả bản trên đám mây. Tắt mục này thì bạn tự kiểm tra và xác nhận sau mỗi phiên.',
+    'It cannot remove malware, files left in other folders or drives, or a Microsoft account added to Windows. A PC whose Desktop or Documents is in OneDrive does not clean itself. If you sync these folders with Google Drive, Dropbox or another service, turn this off: files deleted here may also be deleted in the cloud. With this off, you check the PC and confirm after every session.',
+    '无法清除恶意软件、存放在其他文件夹或磁盘的文件，以及添加到 Windows 的 Microsoft 账号。如果桌面或文档位于 OneDrive 中，主机不会自动清理。如果你用 Google Drive、Dropbox 等服务同步这些文件夹，请关闭此项，因为在主机上删除的文件可能也会从云端删除。关闭后，你需要在每次会话后自行检查并确认。',
+  ],
+  'host.autoCleanUpdate': [
+    'Agent trên PC này chưa hỗ trợ tự dọn. Cập nhật agent để dùng.', 'The agent on this PC cannot clean up automatically yet. Update it to use this.', '此主机上的 Agent 尚不支持自动清理，请更新后使用。',
+  ],
   'host.settings': ['Cấu hình cho thuê', 'Rental settings', '出租设置'],
   'host.name': ['Tên hiển thị', 'Display name', '显示名称'],
   'host.nameMissing': ['Nhập tên hiển thị', 'Enter a display name', '请输入显示名称'],

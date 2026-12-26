@@ -6,7 +6,8 @@ const now = 1_800_000_000_000;
 const pc = (extra: Partial<Pc> = {}): Pc => ({
   agent: 'host-1', name: 'Máy A', hostname: 'A', owner: '200', cpu: 'i5', gpu: 'NVIDIA GeForce RTX 3060', ram_mb: 16384, price: 15000, minutes: 30,
   enabled: true, agent_version: '0.5.0', sunshine_version: '1', connect_mode: 'tailscale', last_seen: now / 1000, lease: null,
-  online: true, ready: true, state: 'ready', status: '', advice: '', advice_code: '', ...extra,
+  online: true, ready: true, state: 'ready', status: '', advice: '', advice_code: '',
+  auto_clean: true, can_clean: true, clean_error: '', ...extra,
 });
 const lease = (phase: string, until = now) => ({ attempt: 'x', phase, until });
 
@@ -22,6 +23,15 @@ test('waiting for cleanup is separate from needing a fix', () => {
   assert.deepEqual([stuck('dirty', 2000), stuck('cleanup', 1000), stuck('cleanup', 1001), stuck('running', 1), stuck('running', 1001)], [true, true, false, true, false]);
   assert.deepEqual(countGroups(list), { ready: 1, renting: 1, cleaning: 1, needs_action: 1, closed: 0, offline: 0 });
   assert.equal(list.filter(needsAttention).length, 2);
+});
+
+test('a PC cleaning itself asks nobody for help, a failed cleanup does', () => {
+  const cleaning = pc({ state: 'needs_action', lease: lease('dirty'), advice_code: 'auto_cleaning', advice: 'x' });
+  assert.deepEqual([pcGroup(cleaning), pcStatus(cleaning).label, needsAttention(cleaning)], ['cleaning', 'Đang tự dọn', false]);
+  assert.match(pcReason(cleaning, now, true), /tự mở lại/);
+  const failed = pc({ state: 'needs_action', lease: lease('dirty'), advice_code: 'clean_failed', clean_error: 'còn ứng dụng đang mở' });
+  assert.deepEqual([pcStatus(failed).label, needsAttention(failed)], ['Chờ dọn', true]);
+  assert.equal(pcReason(failed, now, true), 'Không tự dọn được: còn ứng dụng đang mở');
 });
 
 test('reason column says what is happening and who must act', () => {

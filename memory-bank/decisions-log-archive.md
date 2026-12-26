@@ -2,6 +2,12 @@
 
 > Các mục cũ chuyển ra từ `decisions-log.md` khi file chính vượt ngưỡng ~60-80 dòng (xem `CLAUDE.md` § Memory bank, quy tắc 4). Không còn ai cần tra nhanh — chỉ đọc khi phải tra lịch sử cũ.
 
+## 2026-12-19
+
+- **Phát hành `pc-agent-v0.5.1`** (từ `ed90fbf`): sửa bộ cài v0.5.0 dừng giữa chừng, tray báo đang thuê/chờ dọn.
+- **Thêm `scripts/check.py`: kiểm tra từng module tại máy dev, chọn module giống CI** (Claude). Test `pc-server-nest` giờ chạy thẳng trên Windows, không cần Docker: sửa 5 test xóa thư mục tạm khi SQLite còn mở (làm treo trên Windows). Sửa `AGENTS.md` và các tài liệu còn ghi production là server Go.
+- **App, tray và web đồng bộ câu chữ, icon, màu** (người dùng chốt "Sửa hết" sau khi đối chiếu; chi tiết `docs/design-decisions.md`). Server trả 410 cho cả hết giờ lẫn quá hạn chờ hình, app phân biệt bằng `deadline`. Agent chỉ cập nhật khi quản trị xếp hàng hoặc đặt phiên bản tối thiểu nên web không ghi "tự cập nhật" nữa.
+
 ## 2026-12-18
 
 - **Bộ cài `pc-agent-v0.5.0` dừng giữa chừng:** `install-release.ps1` gán `$trayExe` đè tham số `$TrayExe` (PowerShell không phân biệt hoa thường) nên chép tray lên chính nó. Đã sửa + thêm kiểm tra trong `test-agent-setup.ps1`; cần phát hành bản agent mới.

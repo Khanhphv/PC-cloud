@@ -108,6 +108,8 @@ type State struct {
 	Until   int64  `json:"until,omitempty"`   // hạn của phase, unix ms
 	Attempt string `json:"attempt,omitempty"` // mã lần kết nối, để gửi hỗ trợ
 	Enabled *bool  `json:"enabled,omitempty"` // chủ máy có đang mở cho thuê không; nil = chưa biết
+	// AdviceCode: mã của lời nhắc từ server (pcStatus ở pc-server-nest), tray chỉ dùng các mã CodeXxx.
+	AdviceCode string `json:"advice_code,omitempty"`
 
 	// Field cũ (pilot-tray.ps1 cũng đọc).
 	LoginResult  string `json:"login_result"`
@@ -135,7 +137,14 @@ type ServerStatus struct {
 	Until        int64  `json:"until"`
 	Attempt      string `json:"attempt"`
 	Enabled      *bool  `json:"enabled"`
+	AdviceCode   string `json:"advice_code"`
 }
+
+// Mã lời nhắc của server khi phase là dirty.
+const (
+	CodeAutoCleaning = "auto_cleaning" // agent đang tự dọn, chủ máy không phải làm gì
+	CodeCleanFailed  = "clean_failed"  // tự dọn không xong, chủ máy phải xác nhận tay
+)
 
 // Trạng thái kết nối WebSocket tới server.
 const (
@@ -196,6 +205,7 @@ func Compose(in Inputs) State {
 		}
 		if in.Conn == ConnConnected && !in.Pending {
 			st.Phase, st.Until, st.Attempt, st.Enabled = s.Phase, s.Until, s.Attempt, s.Enabled
+			st.AdviceCode = s.AdviceCode
 		}
 		// Trạng thái server chỉ còn ý nghĩa khi đang kết nối; nặng hơn local thì lấy của server
 		// (vd chưa liên kết tài khoản, desktop chưa dọn — agent không tự biết được).

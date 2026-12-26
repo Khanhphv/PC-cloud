@@ -30,6 +30,8 @@ export interface ServerOptions {
   // Số PC tối đa mỗi tài khoản Discord được kích hoạt (PC_CLOUD_MAX_PCS_PER_OWNER, mặc định 20):
   // ai có Discord cũng kích hoạt được PC, nên không để một người lập vô số agent ghi đầy ổ đĩa.
   maxPcsPerOwner?: number;
+  // Cho agent tự dọn desktop sau phiên. PC_CLOUD_AUTO_CLEAN=0 tắt mọi PC, dùng khi phát hiện dọn nhầm.
+  autoClean?: boolean;
   // Ví + thuê trả tiền (PC_CLOUD_PAYMENTS=1). Bỏ trống = tắt.
   payments?: PaymentSettings;
 }
@@ -82,6 +84,10 @@ export class Settings {
 
   get openSignup(): boolean {
     return this.options.openSignup === true;
+  }
+
+  get autoClean(): boolean {
+    return this.options.autoClean !== false;
   }
 
   get maxPcsPerOwner(): number {
