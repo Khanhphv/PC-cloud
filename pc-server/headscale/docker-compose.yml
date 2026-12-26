@@ -13,7 +13,9 @@
 # Cổng cần mở trên VPS: 80 (ACME), 443 + 8443 (Caddy), 3478 UDP (STUN của derper).
 services:
   headscale:
-    image: headscale/headscale:0.29.7
+    # Không hạ xuống dưới 0.29.8: bản cũ hơn báo sai phiên bản của máy bên kia, Tailscale 1.106 không nối được
+    # với máy chạy bản cũ hơn (docs/moonlight-connectivity-checklist.md mục 2).
+    image: headscale/headscale:0.29.9
     container_name: headscale
     restart: unless-stopped
     command: serve
