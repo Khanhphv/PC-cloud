@@ -72,13 +72,29 @@ Mỗi thay đổi hành vi của code phải có unit test (UT) mới hoặc c�
 
 Thay đổi tài liệu hoặc định dạng thuần túy không cần thêm UT. Ghi rõ lý do khi bàn giao.
 
+## Quy trình integration test (bắt buộc)
+
+UT dùng đồ giả nên không thấy lỗi ở chỗ hai phần nối với nhau. Thay đổi chạm tới chỗ nối (app ↔ server ↔ agent, hoặc gọi Tailscale, Headscale, Sunshine, Windows Firewall, Scheduled Task, bộ cài) phải có IT mới hoặc cập nhật IT, **ngoài** UT.
+
+1. IT chạy phần thật ở cả hai đầu chỗ nối, đúng phiên bản đang phát hành. Phần nào buộc phải giả thì ghi rõ trong README của bài IT.
+2. Khi sửa lỗi ở chỗ nối: chạy IT trên code còn lỗi và xác nhận fail đúng lỗi đó trước khi coi là xong.
+3. IT phải chạy trong CI ở mỗi PR có liên quan. Chưa dựng được (cần GPU, máy Windows thật) thì nói rõ khi bàn giao và ghi vào `docs/unverified-on-windows.md`.
+
+| Bài IT | Kiểm | Chạy |
+|---|---|---|
+| Mạng (`pc-client/tests/network/`) | App vào mạng, nối lại, tìm PC qua Tailscale và Headscale thật | `python scripts/check.py it-network` (cần Docker), CI job "IT mạng" |
+| Agent trên Windows (`.github/scripts/test-agent-*.ps1`) | Bộ cài, tự chạy lại, bộ gỡ | CI job `pc-agent` |
+| Server với simulator (`pc-server-nest/test`) | WebSocket agent, API | `python scripts/check.py pc-server-nest` |
+
+Còn thiếu: agent với Sunshine thật trên Windows (cổng đóng, mở, hết hạn), và cả luồng thuê từ giữ máy tới ghép nối.
+
 ### Lệnh kiểm tra
 
 Chạy từ thư mục gốc repo, trên mọi hệ điều hành (cần Python 3.10+):
 
 ```sh
 python scripts/check.py                  # các module có file đổi so với origin/main
-python scripts/check.py pc-server-nest   # một module: pc-agent, pc-simulator, pc-server-nest, pc-client
+python scripts/check.py pc-server-nest   # một module: pc-agent, pc-simulator, pc-server-nest, pc-client; hoặc it-network (cần Docker)
 python scripts/check.py all
 ```
 

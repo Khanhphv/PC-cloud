@@ -34,22 +34,30 @@ func withPilotLock(fn func() error) error {
 	defer windows.ReleaseMutex(mutex)
 	return fn()
 }
+
+// pilotExpiryTask: hành động, trigger và cài đặt của task hết hạn, tách riêng để test chạy đúng đoạn này.
+// $resume phải tạo từ Get-CimClass: tạo bằng -ClassName thì object thiếu kiểu cha MSFT_TaskTrigger và
+// Register-ScheduledTask từ chối tham số -Trigger.
+const pilotExpiryTask = `$ErrorActionPreference='Stop'
+ $action=New-ScheduledTaskAction -Execute $env:PC_GUARD_EXE -Argument '-pilot-expire'
+ $when=[DateTimeOffset]::FromUnixTimeMilliseconds([long]$env:PC_GUARD_END).LocalDateTime
+ $trigger=New-ScheduledTaskTrigger -Once -At $when
+ $class=Get-CimClass -Namespace Root/Microsoft/Windows/TaskScheduler -ClassName MSFT_TaskEventTrigger
+ $resume=New-CimInstance -ClientOnly -CimClass $class -Property @{
+     Enabled=$true
+     Subscription='<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[(Provider[@Name="Microsoft-Windows-Power-Troubleshooter"] and EventID=1) or (Provider[@Name="Microsoft-Windows-Kernel-Power"] and EventID=507)]]</Select></Query></QueryList>'
+ }
+ $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
+`
+
 func schedulePilotExpiry(ctx context.Context, g pilotGuard) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	// Use the installed agent task's existing principal. Both deadline tasks can run independently of pc-agent.
-	script := `$ErrorActionPreference='Stop'
+	script := pilotExpiryTask + `
  $base=Get-ScheduledTask -TaskName 'pc-agent'
- $action=New-ScheduledTaskAction -Execute $env:PC_GUARD_EXE -Argument '-pilot-expire'
- $when=[DateTimeOffset]::FromUnixTimeMilliseconds([long]$env:PC_GUARD_END).LocalDateTime
- $trigger=New-ScheduledTaskTrigger -Once -At $when
- $resume = New-CimInstance -ClientOnly -Namespace Root/Microsoft/Windows/TaskScheduler -ClassName MSFT_TaskEventTrigger -Property @{
-     Enabled=$true
-     Subscription='<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[(Provider[@Name="Microsoft-Windows-Power-Troubleshooter"] and EventID=1) or (Provider[@Name="Microsoft-Windows-Kernel-Power"] and EventID=507)]]</Select></Query></QueryList>'
- }
- $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
  Register-ScheduledTask -TaskName ('pc-agent-pilot-'+$env:PC_GUARD_SLOT) -Principal $base.Principal -Trigger @($trigger,$resume) -Action $action -Settings $settings -Force | Out-Null`
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

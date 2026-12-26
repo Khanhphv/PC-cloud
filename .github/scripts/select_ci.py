@@ -15,14 +15,19 @@ SUNSHINE = "pc-agent/sunshine/"
 # Caddyfile của stack Headscale/Caddy tự deploy lên production từ main (pc-server-nest/deploy/ec2/sync-caddyfile.sh):
 # dù pc-server/ bị bỏ qua, file này đổi thì chạy job `caddy validate` riêng.
 CADDYFILE = "pc-server/headscale/Caddyfile"
+# Bài IT mạng (pc-client/tests/network): app + Tailscale + Headscale thật. Ngoài app, các file này cũng đổi được kết quả.
+NETWORK = {"pc-server-nest/src/hosts/headscale-http.ts", "pc-server/headscale/config/config.yaml",
+           "pc-server/headscale/docker-compose.yml", "pc-agent/internal/hostsetup/hostsetup.go"}
 
 
 def select(paths, main):
     selected = set()
     sunshine = False
     caddy = False
+    network = False
     for path in paths:
         root = path.partition("/")[0]
+        network = network or path in NETWORK
         if path == CADDYFILE:
             caddy = True
             continue
@@ -30,7 +35,7 @@ def select(paths, main):
             continue
         if root not in MODULES:
             selected = MODULES.copy()
-            sunshine = caddy = True
+            sunshine = caddy = network = True
             break
         selected.add(root)
         sunshine = sunshine or path.startswith(SUNSHINE)
@@ -42,7 +47,8 @@ def select(paths, main):
     matrix = [{"module": m, "os": system} for m, system in GO.items() if m in selected]
     return {"matrix": {"include": matrix}, "go": bool(matrix),
             "client": "pc-client" in selected, "server": SERVER in selected,
-            "release": release, "sunshine": sunshine, "caddy": caddy}
+            "release": release, "sunshine": sunshine, "caddy": caddy,
+            "network": network or "pc-client" in selected}
 
 
 def changed_paths():

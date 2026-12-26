@@ -264,6 +264,7 @@ PilotView {
         networkQueued = false
         discovery.stop()
         discoveryLimit = 0
+        pilotHost = null
         launching.stop()
         launchLimit = 0
         if (pairing) {
@@ -568,6 +569,7 @@ PilotView {
             startNetworkSetup(false)
             return
         }
+        pilotHost = host
         ComputerManager.loadPilotHost(host)
         openDesktop()
     }
@@ -628,6 +630,9 @@ PilotView {
         onRejected: page.cancelNetworkSetup(qsTr("Đã giữ nguyên mạng Tailscale hiện tại nên chưa kết nối được PC này."))
     }
 
+    // PC đang tìm, và thời gian tìm tối đa. Còn phải chừa chỗ cho ghép nối và mở hình trong 120 giây chờ hình.
+    property var pilotHost: null
+    property int discoveryMs: 45000
     property double discoveryLimit: 0
     Timer {
         id: discovery
@@ -659,28 +664,31 @@ PilotView {
     function openDesktop() {
         connectStage = "pair"
         var row = computers.indexOfAgent(pcName)
-        if (row < 0) {
-            if (!discoveryLimit) discoveryLimit = Date.now() + 15000
-            if (Date.now() < discoveryLimit) { discovery.restart(); return }
-            discoveryLimit = 0
-            notice = qsTr("Không kết nối được tới PC. Hãy thử lại sau ít phút.")
-            failLaunch()
-            return
-        }
-        discoveryLimit = 0
-        if (!deadline || repairFor === attempt || !computers.isPaired(row)) {
+        if (row >= 0) {
+            if (deadline && repairFor !== attempt && computers.isPaired(row)) {
+                discoveryLimit = 0
+                launchDesktop()
+                return
+            }
             ComputerManager.setPilotPair(credential, attempt)
             pairing = computers.pairComputerViaPcCloud(row, computers.generatePinString())
             if (pairing) {
+                discoveryLimit = 0
                 session = "connecting"
                 return
             }
             ComputerManager.setPilotPair("", "")
-            notice = qsTr("Chưa kết nối được với PC. Hãy thử lại.")
-            failLaunch()
+        }
+        // Chưa thấy PC, hoặc PC app nhớ từ trước chưa lên mạng ở địa chỉ mới. Vừa vào mạng thì vài giây đầu chưa thông: dò tiếp.
+        if (!discoveryLimit) discoveryLimit = Date.now() + discoveryMs
+        if (Date.now() < discoveryLimit) {
+            if (pilotHost) ComputerManager.loadPilotHost(pilotHost)
+            discovery.restart()
             return
         }
-        launchDesktop()
+        discoveryLimit = 0
+        notice = qsTr("Không kết nối được tới PC. Hãy thử lại sau ít phút.")
+        failLaunch()
     }
     // Ghép nối xong (hoặc vừa thấy PC) thì phải đợi lần hỏi máy kế tiếp, khoảng 3 giây một lần, app mới biết là
     // đã ghép nối và có mục Desktop. Báo lỗi ngay sẽ hủy luôn phiên chưa lên hình.

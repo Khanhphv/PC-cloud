@@ -1,0 +1,11 @@
+*
+!pc-client/app
+!pc-client/globaldefs.pri
+!pc-client/moonlight-common-c
+!pc-client/qmdnsengine
+!pc-client/tests/network
+!pc-server/headscale/config/config.yaml
+!pc-server-nest/package.json
+!pc-server-nest/package-lock.json
+!pc-server-nest/tsconfig.json
+!pc-server-nest/src

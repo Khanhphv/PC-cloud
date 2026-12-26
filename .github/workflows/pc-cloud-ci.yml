@@ -20,6 +20,7 @@ jobs:
       release: ${{ steps.select.outputs.release }}
       sunshine: ${{ steps.select.outputs.sunshine }}
       caddy: ${{ steps.select.outputs.caddy }}
+      network: ${{ steps.select.outputs.network }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -200,6 +201,17 @@ jobs:
           for /r %%f in (results.txt) do @if exist "%%f" findstr /b /c:"FAIL" /c:"   Actual" /c:"   Expected" /c:"   Loc" /c:"Totals" "%%f"
           exit /b %RESULT%
 
+  # App, Tailscale và Headscale thật trong một container (pc-client/tests/network/README.md).
+  network-it:
+    name: IT mạng
+    needs: detect-changes
+    if: needs.detect-changes.outputs.network == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 pc-client/tests/network/run.py
+
   client-build:
     name: Build Windows client
     needs: detect-changes
@@ -208,7 +220,7 @@ jobs:
 
   main-release:
     name: Package and publish Windows build
-    needs: [detect-changes, go-tests, client-tests, client-build]
+    needs: [detect-changes, go-tests, client-tests, network-it, client-build]
     if: needs.detect-changes.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:

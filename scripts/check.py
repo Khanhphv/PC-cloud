@@ -2,6 +2,7 @@
 
     python scripts/check.py                  # các module có file đổi so với origin/main
     python scripts/check.py pc-agent         # chỉ định module
+    python scripts/check.py it-network       # bài IT app + Tailscale + Headscale thật (cần Docker)
     python scripts/check.py all
 
 Chọn module theo file đổi dùng lại select() của CI (.github/scripts/select_ci.py).
@@ -24,12 +25,16 @@ sys.path.insert(0, str(ROOT / ".github" / "scripts"))
 from select_ci import select  # noqa: E402
 
 WINDOWS = os.name == "nt"
-MODULES = ["pc-agent", "pc-simulator", "pc-server-nest", "pc-client"]
+MODULES = ["pc-agent", "pc-simulator", "pc-server-nest", "pc-client", "it-network"]
 NODE_MAJOR = 24
 
 
 class CheckError(Exception):
     pass
+
+
+class CheckSkipped(Exception):
+    """Máy này không chạy được bài đó; CI vẫn chạy."""
 
 
 def modules_for(paths):
@@ -39,6 +44,8 @@ def modules_for(paths):
         modules.append("pc-server-nest")
     if chosen["client"]:
         modules.append("pc-client")
+    if chosen["network"]:
+        modules.append("it-network")
     return modules
 
 
@@ -221,8 +228,15 @@ def check_client(_module, tmp):
     run_qt_tests(["cmd", "/d", "/c", script], build)
 
 
+def check_network(_module, _tmp):
+    docker = shutil.which("docker")
+    if not docker or subprocess.run([docker, "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        raise CheckSkipped("Docker không chạy trên máy này, xem job \"IT mạng\" trên CI")
+    run([sys.executable, ROOT / "pc-client" / "tests" / "network" / "run.py"], ROOT)
+
+
 CHECKS = {"pc-agent": check_go, "pc-simulator": check_go,
-          "pc-server-nest": check_server, "pc-client": check_client}
+          "pc-server-nest": check_server, "pc-client": check_client, "it-network": check_network}
 
 
 def main(argv=None):
@@ -256,15 +270,17 @@ def main(argv=None):
         try:
             with tempfile.TemporaryDirectory(prefix="pc-cloud-check-", ignore_cleanup_errors=True) as tmp:
                 CHECKS[module](module, tmp)
-            error = None
+            status, note = "PASS", ""
+        except CheckSkipped as reason:
+            status, note = "BỎ QUA", str(reason)
         except CheckError as failure:
-            error = str(failure)
-        results.append((module, error, time.monotonic() - start))
+            status, note = "LỖI ", str(failure)
+        results.append((module, status, note, time.monotonic() - start))
 
     print("\n=== Kết quả ===")
-    for module, error, seconds in results:
-        print(f"{'LỖI ' if error else 'PASS'} {module} ({seconds:.0f}s)" + (f": {error}" if error else ""))
-    return 1 if any(error for _, error, _ in results) else 0
+    for module, status, note, seconds in results:
+        print(f"{status} {module} ({seconds:.0f}s)" + (f": {note}" if note else ""))
+    return 1 if any(status == "LỖI " for _, status, _, _ in results) else 0
 
 
 if __name__ == "__main__":

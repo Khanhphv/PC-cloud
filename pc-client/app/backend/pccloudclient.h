@@ -70,9 +70,11 @@ signals:
 
 private:
     friend class TestPcCloudEndpoint;
+    friend class TestNetwork; // tests/network
     void resumeOrJoinHeadscale(const QString& agentId, const QString& executable);
     void requestHeadscaleKey(const QString& agentId, const QString& executable);
     void runHeadscaleLogin(const QString& agentId, const QString& executable, const QByteArray& key);
+    void confirmHeadscaleOnline(const QString& agentId, const QString& executable, int attempts);
     void finishTailscaleSetup(const QString& agentId, const QString& error);
     bool m_TailscaleSetupRunning = false;
     bool m_TailscaleAllowSwitch = false;
