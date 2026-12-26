@@ -234,7 +234,8 @@ func captureLogin(ctx context.Context, l login, limit *budget) (loginState, erro
 	}
 	defer root.Close()
 	s.BaseID = id
-	s.Print, err = fingerprint(ctx, root, l.Rel, limit)
+	// Trình duyệt chạy nền giữ khóa file của nó. Lúc dọn thì ứng dụng đã bị đóng, còn khóa là chưa dọn được.
+	s.Print, err = fingerprint(ctx, root, l.Rel, limit, statLocked)
 	return s, err
 }
 
@@ -252,7 +253,7 @@ func (s loginState) clear(ctx context.Context) error {
 	if s.BaseID != "" && s.BaseID != id {
 		return errReplaced
 	}
-	print, err := fingerprint(ctx, root, s.Rel, &budget{left: maxEntries})
+	print, err := fingerprint(ctx, root, s.Rel, &budget{left: maxEntries}, (*os.Root).Lstat)
 	if err != nil && !errors.Is(err, errTooMany) {
 		return err
 	}
@@ -270,10 +271,11 @@ func (s loginState) clear(ctx context.Context) error {
 
 // fingerprint: tên, kích thước và giờ sửa của rel tới độ sâu 3, đủ để thấy trình duyệt hoặc launcher đã chạy.
 // Rỗng nếu rel không tồn tại.
-func fingerprint(ctx context.Context, root *os.Root, rel string, limit *budget) (string, error) {
+func fingerprint(ctx context.Context, root *os.Root, rel string, limit *budget,
+	stat func(*os.Root, string) (fs.FileInfo, error)) (string, error) {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	for i := range parts {
-		info, err := root.Lstat(filepath.Join(parts[:i+1]...))
+		info, err := stat(root, filepath.Join(parts[:i+1]...))
 		if errors.Is(err, fs.ErrNotExist) {
 			return "", nil
 		}
@@ -291,7 +293,7 @@ func fingerprint(ctx context.Context, root *os.Root, rel string, limit *budget) 
 		if err := limit.take(ctx); err != nil {
 			return err
 		}
-		info, err := root.Lstat(rel)
+		info, err := stat(root, rel)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
@@ -317,6 +319,26 @@ func fingerprint(ctx context.Context, root *os.Root, rel string, limit *budget) 
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// statLocked như Root.Lstat nhưng đọc được cả file đang bị khóa. Trên Windows, Root.Lstat phải mở file với quyền đọc nên
+// lỗi khi ứng dụng khác giữ độc quyền (Edge, Chrome với file Cookies); khi đó lấy thông tin từ danh sách của thư mục cha.
+// Danh sách này có thể cũ hơn thực tế tới khi ứng dụng đóng file: chỉ làm dữ liệu bị coi là đã đổi, không ngược lại.
+func statLocked(root *os.Root, rel string) (fs.FileInfo, error) {
+	info, err := root.Lstat(rel)
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return info, err
+	}
+	entries, dirErr := readDir(root, filepath.Dir(rel))
+	if dirErr != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if pathKey(e.Name()) == pathKey(filepath.Base(rel)) {
+			return e.Info()
+		}
+	}
+	return nil, err
 }
 
 // openDir mở thư mục thật (không phải link) và trả định danh của đúng thư mục đã mở.

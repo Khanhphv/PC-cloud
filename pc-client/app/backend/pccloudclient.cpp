@@ -204,13 +204,18 @@ void PcCloudClient::downloadTailscaleInstaller(const QString& agentId, const std
     request.setTransferTimeout(30000);
     auto reply = m_Nam->get(request);
     connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 bytes, qint64 total) {
-        constexpr qint64 limit = 150 * 1024 * 1024;
+        // Chỉ chặn phản hồi lớn bất thường, nội dung đã có SHA-256 kiểm. Bản 1.106.3 nặng 165 MiB: nâng phiên bản ghim
+        // thì xem lại trần này.
+        constexpr qint64 limit = 400 * 1024 * 1024;
         if (bytes > limit || total > limit) reply->abort();
     });
     connect(reply, &QNetworkReply::finished, this, [this, reply, agentId, install]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError ||
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
+            qWarning() << "PcCloud: tải bộ cài Tailscale lỗi:" << reply->error()
+                       << "HTTP" << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
+                       << "dung lượng" << reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
             finishTailscaleSetup(agentId, tr("Không tải được bộ cài Tailscale."));
             return;
         }
