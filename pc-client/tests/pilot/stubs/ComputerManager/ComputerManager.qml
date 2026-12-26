@@ -19,11 +19,12 @@ QtObject {
     property var crashAnswers: []
     function crashPending() { return crashed }
     function answerCrash(send) { crashAnswers = crashAnswers.concat([send]); crashed = false }
-    function reset() { tailscaleInstalled = true; crashed = false; crashAnswers = []; setups = 0; installs = 0; pendingEnd = ""; savedLogin = ""; termsAccepted = "" }
+    function reset() { tailscaleInstalled = true; crashed = false; crashAnswers = []; setups = 0; installs = 0; probes = []; pendingEnd = ""; savedLogin = ""; termsAccepted = "" }
     property bool tailscaleInstalled: true
     function cloudTailscaleInstalled() { return tailscaleInstalled }
     function installPilotTailscale(agent) { installs++ }
     function setupPilotTailscale(agent, token, attempt, allowSwitch) { setups++ }
     function setPilotPair(token, attempt) {}
-    function loadPilotHost(host) {}
+    property var probes: [] // mã PC của từng lần app yêu cầu dò
+    function loadPilotHost(host) { probes = probes.concat([host.agent_id]) }
 }
