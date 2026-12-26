@@ -260,12 +260,18 @@ func lockFile(t *testing.T, path string) (unlock func()) {
 // Lỗi 2026-12-26: Edge chạy nền giữ file Cookies nên lần chụp nào cũng lỗi, PC không bao giờ tự dọn được.
 func TestWindowsLoginOfRunningBrowser(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		change, close bool // trong phiên: dữ liệu có đổi, trình duyệt đã đóng trước khi dọn
-		kept, failed  bool
+		name         string
+		change       string // nội dung mới của file trong phiên
+		temp         bool   // trình duyệt có file tạm, tự mất khi đóng
+		close        bool   // trình duyệt đã đóng trước khi dọn
+		kept, failed bool
 	}{
+		// File bị khóa mà không ai ghi: hai cách đọc thông tin phải cho cùng kết quả.
 		{name: "không đổi", close: true, kept: true},
-		{name: "đổi trong phiên", change: true, close: true},
+		{name: "đổi trong phiên", change: "khách đã đăng nhập", close: true},
+		{name: "chỉ đổi giờ sửa", change: "CHU MAY", close: true},
+		// Trình duyệt thật gần như luôn rơi vào ca này: dữ liệu bị xóa dù khách không mở (docs/design-decisions.md).
+		{name: "file tạm mất khi đóng", temp: true, close: true},
 		{name: "vẫn bị khóa lúc dọn", kept: true, failed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -275,7 +281,17 @@ func TestWindowsLoginOfRunningBrowser(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(cookies), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(cookies, []byte("chủ máy"), 0o600); err != nil {
+			if err := os.WriteFile(cookies, []byte("chu may"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			temp := filepath.Join(data, "lockfile")
+			if tc.temp {
+				if err := os.WriteFile(temp, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(cookies, old, old); err != nil {
 				t.Fatal(err)
 			}
 			unlock := lockFile(t, cookies)
@@ -288,8 +304,13 @@ func TestWindowsLoginOfRunningBrowser(t *testing.T) {
 				unlock()
 				unlock = func() {}
 			}
-			if tc.change {
-				if err := os.WriteFile(cookies, []byte("khách đã đăng nhập"), 0o600); err != nil {
+			if tc.temp {
+				if err := os.Remove(temp); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.change != "" {
+				if err := os.WriteFile(cookies, []byte(tc.change), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

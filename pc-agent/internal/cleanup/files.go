@@ -338,7 +338,7 @@ func statLocked(root *os.Root, rel string) (fs.FileInfo, error) {
 			return e.Info()
 		}
 	}
-	return nil, err
+	return nil, fs.ErrNotExist // file tạm của trình duyệt vừa bị xóa
 }
 
 // openDir mở thư mục thật (không phải link) và trả định danh của đúng thư mục đã mở.
