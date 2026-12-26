@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QVector>
 #include <QMutex>
+#include <functional>
 
 struct PcCloudHost
 {
@@ -71,6 +72,8 @@ signals:
 private:
     friend class TestPcCloudEndpoint;
     friend class TestNetwork; // tests/network
+    // Tải bộ cài đã ghim và kiểm SHA-256 rồi mới gọi install; lỗi thì kết thúc lượt thiết lập.
+    void downloadTailscaleInstaller(const QString& agentId, const std::function<void(const QByteArray&)>& install);
     void resumeOrJoinHeadscale(const QString& agentId, const QString& executable);
     void requestHeadscaleKey(const QString& agentId, const QString& executable);
     void runHeadscaleLogin(const QString& agentId, const QString& executable, const QByteArray& key);

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -239,5 +240,65 @@ func TestWindowsSweepTrailingDotKeepsOwnerFile(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(owner); err != nil || string(raw) != "1" {
 		t.Errorf("file của chủ máy = %q, %v", raw, err)
+	}
+}
+
+// lockFile mở file mà không cho ai khác mở để đọc, như Edge và Chrome giữ file Cookies trong lúc chạy.
+func lockFile(t *testing.T, path string) (unlock func()) {
+	t.Helper()
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() { windows.CloseHandle(h) }
+}
+
+// Lỗi 2026-12-26: Edge chạy nền giữ file Cookies nên lần chụp nào cũng lỗi, PC không bao giờ tự dọn được.
+func TestWindowsLoginOfRunningBrowser(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		change, close bool // trong phiên: dữ liệu có đổi, trình duyệt đã đóng trước khi dọn
+		kept, failed  bool
+	}{
+		{name: "không đổi", close: true, kept: true},
+		{name: "đổi trong phiên", change: true, close: true},
+		{name: "vẫn bị khóa lúc dọn", kept: true, failed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			data := filepath.Join(dir, "User Data")
+			cookies := filepath.Join(data, "Default", "Network", "Cookies")
+			if err := os.MkdirAll(filepath.Dir(cookies), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cookies, []byte("chủ máy"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			unlock := lockFile(t, cookies)
+			defer func() { unlock() }()
+			s, err := captureLogin(context.Background(), login{Label: "Edge", Base: dir, Rel: "User Data"}, &budget{left: 100})
+			if err != nil {
+				t.Fatalf("chụp khi trình duyệt đang chạy: %v", err)
+			}
+			if tc.close {
+				unlock()
+				unlock = func() {}
+			}
+			if tc.change {
+				if err := os.WriteFile(cookies, []byte("khách đã đăng nhập"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.clear(context.Background()); (err != nil) != tc.failed {
+				t.Errorf("clear = %v", err)
+			}
+			if _, err := os.Lstat(data); (err == nil) != tc.kept {
+				t.Errorf("dữ liệu còn = %v, muốn %v", err == nil, tc.kept)
+			}
+		})
 	}
 }
