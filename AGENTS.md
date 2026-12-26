@@ -59,6 +59,24 @@ Việc **lớn** (nhiều phần độc lập, đổi nhiều file/module, hoặ
 
 Nếu không chắc việc là nhỏ/vừa hay lớn, hỏi người dùng trước khi chọn quy trình.
 
+## Cảnh báo khi đụng phần kết nối giữa 2 máy (bắt buộc)
+
+Phần lõi của sản phẩm là máy khách nối được tới PC host và có hình. Thay đổi nào **có thể ảnh hưởng** tới việc đó, kể cả sửa một dòng, refactor, nâng phiên bản hay đổi cấu hình, thì phải cảnh báo người dùng.
+
+| Phần | Chỗ cần để ý |
+|---|---|
+| App khách | `pc-client/`: `moonlight-common-c/`, `app/streaming/`, trong `app/backend/` là `computer*`, `nv*`, `identitymanager*`, `pccloudtailscale.h`, `pccloudclient*`, `pilot*`; `app/gui/Pilot*.qml` (luồng giữ máy → ghép nối → mở hình) |
+| Agent | `pc-agent/`: `conn.go`, `enroll.go`, `hostloop.go`, `pilot_guard*`, `internal/hostsetup/` (Sunshine, Tailscale, firewall, pair), `sunshine/` |
+| Server | `pc-server-nest/src/`: `agent-socket.ts`, `hosts/`, `pilot/` (giữ máy, lease) |
+| Hạ tầng | `pc-server/headscale/` (Headscale, derper, Caddy), cổng trong `terraform/`, DNS |
+| Dùng chung | `proto.go` và tên message, phiên bản Sunshine/Tailscale/Headscale, phiên bản app tối thiểu |
+
+Danh sách này không đầy đủ: file khác mà ảnh hưởng tới kết nối thì vẫn phải cảnh báo; không chắc thì coi là có.
+
+1. **Trước khi sửa** và **khi bàn giao** (cả trong mô tả PR), ghi một đoạn mở đầu bằng `⚠️ Ảnh hưởng kết nối 2 máy`: đổi gì, có thể hỏng ở bước nào (vào mạng, tìm PC, ghép nối, mở hình, giữ phiên), app/agent bản cũ còn nối được không, cách quay lại.
+2. Nêu rõ đã kiểm gì (`python scripts/check.py it-network`, UT) và **chưa** kiểm gì trên Windows thật.
+3. **Trước khi merge hoặc phát hành**, nhắc lại cảnh báo và mốc quay lại gần nhất (`git tag -l 'stable-*'`).
+
 ## Quy trình unit test (bắt buộc)
 
 Áp dụng cho mọi thay đổi hành vi của code, kể cả bản sửa lỗi một dòng.
