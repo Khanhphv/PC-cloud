@@ -25,6 +25,8 @@ export class Database implements OnApplicationShutdown {
         // pilot_pcs.created: lúc agent đăng ký (giây), để dọn PC chưa ai kích hoạt.
         const pcColumns = new Set(this.connection.prepare('PRAGMA table_info(pilot_pcs)').all().map((column) => column.name));
         if (!pcColumns.has('created')) this.connection.exec('ALTER TABLE pilot_pcs ADD COLUMN created INTEGER NOT NULL DEFAULT 0');
+        // pilot_pcs.auto_clean: chủ máy cho agent tự dọn desktop sau phiên. Bật sẵn, kể cả PC có từ trước.
+        if (!pcColumns.has('auto_clean')) this.connection.exec('ALTER TABLE pilot_pcs ADD COLUMN auto_clean INTEGER NOT NULL DEFAULT 1');
         // pilot_sessions.device: thiết bị (token_hash của pilot_logins) đang giữ phiên. Phiên có từ trước: NULL.
         const sessionColumns = new Set(this.connection.prepare('PRAGMA table_info(pilot_sessions)').all().map((column) => column.name));
         if (!sessionColumns.has('device')) this.connection.exec('ALTER TABLE pilot_sessions ADD COLUMN device BLOB');

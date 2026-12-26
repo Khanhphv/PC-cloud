@@ -102,6 +102,7 @@ export class WebApiController {
       const user = this.auth.require(request, 'owner');
       bounded(request);
       this.hosts.configure(user.discord, agent, body ?? {});
+      this.sockets.pushStatus(agent);
       return { ok: true };
     });
   }
@@ -112,6 +113,7 @@ export class WebApiController {
       const user = this.auth.require(request, 'owner');
       bounded(request);
       this.hosts.confirmClean(user.discord, agent, str(body?.attempt));
+      this.sockets.pushStatus(agent);
       return { ok: true };
     });
   }

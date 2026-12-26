@@ -87,6 +87,7 @@ Headscale và DERP chạy như các dịch vụ riêng. Cấu hình Caddy của 
 | `HEADSCALE_CLIENT_API_KEY` | Key của API Headscale để tạo preauth key dùng một lần cho client. |
 | `HEADSCALE_CLIENT_USER_ID` | ID người dùng Headscale dành cho client. |
 | `PC_CLOUD_AUTO_GRANT_HOSTS` | Mặc định tắt. Đặt `1` cho thử nghiệm kín để thiết bị đã đăng ký tự có quyền với mọi host. |
+| `PC_CLOUD_AUTO_CLEAN` | Mặc định bật: agent tự dọn desktop sau phiên rồi mở lại PC, chủ máy tắt được cho từng PC trên web. Đặt `0` để tắt trên mọi PC khi phát hiện dọn nhầm. |
 | `PC_CLOUD_MAX_PCS_PER_OWNER` | Số PC tối đa mỗi tài khoản Discord được kích hoạt, mặc định 20. |
 | `PC_CLOUD_PAYMENTS`, `SEPAY_*`, `PC_CLOUD_BANK*`, `PC_CLOUD_PLATFORM_FEE_PERCENT` | Thanh toán, mặc định tắt. Cách bật và vận hành: [`docs/payments.md`](../docs/payments.md). |
 | `PC_CLOUD_OPEN_SIGNUP` | Mặc định tắt. Đặt `1` để ai đăng nhập Discord cũng thành người thuê, mỗi tài khoản 1 lượt thử tự động dùng ở PC nào cũng được. Người bị thu hồi không tự đăng ký lại được. |

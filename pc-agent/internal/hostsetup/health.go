@@ -16,6 +16,8 @@ type Health struct {
 	APIOK          bool   `json:"api_ok"`
 	Desktop        bool   `json:"desktop"`
 	PilotLeaseGate bool   `json:"pilot_lease_gate"`
+	// CanClean: agent tự dọn được desktop sau phiên (lệnh pilot.clean). Agent điền, Manager không biết.
+	CanClean bool `json:"can_clean"`
 }
 
 func sunshineUUID(reader io.Reader) string {

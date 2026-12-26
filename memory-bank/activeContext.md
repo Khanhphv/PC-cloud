@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (`AGENTS.md` § Memory bank, quy tắc 5). Lịch sử: `decisions-log.md`; bản cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-25 (Claude: đã phát hành `pc-agent-v0.5.8` từ `main` 2e09e1b; app mới nhất vẫn là `pc-client-v0.4.3`).
+Cập nhật lần cuối: 2026-12-26 (Claude: đang làm PC tự dọn sau phiên; đã phát hành `pc-agent-v0.5.8` từ `main` 2e09e1b; app mới nhất vẫn là `pc-client-v0.4.3`).
 
 ## Trọng tâm hiện tại
 
@@ -44,6 +44,7 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **PC tự dọn sau phiên (2026-12-26, Claude), nhánh `feat/auto-clean`:** xong code agent, server, web, tray; review Opus 2 lượt, đã sửa hết lỗi (lượt 2 chưa được soát lại). Chưa commit. Chờ người dùng quyết: lượt giữ máy đã ghép nối mà chưa lên hình có tự dọn không (hiện là có). Còn: push để có CI Windows, merge (server tự lên production), nghiệm thu bước 8 `docs/pilot-windows-run.md`, chốt ngày áp dụng điều khoản 1.2 (`docs/terms-1.2-draft.md`). **Không gắn tag phát hành agent trước khi điều khoản 1.2 áp dụng.**
 - **Headscale production đã lên 0.29.9 (2026-12-25, Claude), nhánh `chore/headscale-0.29.9`:** sửa lỗi máy khác bản Tailscale không nối được nhau. Còn: thuê lại DESKTOP-EEKK86E từ LAPTOP-24T7PE48 để xác nhận.
 - **App không tìm thấy PC vừa thuê (2026-12-25, Claude), nhánh `fix/client-host-discovery`:** PR 45 đã merge, Qt Test và IT mạng (PR 46) pass. Còn: thuê lại DESKTOP-EEKK86E bằng bản thử, phát hành app.
 - **IT (2026-12-25, Claude), PR 46:** bài mạng xong, đã merge. Tiếp theo: agent với Sunshine thật trên Windows, rồi cả luồng thuê (`AGENTS.md` § "Quy trình integration test").

@@ -63,7 +63,7 @@ export const webPaths: Routes = {
   'GET /api/web/host/pcs': { tag: owner, summary: 'PC của tôi', auth: 'webSession', ok: list(ref('Pc')) },
   'PUT /api/web/host/pcs/{agent}': {
     tag: owner, summary: 'Đổi tên, giá, lượt thử và mở cho thuê', auth: 'webSession',
-    body: obj({ name: str('1 đến 100 ký tự'), price: int('Đồng mỗi giờ, 0 đến 10.000.000'), minutes: int('Thời lượng lượt thử, 1 đến 1440'), enabled: bool('Mở cho thuê') }),
+    body: obj({ name: str('1 đến 100 ký tự'), price: int('Đồng mỗi giờ, 0 đến 10.000.000'), minutes: int('Thời lượng lượt thử, 1 đến 1440'), enabled: bool('Mở cho thuê'), auto_clean: bool('Tự dọn sau phiên; bỏ trống thì giữ nguyên') }, ['auto_clean']),
     ok: okReply, errors: { 400: 'Tên, giá hoặc thời lượng không hợp lệ', ...notOwned, 413: 'Quá 4 KiB' },
   },
   'DELETE /api/web/host/pcs/{agent}': {
@@ -71,7 +71,7 @@ export const webPaths: Routes = {
     errors: { ...notOwned, 409: 'PC đang có phiên hoặc chờ xác nhận sạch' },
   },
   'POST /api/web/host/pcs/{agent}/clean': {
-    tag: owner, summary: 'Xác nhận desktop đã sạch', auth: 'webSession', body: obj({ attempt: str('Mã lần kết nối đang chờ dọn') }), ok: okReply,
+    tag: owner, summary: 'Xác nhận desktop đã sạch', auth: 'webSession', note: 'Chỉ cần khi PC tắt tự dọn hoặc agent không tự dọn được.', body: obj({ attempt: str('Mã lần kết nối đang chờ dọn') }), ok: okReply,
     errors: { 403: 'PC không thuộc bạn, hoặc lần kết nối này không chờ dọn', 413: 'Quá 4 KiB' },
   },
   'GET /api/web/host/pcs/{agent}/metrics': { tag: owner, summary: 'Số liệu CPU, GPU, mạng', auth: 'webSession', query: hoursQuery, ok: list(ref('Metric')), errors: notOwned },

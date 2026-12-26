@@ -32,6 +32,7 @@ Theo [kế hoạch pilot](pc-cloud-pilot-plan.md). Ô đã tích ở phần tri�
 - [x] P09 · Lỗi trước hình đầu đưa máy sang chờ dọn và giữ lượt cho người thuê.
 - [x] P10 · Host ngắt stream, thu hồi ghép nối của lần kết nối và báo kết quả dọn.
 - [x] P11 · Chủ máy xác nhận desktop sạch trên web. Chỉ máy đã dọn, còn online và đang mở cho thuê mới xuất hiện lại.
+- [x] P12 · Agent tự dọn desktop sau phiên rồi PC tự mở lại; dọn lỗi hoặc chủ máy tắt tự dọn thì theo P11. Đã có test, chưa nghiệm thu trên Windows thật (bước 8 của [phiếu kiểm chứng](pilot-windows-run.md)).
 
 ## Tài khoản, PC của chủ máy và tray Windows
 

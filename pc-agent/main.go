@@ -152,8 +152,10 @@ func main() {
 	netTrigger := make(chan string, 1)
 
 	hello := buildHello()
+	cleaner := newPilotCleaner(dir, func(r cleanResult) { ob.Push(envelope(agentID, "pilot.clean-result", r)) })
 	updater := newAgentUpdater(dir, *serverURL, agentID, ob, stop, *streamPort)
 	if updater != nil {
+		updater.cleaner = cleaner
 		hello.CanUpdate = true
 		go updater.run(ctx)
 	}
@@ -184,7 +186,7 @@ func main() {
 	}
 	hostRefresh := make(chan struct{}, 1)
 	go hostLoop(ctx, agentID, ob, mgr, *hostEvery, hostRefresh, tray, recoverPilot)
-	cmds := &cmdHandler{installKey: installKey, agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater, tray: tray}
+	cmds := &cmdHandler{installKey: installKey, agentID: agentID, ob: ob, mgr: mgr, netTrigger: netTrigger, hostRefresh: hostRefresh, updater: updater, tray: tray, cleaner: cleaner}
 
 	go metricsLoop(ctx, agentID, ob, pings, *metricsEvery)
 	go netLoop(ctx, agentID, ob, *netEvery, stunServers, *doSpeedtest, netTrigger, filepath.Join(dir, "last-nettest"))

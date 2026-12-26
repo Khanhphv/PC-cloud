@@ -1,7 +1,7 @@
 // Giới hạn dữ liệu mỗi agent gửi lên. Ai có Discord cũng tự kích hoạt được PC, nên một agent xấu
 // không được phép làm đầy ổ đĩa: đầy ổ thì server không ghi được cả phiên thuê lẫn tiền.
 // Vượt mức thì bỏ message chứ không ngắt kết nối; message điều khiển (host.health,
-// pilot.lease-ack, pilot.lease-error, kết quả pair, cập nhật) không tính vào hạn mức lưu trữ.
+// pilot.lease-ack, pilot.lease-error, pilot.clean-result, kết quả pair, cập nhật) không tính vào hạn mức lưu trữ.
 
 // Message lớn nhất được xử lý, trừ agent.log (agent chia lô 256 KB, pc-agent/logship.go).
 export const maxMessageBytes = 64 * 1024;

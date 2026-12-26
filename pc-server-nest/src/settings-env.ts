@@ -24,6 +24,7 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv): Settings {
       updateKey: env.PC_CLOUD_UPDATE_KEY || defaultUpdateKey,
       releaseRepo: env.PC_CLOUD_RELEASE_REPO ?? 'Khanhphv/PC-cloud',
       openSignup: env.PC_CLOUD_OPEN_SIGNUP === '1',
+      autoClean: env.PC_CLOUD_AUTO_CLEAN !== '0',
       maxPcsPerOwner: env.PC_CLOUD_MAX_PCS_PER_OWNER ? Number(env.PC_CLOUD_MAX_PCS_PER_OWNER) : undefined,
       payments: paymentsFromEnv(env),
       discord: {

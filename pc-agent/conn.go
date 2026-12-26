@@ -79,6 +79,7 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 			probe, cancel := context.WithTimeout(healthCtx, 4*time.Second)
 			health := cmds.mgr.Health(probe)
 			cancel()
+			health.CanClean = cmds.cleaner != nil
 			if guard, err := readGuard(exeDir()); err == nil {
 				health = hideBlockedHost(health, cmds.mgr.PilotFirewallError(), guard, time.Now().UnixMilli())
 			}
@@ -170,6 +171,7 @@ type cmdHandler struct {
 	hostRefresh chan<- struct{}
 	updater     *agentUpdater
 	tray        *trayPublisher
+	cleaner     *pilotCleaner
 }
 
 func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
@@ -178,6 +180,7 @@ func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 		var state traystate.ServerStatus
 		if h.installKey != "" && json.Unmarshal(cmd.Data, &state) == nil {
 			h.tray.SetServer(state)
+			h.cleaner.follow(state)
 			if h.mgr != nil {
 				// Đã liên kết chủ máy = host pilot: agent được cài đè Sunshine bản vá (hostsetup).
 				h.mgr.SetPilotLinked(state.Account != "")
@@ -188,7 +191,7 @@ func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 		if json.Unmarshal(cmd.Data, &g) == nil {
 			// Vòng đọc lệnh đứng chờ ở đây: một lệnh con treo thì máy vẫn online mà không nhận lệnh nào nữa.
 			leaseCtx, cancel := context.WithTimeout(ctx, pilotLeaseTimeout)
-			err := applyPilotGuard(leaseCtx, exeDir(), g, h.mgr)
+			err := h.applyLease(leaseCtx, g)
 			cancel()
 			if err != nil {
 				log.Printf("pilot lease: %v", err)
@@ -199,6 +202,13 @@ func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 					h.ob.Push(envelope(h.agentID, "pilot.lease-ack", g))
 				}
 			}
+		}
+	case "pilot.clean":
+		var job struct {
+			Attempt string `json:"attempt"`
+		}
+		if json.Unmarshal(cmd.Data, &job) == nil {
+			h.cleaner.start(ctx, job.Attempt)
 		}
 	case "agent.update", "agent.update-approved", "agent.update-confirmed":
 		if h.updater != nil {
@@ -263,4 +273,21 @@ func (h *cmdHandler) pairWithGuard(ctx context.Context, req proto.PairRequest) e
 		}
 		return h.mgr.Pair(ctx, req)
 	})
+}
+
+// applyLease thực hiện lệnh phiên thuê, kèm phần tự dọn. Server chỉ cho khách ghép nối sau khi nhận xác nhận của lệnh
+// giữ máy, nên bản chụp luôn có trước khi khách vào.
+func (h *cmdHandler) applyLease(ctx context.Context, g pilotGuard) error {
+	if g.Phase == "arming" {
+		if err := h.cleaner.stop(ctx); err != nil {
+			return err
+		}
+	}
+	if err := applyPilotGuard(ctx, exeDir(), g, h.mgr); err != nil {
+		return err
+	}
+	if g.Phase == "arming" {
+		h.cleaner.capture(ctx, g.Attempt)
+	}
+	return nil
 }

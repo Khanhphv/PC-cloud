@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import type { DatabaseSync } from 'node:sqlite';
 import { Database } from '../database';
 import { describePilotHost, HostRecord, LiveHost, refusing } from '../hosts/host-directory.use-case';
-import { AttemptEvents } from './attempt-events';
+import { Settings } from '../settings';
+import { AttemptEvents, EventSource } from './attempt-events';
 import { sha256 } from './pilot-accounts';
 import { PilotError, transaction } from './transaction';
 
@@ -37,6 +38,9 @@ export interface PcView {
   ready: boolean;
   desktop: boolean;
   pilot_lease_gate: boolean;
+  auto_clean: boolean;
+  can_clean: boolean;
+  clean_error: string;
   state: 'offline' | 'renting' | 'needs_action' | 'closed' | 'ready';
   status: string;
   advice: string;
@@ -48,9 +52,15 @@ export interface PcView {
 // chữ tiếng Việt vì agent, tray đã phát hành so khớp nguyên văn.
 export function pcStatus(input: {
   owner: string; phase: string; online: boolean; ready: boolean; leaseGate?: boolean; hasHealth: boolean; inUse?: boolean;
-  refusing?: boolean; otherNetwork?: boolean;
+  refusing?: boolean; otherNetwork?: boolean; cleaning?: 'running' | 'failed';
 }) {
   if (!input.owner) return { status: 'Cần xử lý', advice_code: 'link_account', advice: 'Đăng nhập Discord để liên kết PC.' };
+  if (input.phase === 'dirty' && input.cleaning === 'running') {
+    return { status: 'Cần xử lý', advice_code: 'auto_cleaning', advice: 'PC đang tự dọn sau phiên thuê và sẽ tự mở lại, bạn không cần làm gì.' };
+  }
+  if (input.phase === 'dirty' && input.cleaning === 'failed') {
+    return { status: 'Cần xử lý', advice_code: 'clean_failed', advice: 'PC không tự dọn sạch được. Khôi phục desktop rồi xác nhận trong trang quản lý PC.' };
+  }
   if (input.phase === 'dirty') return { status: 'Cần xử lý', advice_code: 'clean_desktop', advice: 'Khôi phục desktop rồi xác nhận trong trang quản lý PC.' };
   if (input.online && input.hasHealth && !input.leaseGate) {
     return { status: 'Cần xử lý', advice_code: 'install_patched_sunshine', advice: 'Cài bản Sunshine dành cho pilot có kiểm tra hạn tại host.' };
@@ -71,7 +81,7 @@ export function pcStatus(input: {
 
 const pcColumns = `p.agent, coalesce(nullif(p.name,''), a.hostname, p.agent) AS name, coalesce(a.hostname,'') AS hostname,
   coalesce(p.owner,'') AS owner, coalesce(a.cpu_model,'') AS cpu, coalesce(a.gpu_name,'') AS gpu, coalesce(a.ram_mb,0) AS ram_mb,
-  p.price, p.minutes, p.enabled, coalesce(a.version,'') AS agent_version,
+  p.price, p.minutes, p.enabled, p.auto_clean, coalesce(a.version,'') AS agent_version,
   coalesce(json_extract(a.host_json,'$.sunshine.version'),'') AS sunshine_version,
   coalesce(a.connect_mode,'') AS connect_mode, coalesce(a.connect_addr,'') AS address,
   coalesce(json_extract(a.connect_detail,'$.tailnet'),'')='other' AS other_network,
@@ -87,7 +97,7 @@ export const maxHourlyPrice = 10_000_000;
 export class PilotHosts {
   private readonly db: DatabaseSync;
 
-  constructor(database: Database, private readonly events: AttemptEvents) {
+  constructor(database: Database, private readonly events: AttemptEvents, private readonly settings: Settings) {
     this.db = database.connection;
   }
 
@@ -215,27 +225,67 @@ export class PilotHosts {
     return !!this.db.prepare('SELECT 1 FROM pilot_pcs WHERE agent=? AND owner=?').get(agent, owner);
   }
 
-  configure(owner: string, agent: string, input: { name?: unknown; price?: unknown; minutes?: unknown; enabled?: unknown }) {
+  configure(owner: string, agent: string, input: { name?: unknown; price?: unknown; minutes?: unknown; enabled?: unknown; auto_clean?: unknown }) {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
-    const { price, minutes, enabled } = input;
+    const { price, minutes, enabled, auto_clean: autoClean } = input;
     if (!name || [...name].length > 100 || typeof price !== 'number' || !Number.isInteger(price) || price < 0 || price > maxHourlyPrice ||
         typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440 ||
-        typeof enabled !== 'boolean') {
+        typeof enabled !== 'boolean' || (autoClean !== undefined && typeof autoClean !== 'boolean')) {
       throw new PilotError(400, 'Tên, giá hoặc thời lượng không hợp lệ', 'pc_settings_invalid');
     }
-    const changed = this.db.prepare('UPDATE pilot_pcs SET name=?,price=?,minutes=?,enabled=? WHERE agent=? AND owner=?')
-      .run(name, price, minutes, Number(enabled), agent, owner).changes;
+    // Trang web mở từ trước bản có auto_clean không gửi trường này: giữ lựa chọn đang có.
+    const changed = this.db.prepare('UPDATE pilot_pcs SET name=?,price=?,minutes=?,enabled=?,auto_clean=coalesce(?,auto_clean) WHERE agent=? AND owner=?')
+      .run(name, price, minutes, Number(enabled), autoClean === undefined ? null : Number(autoClean), agent, owner).changes;
     if (changed !== 1) throw new PilotError(403, 'PC unavailable', 'pc_unavailable');
   }
 
   // Chủ máy xác nhận desktop đã sạch sau lượt thuê: bỏ lease 'dirty' để PC quay lại danh sách.
   confirmClean(owner: string, agent: string, attempt: string) {
     transaction(this.db, () => {
-      const removed = this.db.prepare(`DELETE FROM pilot_leases WHERE agent=? AND attempt=? AND phase='dirty'
-        AND EXISTS(SELECT 1 FROM pilot_pcs WHERE agent=pilot_leases.agent AND owner=?)`).run(agent, attempt, owner);
-      if (removed.changes !== 1) throw new PilotError(403, 'PC or attempt unavailable', 'attempt_unavailable');
-      this.db.prepare('UPDATE pilot_sessions SET wait_until=? WHERE agent=? AND attempt=? AND deadline=0').run(Date.now(), agent, attempt);
-      this.events.record(attempt, agent, 'owner', 'clean', 'chủ máy xác nhận desktop sạch');
+      if (!this.ownsPc(owner, agent) || !this.reopen(agent, attempt, 'owner', 'chủ máy xác nhận desktop sạch')) {
+        throw new PilotError(403, 'PC or attempt unavailable', 'attempt_unavailable');
+      }
+    });
+  }
+
+  private reopen(agent: string, attempt: string, source: EventSource, detail: string): boolean {
+    const removed = this.db.prepare("DELETE FROM pilot_leases WHERE agent=? AND attempt=? AND phase='dirty'").run(agent, attempt);
+    if (removed.changes !== 1) return false;
+    this.db.prepare('UPDATE pilot_sessions SET wait_until=? WHERE agent=? AND attempt=? AND deadline=0').run(Date.now(), agent, attempt);
+    this.events.record(attempt, agent, source, 'clean', detail);
+    return true;
+  }
+
+  // Lần thuê cần agent tự dọn, undefined nếu không có hoặc phải để chủ máy xác nhận tay.
+  toClean(agent: string, live: LiveHost | undefined): string | undefined {
+    if (!live?.health?.can_clean) return undefined;
+    const attempt = this.awaitingHost(agent);
+    return attempt === live.cleanFailure?.attempt ? undefined : attempt;
+  }
+
+  // Lần thuê đang chờ dọn mà chủ máy cho agent tự dọn. Kết quả agent gửi cũng phải khớp đúng lần này: báo cáo cũ gửi
+  // bù, hoặc chủ máy vừa tắt tự dọn, thì không được mở máy.
+  private awaitingHost(agent: string): string | undefined {
+    if (!this.settings.autoClean) return undefined;
+    const row = this.db.prepare(`SELECT l.attempt FROM pilot_leases l JOIN pilot_pcs p USING(agent)
+      WHERE l.agent=? AND l.phase='dirty' AND p.auto_clean=1 AND p.owner IS NOT NULL`).get(agent);
+    return row && String(row.attempt);
+  }
+
+  hostCleaned(agent: string, attempt: string) {
+    transaction(this.db, () => {
+      if (this.awaitingHost(agent) === attempt) this.reopen(agent, attempt, 'host', 'agent tự dọn xong, mở lại cho thuê');
+    });
+  }
+
+  // true: đúng lần đang chờ. Agent gửi lại cùng một lỗi sau khi nối lại, timeline chỉ ghi một lần.
+  hostCleanFailed(agent: string, attempt: string, reason: string): boolean {
+    return transaction(this.db, () => {
+      if (this.awaitingHost(agent) !== attempt) return false;
+      const detail = 'agent không tự dọn được: ' + reason;
+      const known = this.db.prepare("SELECT 1 FROM attempt_events WHERE attempt=? AND kind='clean_failed' AND detail=?").get(attempt, detail);
+      if (!known) this.events.record(attempt, agent, 'host', 'clean_failed', detail);
+      return true;
     });
   }
 
@@ -250,8 +300,11 @@ export class PilotHosts {
     const owner = String(row.owner);
     const health = connection?.health;
     const enabled = !!row.enabled;
+    const failed = connection?.cleanFailure;
+    const failure = phase === 'dirty' && failed && failed.attempt === row.attempt ? failed.error : '';
+    const cleaning = failure ? 'failed' : row.auto_clean && this.settings.autoClean && health?.can_clean ? 'running' : undefined;
     const { status, advice, advice_code } = pcStatus({
-      owner, phase, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate,
+      owner, phase, cleaning, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate,
       inUse: enabled && !phase && this.inUse(agent),
       refusing: refusing(connection), otherNetwork: !!row.other_network,
       hasHealth: !!health?.api_ok, // API không trả lời thì chưa biết bản Sunshine có vá hay không
@@ -265,6 +318,7 @@ export class PilotHosts {
       connect_mode: String(row.connect_mode), last_seen: Number(row.last_seen),
       lease: row.attempt ? { attempt: String(row.attempt), phase, until: Number(row.until_ms) } : null,
       online: described.online, ready: described.ready, desktop: !!health?.desktop, pilot_lease_gate: !!health?.pilot_lease_gate,
+      auto_clean: !!row.auto_clean, can_clean: !!health?.can_clean, clean_error: failure,
       state, status, advice, advice_code,
     };
   }

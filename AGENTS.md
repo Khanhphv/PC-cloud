@@ -151,7 +151,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 - `main.go` **chỉ** làm: đọc flag, khởi tạo (mở DB, tạo manager...), đăng ký route/khởi động goroutine, rồi chạy. Không chứa handler, không chứa logic nghiệp vụ.
 - Mỗi file còn lại gom hàm/kiểu của **đúng 1 concern**. Ví dụ hiện tại:
   - `pc-server` (Go cũ): `ws.go` (WebSocket + lưu message vào SQLite), `connect.go` (xác định đường Moonlight: public IP/Tailscale), `api.go` (handler HTTP `/api`), `clients.go`/`client_hosts.go`/`client_headscale.go`/`pair_attempts.go` (API client v1), `device_logs.go`, `updates.go`, `discord_login.go` + `pilot_*.go` (pilot).
-  - `pc-agent`: `conn.go` (kết nối WebSocket tới server + xử lý lệnh server gửi xuống), `hostloop.go` (vòng kiểm tra/cài Sunshine), `collectloop.go` (các vòng thu thập + chế độ `-once`), `logship.go` (gửi `agent.log`), `update.go` (tự cập nhật), `restarttrigger*.go`/`crashreport.go` (tự chạy lại, báo cáo crash), `uninstall*.go` + `scripts/uninstall.ps1` (bộ gỡ), `pilot_guard*.go` (hạn pilot), `pilot_tray.go`/`traypub.go` (ghi trạng thái cho tray), `outbox.go`/`pingstats.go` (kiểu dữ liệu riêng), `util.go` (tiện ích nhỏ). `sunshine/` là patch Sunshine bản pilot (`apply-pilot.py`, `pc_cloud_lease.h`).
+  - `pc-agent`: `conn.go` (kết nối WebSocket tới server + xử lý lệnh server gửi xuống), `hostloop.go` (vòng kiểm tra/cài Sunshine), `collectloop.go` (các vòng thu thập + chế độ `-once`), `logship.go` (gửi `agent.log`), `update.go` (tự cập nhật), `restarttrigger*.go`/`crashreport.go` (tự chạy lại, báo cáo crash), `uninstall*.go` + `scripts/uninstall.ps1` (bộ gỡ), `pilot_guard*.go` (hạn pilot), `pilot_clean.go` (tự dọn sau phiên, phần xóa ở `internal/cleanup`), `pilot_tray.go`/`traypub.go` (ghi trạng thái cho tray), `outbox.go`/`pingstats.go` (kiểu dữ liệu riêng), `util.go` (tiện ích nhỏ). `sunshine/` là patch Sunshine bản pilot (`apply-pilot.py`, `pc_cloud_lease.h`).
   - `pc-simulator`: `model.go` (dữ liệu mẫu + type `venue`/`machine`), `sim.go` (vòng đời 1 máy giả lập).
 - Biến dùng chung giữa các file trong cùng module (db, token, map kết nối online...) vẫn khai báo `var` ở package level — không cần bọc vào struct nếu chỉ dùng trong 1 binary, 1 tiến trình.
 - Chỉ tách thành package riêng dưới `internal/` khi logic **dùng lại được giữa nhiều nơi** hoặc **cần build khác theo OS** (như `internal/collect`, `internal/hostsetup`, `internal/proto`, `internal/traystate` ở `pc-agent`) — không tách package chỉ vì file dài.
@@ -205,6 +205,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 | `host.health` | 8s một lần: Sunshine API sống không, uuid/port, `PilotLeaseGate` (dùng để relay PIN, cập nhật `last_seen`, đồng bộ lease) |
 | `agent.update-status` | Tiến trình tự cập nhật agent |
 | `pilot.lease-ack` | Xác nhận đã cài hạn chờ hình / hạn phiên pilot trên host |
+| `pilot.clean-result` | Kết quả tự dọn desktop: `ok` thì PC mở lại, lỗi thì chờ chủ máy xác nhận tay |
 | `pilot.lease-error` | Không thực hiện được lệnh `pilot.lease`, kèm lý do; hai lần liên tiếp thì server dừng giữ máy và tạm ẩn PC |
 
 | Server → Agent | |
@@ -215,6 +216,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 | `tailscale.setup` | `{auth_key, login_server}`: cài và join Tailscale |
 | `agent.update` / `-approved` / `-confirmed` | Hàng đợi cập nhật agent (bản phát hành ký Ed25519) |
 | `pilot.lease` | Hạn pilot (`arming` khi giữ máy, `committing` khi có hình đầu); gửi ngay khi đổi phase + đồng bộ theo `host.health` |
+| `pilot.clean` | `{attempt}`: tự dọn desktop sau phiên; chỉ gửi khi agent báo `can_clean` và chủ máy bật |
 | `pilot.status` | Trạng thái tài khoản/PC/phiên đang thuê cho tray (agent ghi vào `pilot-status/state.json`) |
 
 Trước khi mở WebSocket, agent xin token riêng của máy qua `POST /api/v1/agents/enroll {agent_id, install, claim}` (`pc-agent/enroll.go` ↔ `src/hosts/agent-enroll.controller.ts`): `pending` tới khi chủ máy đăng nhập Discord trên tray, rồi `active` + token 24h (gia hạn khi còn dưới 12h, WS trả 401 thì xin lại). Không còn `AGENT_TOKEN` dùng chung.
@@ -223,7 +225,7 @@ Chỉ 6 type agent→server đầu và 4 lệnh đầu có hằng số trong `pr
 
 ### Pilot (luồng thuê thử)
 
-Kế hoạch `docs/pc-cloud-pilot-plan.md`, checklist `docs/pc-cloud-pilot-tasks.md` (C/P/A/W xong, nghiệm thu V02–V05 chưa làm), phiếu đo `docs/pilot-windows-run.md`, phần web `docs/web-plan.md`. Luồng: Discord login (agent tray/client/web) → quản trị mời vai trò → server giữ máy → agent cài hạn chờ hình → client báo hình đầu → server chốt hạn tuyệt đối → host tự ngắt (Sunshine bản vá kiểm hạn, chạy cả khi agent chết) → chủ máy xác nhận desktop sạch. Khi làm task pilot: cập nhật dòng **Đang làm**/ô tích trong `pc-cloud-pilot-tasks.md` cùng thay đổi.
+Kế hoạch `docs/pc-cloud-pilot-plan.md`, checklist `docs/pc-cloud-pilot-tasks.md` (C/P/A/W xong, nghiệm thu V02–V05 chưa làm), phiếu đo `docs/pilot-windows-run.md`, phần web `docs/web-plan.md`. Luồng: Discord login (agent tray/client/web) → quản trị mời vai trò → server giữ máy → agent cài hạn chờ hình → client báo hình đầu → server chốt hạn tuyệt đối → host tự ngắt (Sunshine bản vá kiểm hạn, chạy cả khi agent chết) → agent tự dọn desktop; tắt tự dọn hoặc dọn lỗi thì chủ máy xác nhận. Khi làm task pilot: cập nhật dòng **Đang làm**/ô tích trong `pc-cloud-pilot-tasks.md` cùng thay đổi.
 
 ## Lệnh thường dùng
 

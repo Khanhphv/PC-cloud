@@ -97,6 +97,31 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
     }
   }
 
+  // Gửi ngay khi chủ máy xác nhận sạch hoặc đổi cấu hình: agent đang tự dọn thấy server không còn chờ thì dừng lại.
+  pushStatus(agentId: string) {
+    const status = this.pilotHosts.trayStatus(agentId, this.live(agentId));
+    if (status) void this.send(agentId, 'pilot.status', status);
+  }
+
+  // Phiên xong mà máy chờ dọn: bảo agent tự dọn. Gửi lại theo host.health tới khi có kết quả; agent chỉ dọn một lần.
+  private syncClean(agentId: string, connection: Connection) {
+    if (!connection.secure) return;
+    try {
+      const attempt = this.pilotHosts.toClean(agentId, connection);
+      if (attempt) void this.sendOn(connection, 'pilot.clean', { attempt });
+    } catch {
+      this.logger.warn('Could not request desktop cleanup');
+    }
+  }
+
+  private cleaned(agentId: string, connection: Connection, data: unknown) {
+    const { attempt, ok, error } = (data ?? {}) as Record<string, unknown>;
+    if (typeof attempt !== 'string' || typeof ok !== 'boolean') return;
+    if (ok) return this.pilotHosts.hostCleaned(agentId, attempt);
+    const reason = typeof error === 'string' && error ? error.slice(0, 300) : 'không rõ lý do';
+    if (this.pilotHosts.hostCleanFailed(agentId, attempt, reason)) connection.cleanFailure = { attempt, error: reason };
+  }
+
   // Agent không thực hiện được lệnh phiên thuê (vd Windows Firewall tắt). Từ chối liên tiếp thì dừng, không để khách chờ mù.
   private refuse(agentId: string, connection: Connection, data: unknown) {
     const { attempt, phase, until, error } = (data ?? {}) as Record<string, unknown>;
@@ -231,21 +256,24 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
               Number.isInteger(health.port)) {
             connection.health = mergeHealth(connection.health, {
               uuid: health.uuid, api_ok: health.api_ok, port: health.port!, received: Date.now(),
-              desktop: health.desktop === true, pilot_lease_gate: health.pilot_lease_gate === true,
+              desktop: health.desktop === true, pilot_lease_gate: health.pilot_lease_gate === true, can_clean: health.can_clean === true,
             });
             this.telemetry.touch(agentId);
           }
-          const status = this.pilotHosts.trayStatus(agentId, this.live(agentId));
-          if (status) void this.sendOn(connection, 'pilot.status', status);
+          this.pushStatus(agentId);
           this.syncLease(agentId, connection);
+          this.syncClean(agentId, connection);
         } else if (message?.type === 'pilot.lease-ack') {
           if (connection.secure) {
             this.leases.confirm(agentId, message.data);
             // Dọn xong lần giữ máy vừa bị từ chối chưa chứng tỏ máy mở được phiên mới.
             if (message.data.phase === connection.refusal?.phase || message.data.phase === 'arming') connection.refusal = undefined;
+            this.syncClean(agentId, connection);
           }
         } else if (message?.type === 'pilot.lease-error') {
           if (connection.secure) this.refuse(agentId, connection, message.data);
+        } else if (message?.type === 'pilot.clean-result') {
+          if (connection.secure) this.cleaned(agentId, connection, message.data);
         } else if (message?.type === 'sunshine.pair.result') {
           const result = message.data;
           if (typeof result?.req_id === 'string' && typeof result.ok === 'boolean') {

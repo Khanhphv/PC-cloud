@@ -62,6 +62,9 @@ Agent ghi `state.json` ngay khi khởi động, mỗi khi trạng thái đổi v
 | Firewall | Tạo 2 rule Allow inbound (group `pc-agent`) cho `sunshine.exe`: TCP 47984,47989,48010 + UDP 47998-48000,48002,48010 (tính theo `port` trong `sunshine.conf`). Không mở 47990 (web UI). Rule Block đang chặn `sunshine.exe` bị **tắt** (không xóa). Mode `check`/không có quyền admin thì chỉ báo cáo |
 | Theo dõi | Cứ 5 phút kiểm tra lại, tự bật service nếu bị tắt |
 
+## Agent tự dọn desktop sau phiên thuê
+Lúc giữ máy, agent ghi lại file, tiến trình và mục tự khởi động đang có vào `pilot-private\clean-baseline.json`. Hết phiên, server gửi `pilot.clean`; agent đóng ứng dụng, đăng xuất launcher và trình duyệt, xóa file mới rồi báo kết quả. Dọn lỗi thì chủ máy xác nhận tay trên web như trước. Mã ở `internal/cleanup` và `pilot_clean.go`; launcher, trình duyệt được dọn khai ở `internal/cleanup/targets.go`. Phạm vi và giới hạn: `docs/design-decisions.md`.
+
 ## Lưu ý
 - Cần quyền Administrator để cài và cấu hình. Không có quyền thì trạng thái báo `need_admin`.
 - Phải chạy trong phiên đăng nhập của user (Task Scheduler như file .bat), không chạy dạng Windows Service, vì service không đọc được `idle_sec`.

@@ -458,6 +458,32 @@ func TestSessionShownFromPhase(t *testing.T) {
 	}
 }
 
+// Tự dọn thì không giục chủ máy; dọn không được thì phải báo.
+func TestAutoCleanShownInTray(t *testing.T) {
+	now := time.Unix(1000, 0)
+	tr := Tracker{notified: ViewRented}
+	present := func(code string) View {
+		st := Compose(Inputs{Conn: ConnConnected, Pilot: true, Host: healthyHost(),
+			Server: &ServerStatus{Status: "Cần xử lý", Phase: "dirty", AdviceCode: code}})
+		st.Updated = now.Unix()
+		return tr.Present(&st, now)
+	}
+	v := present(CodeAutoCleaning)
+	if v.Level != ViewCleaning || !v.Passing || !strings.Contains(v.Detail, "tự dọn") {
+		t.Fatalf("đang tự dọn: %+v", v)
+	}
+	if n := tr.Notify(v); n.Title != "" {
+		t.Fatalf("đang tự dọn mà vẫn giục: %+v", n)
+	}
+	v = present(CodeCleanFailed)
+	if v.Passing || !strings.Contains(v.Detail, "không tự dọn được") {
+		t.Fatalf("dọn lỗi: %+v", v)
+	}
+	if n := tr.Notify(v); !n.Warning {
+		t.Fatalf("dọn lỗi phải báo chủ máy: %+v", n)
+	}
+}
+
 func TestNotifySession(t *testing.T) {
 	var tr Tracker
 	tr.Notify(View{Level: LevelReady})

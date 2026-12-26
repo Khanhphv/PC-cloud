@@ -162,7 +162,15 @@ func (v *View) applySession(st *State, now time.Time) {
 		}
 		if v.Level == LevelReady || v.Level == LevelAttention {
 			v.Level = ViewCleaning
-			v.Detail = "Chờ dọn · kiểm tra desktop rồi xác nhận trên web"
+			switch st.AdviceCode {
+			case CodeAutoCleaning:
+				v.Passing = true
+				v.Detail = "Đang tự dọn · PC sẽ tự mở lại cho thuê"
+			case CodeCleanFailed:
+				v.Detail = "Chờ dọn · PC không tự dọn được, kiểm tra desktop rồi xác nhận trên web"
+			default:
+				v.Detail = "Chờ dọn · kiểm tra desktop rồi xác nhận trên web"
+			}
 		}
 	default:
 		if v.Level == LevelReady && st.Enabled != nil && !*st.Enabled {

@@ -23,7 +23,7 @@
 | `pc-agent` + tray | Bản mới nhất `pc-agent-v0.5.2` (2026-12-22, domain `pc-gaming.cloud` không cổng; chưa cài thử trên host thật) (kích hoạt Discord, tray tự cập nhật cùng agent). Host `desktop-bkvhgv2` (RTX 5070) còn bản cũ, phải cài lại bằng `PCCloudAgentSetup.cmd`. |
 | `pc-client` | "PC Cloud" `v0.4.0` (2026-12-22): domain mới, ví, nạp QR, chọn thời lượng, thuê trả tiền; trước đó `v0.3.x`: nhớ đăng nhập 30 ngày, thẻ PC, nhắc giờ trong stream, Kết thúc phiên, tiếng Việt mặc định, cập nhật nền. Build Windows qua Actions. Chưa thử trên máy khách thật. |
 | Hạ tầng | EC2 Singapore (Terraform) + Headscale/derper/Caddy đã deploy, verify từ ngoài. |
-| Pilot | Code xong, đã merge và phát hành: `pc-agent-v0.5.2` ghim SHA của `sunshine-pilot-v2026.1216.54335-pc1`. Còn: thử cài đè trên host thật rồi nghiệm thu V02–V05 (`docs/pc-cloud-pilot-tasks.md`). |
+| Pilot | Code xong, đã merge và phát hành: `pc-agent-v0.5.2` ghim SHA của `sunshine-pilot-v2026.1216.54335-pc1`. Còn: thử cài đè trên host thật rồi nghiệm thu V02–V05 (`docs/pc-cloud-pilot-tasks.md`). PC tự dọn sau phiên: code xong 2026-12-26, chưa phát hành, chưa thử trên Windows. |
 
 ## Những điểm chưa kiểm chứng trên Windows thật
 
