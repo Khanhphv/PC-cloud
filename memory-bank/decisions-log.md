@@ -2,6 +2,11 @@
 
 > Nhật ký các quyết định/thay đổi quan trọng theo thời gian, mới nhất lên đầu. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì chuyển vào `CLAUDE.md` § Quyết định thiết kế, chỉ ghi ở đây một dòng trỏ tới đó. Mục từ 2026-12-18 trở về trước: xem `decisions-log-archive.md`.
 
+## 2026-12-26
+
+- **Phải cảnh báo mỗi khi thay đổi ảnh hưởng phần kết nối giữa 2 máy (người dùng quyết, Claude ghi):** quy tắc và danh sách chỗ cần để ý ở `AGENTS.md` § "Cảnh báo khi đụng phần kết nối giữa 2 máy".
+- **Mốc ổn định `stable-2026-12-26` = `main` d2a3592 (người dùng tạo tag):** tag `stable-<ngày>` chỉ đánh dấu, không kích hoạt CI hay deploy. Quay server về mốc này: dừng timer rồi `deploy.sh ...:sha-d2a3592` (`pc-server-nest/deploy/ec2/README.md`).
+
 ## 2026-12-25
 
 - **Nâng Headscale production 0.29.7 → 0.29.9 (người dùng duyệt, Claude làm):** đây là nguyên nhân khách không nối được DESKTOP-EEKK86E: bản cũ làm Tailscale 1.106 và máy bản cũ hơn không nói chuyện được. Gián đoạn khoảng 1 giây, 9 máy giữ nguyên địa chỉ và khóa. Bản sao lưu trên EC2: `~/headscale-backup-20261225T112217Z` (dữ liệu, cấu hình, compose). Chưa thuê thử lại trên máy thật. Chi tiết: `docs/moonlight-connectivity-checklist.md`.
