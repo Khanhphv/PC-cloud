@@ -472,6 +472,10 @@ private slots:
     }
     void headscaleLoginRequiresKeyForConfiguredOrigin();
     void headscaleReusesOnlySignedInProfileForConfiguredOrigin();
+    void headscaleResumeOnlyWhenSwitchedOff();
+    void headscaleResumeHasNoFlags();
+    void headscaleOnlineNeedsRunningAndAccepted();
+    void rentedHostIsProbedAgainAfterATimeout();
     void headscaleKeyRequest();
 
     void lostEnrollmentResponse()
@@ -993,6 +997,41 @@ void TestPcCloudEndpoint::headscaleReusesOnlySignedInProfileForConfiguredOrigin(
     QVERIFY(!pcCloudTailscaleOtherNetwork(signedOut, server));
     QVERIFY(!pcCloudTailscaleOtherNetwork(R"({"ControlURL":"","LoggedOut":false})", server));
     QVERIFY(!pcCloudTailscaleOtherNetwork("invalid JSON", server));
+}
+
+// Đang bật thì app chỉ chờ Headscale xác nhận: gọi `tailscale up` lúc này bị lỗi và app phải xin khóa mới.
+void TestPcCloudEndpoint::headscaleResumeOnlyWhenSwitchedOff()
+{
+    QVERIFY(pcCloudTailscaleSwitchedOn(R"({"WantRunning":true})"));
+    QVERIFY(!pcCloudTailscaleSwitchedOn(R"({"WantRunning":false})"));
+    QVERIFY(!pcCloudTailscaleSwitchedOn(R"({})"));
+    QVERIFY(!pcCloudTailscaleSwitchedOn("invalid JSON"));
+}
+
+// `tailscale up` có bất kỳ cờ nào mà thiếu một tùy chọn đang đặt (--login-server, --hostname và --unattended do agent
+// đặt...) thì bị từ chối. App khi đó đăng nhập lại bằng khóa mới ở mỗi lần thuê.
+void TestPcCloudEndpoint::headscaleResumeHasNoFlags()
+{
+    QCOMPARE(pcCloudTailscaleResumeArguments(), QStringList{"up"});
+}
+
+void TestPcCloudEndpoint::headscaleOnlineNeedsRunningAndAccepted()
+{
+    QVERIFY(pcCloudTailscaleOnline(R"({"BackendState":"Running","Self":{"Online":true}})"));
+    QVERIFY(!pcCloudTailscaleOnline(R"({"BackendState":"Running","Self":{"Online":false}})"));
+    QVERIFY(!pcCloudTailscaleOnline(R"({"BackendState":"NeedsLogin","Self":{"Online":true}})"));
+    QVERIFY(!pcCloudTailscaleOnline("invalid JSON"));
+}
+
+void TestPcCloudEndpoint::rentedHostIsProbedAgainAfterATimeout()
+{
+    const qint64 start = 1000000;
+    // Lần dò hết 5 giây: PC đang thuê được dò tiếp ngay, không chồng lên lần đang chạy.
+    QVERIFY(!pcCloudProbeDue(start, start + 5000, true));
+    QVERIFY(pcCloudProbeDue(start, start + 5500, true));
+    // PC khác trong danh sách vẫn chờ 15 giây.
+    QVERIFY(!pcCloudProbeDue(start, start + 14999, false));
+    QVERIFY(pcCloudProbeDue(start, start + 15000, false));
 }
 
 void TestPcCloudEndpoint::headscaleKeyRequest()

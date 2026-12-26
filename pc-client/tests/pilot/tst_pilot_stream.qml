@@ -90,6 +90,39 @@ Item {
             compare(page.view, "connect")
         }
 
+        // Vừa vào mạng thì lần dò đầu hay hết giờ. Phải dò lại, và chờ được cả PC app đã biết nhưng chưa thấy lên mạng.
+        function test_keepsLookingForTheRentedPc_data() {
+            return [{tag: "app chưa biết PC", row: -1, pairable: true}, {tag: "PC cũ chưa lên mạng", row: 0, pairable: false}]
+        }
+        function test_keepsLookingForTheRentedPc(data) {
+            ComputerManager.model.row = data.row
+            ComputerManager.model.pairable = data.pairable
+            reserve()
+            answerPoll({status: "pending", agent: "a", attempt: "id1", deadline: 0, host: {agent_id: "a", connect_mode: "public"}}, 200)
+            tryVerify(function() { return ComputerManager.probes.length >= 3 }, 4000, "chỉ dò " + ComputerManager.probes.length + " lần")
+            compare(api.requests.filter(function(r) { return r.action === "cancel" }).length, 0, "còn thời gian thì chưa được hủy phiên")
+            compare(ComputerManager.probes.filter(function(agent) { return agent !== "a" }).length, 0)
+            ComputerManager.model.row = 0
+            ComputerManager.model.pairable = true
+            tryVerify(function() { return page.pairing }, 2000)
+            var probes = ComputerManager.probes.length
+            wait(1200)
+            compare(ComputerManager.probes.length, probes, "thấy PC rồi thì thôi dò")
+            ComputerManager.model.cloudPairCompleted("a", "")
+            compare(root.pushed.length, 1)
+        }
+        function test_givesUpWhenTheRentedPcNeverAnswers() {
+            ComputerManager.model.row = -1
+            reserve()
+            page.discoveryMs = 1200
+            answerPoll({status: "pending", agent: "a", attempt: "id1", deadline: 0, host: {agent_id: "a", connect_mode: "public"}}, 200)
+            tryVerify(function() { return api.last().action === "cancel" }, 5000)
+            var probes = ComputerManager.probes.length
+            answer("cancel", {status: "cleanup", agent: "a", name: "Máy A", attempt: "id1", deadline: 0}, 200)
+            wait(1200)
+            compare(ComputerManager.probes.length, probes, "hủy rồi thì không dò nữa")
+        }
+
         function test_cancelIgnoresLateReplies() {
             reserve()
             // Vòng hỏi "arming" đã gửi resume, người thuê bấm Hủy trước khi có trả lời.
