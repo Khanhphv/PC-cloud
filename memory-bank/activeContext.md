@@ -44,6 +44,7 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **IT (2026-12-25, Claude), nhánh `test/network-it` xếp trên PR 45:** bài mạng xong. Tiếp theo: agent với Sunshine thật trên Windows, rồi cả luồng thuê (`AGENTS.md` § "Quy trình integration test").
 - **App không tìm thấy PC vừa thuê (2026-12-25, Claude), nhánh `fix/client-host-discovery`:** PR 45, Qt Test và IT mạng (PR 46) pass. Còn: thuê lại DESKTOP-EEKK86E bằng bản thử, merge, phát hành app.
 - **Host không tạo được task hết hạn phiên (2026-12-25, PR 43):** đã merge, đã phát hành trong `pc-agent-v0.5.8`. Còn: cập nhật agent trên các host rồi giữ máy thử, `agent.log` không còn `pilot lease:` lỗi (`docs/unverified-on-windows.md`).
 - **Gỡ các lượt thuê bị kẹt (2026-12-25, Claude), nhánh `fix/trial-cleanup-timeout`, PR 40:** job trả lượt sau 2 phút, máy chưa ai vào tự mở lại, agent báo lý do từ chối, kết thúc phiên host không xác nhận, ẩn PC ở mạng Tailscale khác, app cài Tailscale trước khi giữ máy. Đã merge, đã phát hành (`pc-agent-v0.5.7`, `pc-client-v0.4.3`). Còn: thử trên Windows (`docs/unverified-on-windows.md`).
