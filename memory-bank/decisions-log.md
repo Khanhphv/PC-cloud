@@ -8,6 +8,7 @@
 
 ## 2026-12-26
 
+- **Sửa hai lỗi thấy trong log production (Claude, nhánh `fix/renter-connect`, PR 51):** app không tải được bộ cài Tailscale (trần 150 MiB, bộ cài 165 MiB) và agent không chụp được trạng thái máy khi Edge đang chạy. Cùng log đó: phiên trả tiền đầu tiên trên DESKTOP-TL4F17K lên hình và tính tiền đúng (17 đ/1 phút); `enc_sessions` trên RTX 2070 lên 1 khi stream, về 0 trong một nhịp số liệu sau khi dừng. App đóng ngay sau khi mất hình ở phiên đó, chưa rõ vì sao vì chưa kịp gửi log.
 - **Phải cảnh báo mỗi khi thay đổi ảnh hưởng phần kết nối giữa 2 máy (người dùng quyết, Claude ghi):** quy tắc và danh sách chỗ cần để ý ở `AGENTS.md` § "Cảnh báo khi đụng phần kết nối giữa 2 máy".
 - **Mốc ổn định `stable-2026-12-26` = `main` d2a3592 (người dùng tạo tag):** tag `stable-<ngày>` chỉ đánh dấu, không kích hoạt CI hay deploy. Quay server về mốc này: dừng timer rồi `deploy.sh ...:sha-d2a3592` (`pc-server-nest/deploy/ec2/README.md`).
 

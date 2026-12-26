@@ -44,6 +44,7 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **Máy chưa có Tailscale không thuê được, PC không tự dọn khi Edge chạy (2026-12-26, Claude), nhánh `fix/renter-connect`, PR 51:** xong code. Còn: merge, phát hành app **và** agent, thử trên Windows (`docs/unverified-on-windows.md`). Trước khi phát hành agent: điều khoản 1.2 chưa áp dụng, mà bản này làm việc xóa dữ liệu trình duyệt thật sự chạy trên máy có trình duyệt mở sẵn.
 - **PC tự dọn sau phiên (2026-12-26, Claude), nhánh `feat/auto-clean`:** xong code agent, server, web, tray; review Opus 2 lượt, đã sửa hết lỗi (lượt 2 chưa được soát lại). Chưa commit. Chờ người dùng quyết: lượt giữ máy đã ghép nối mà chưa lên hình có tự dọn không (hiện là có). Còn: push để có CI Windows, merge (server tự lên production), nghiệm thu bước 8 `docs/pilot-windows-run.md`, chốt ngày áp dụng điều khoản 1.2 (`docs/terms-1.2-draft.md`). **Không gắn tag phát hành agent trước khi điều khoản 1.2 áp dụng.**
 - **Headscale production đã lên 0.29.9 (2026-12-25, Claude), nhánh `chore/headscale-0.29.9`:** sửa lỗi máy khác bản Tailscale không nối được nhau. Còn: thuê lại DESKTOP-EEKK86E từ LAPTOP-24T7PE48 để xác nhận.
 - **App không tìm thấy PC vừa thuê (2026-12-25, Claude), nhánh `fix/client-host-discovery`:** PR 45 đã merge, Qt Test và IT mạng (PR 46) pass. Còn: thuê lại DESKTOP-EEKK86E bằng bản thử, phát hành app.

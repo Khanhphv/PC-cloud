@@ -88,6 +88,18 @@ private slots:
     }
     void init() { QSettings().clear(); } // không nhớ PC từ bài trước
 
+    // Máy khách chưa có Tailscale. Tải bộ cài Windows thật và kiểm SHA-256; phần cài chỉ chạy được trên Windows.
+    // Lỗi 2026-12-26: app tự chặn vì bộ cài lớn hơn trần tải.
+    void downloadsThePinnedInstaller()
+    {
+        PcCloudClient client;
+        QSignalSpy finished(&client, &PcCloudClient::tailscaleSetupFinished);
+        qsizetype size = 0;
+        client.downloadTailscaleInstaller("pc-1", [&size](const QByteArray& data) { size = data.size(); });
+        QTRY_VERIFY_WITH_TIMEOUT(size > 0 || finished.count() > 0, 240000);
+        QVERIFY2(finished.isEmpty(), qPrintable(finished.isEmpty() ? QString() : finished.first().at(1).toString()));
+    }
+
     void firstRentalJoinsAndFindsThePc()
     {
         QCOMPARE(joinForRental(), QString());

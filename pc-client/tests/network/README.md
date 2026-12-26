@@ -16,6 +16,6 @@ python3 pc-client/tests/network/run.py        # cần Docker; hoặc: python scr
 ## Không kiểm được ở đây
 
 - Giao diện: vòng dò lại trong `PilotStreamView.qml` do `tests/pilot/tst_pilot_stream.qml` kiểm. Ở đây chỉ gọi `loadPilotHost` theo cùng nhịp.
-- `setupTailscale` (tìm và cài Tailscale) chỉ chạy trên Windows, nên test gọi thẳng `resumeOrJoinHeadscale`.
+- Bước cài Tailscale (`msiexec`, hộp hỏi quyền) chỉ chạy trên Windows. Test tải bộ cài Windows thật và kiểm SHA-256 bằng `downloadTailscaleInstaller`, rồi gọi thẳng `resumeOrJoinHeadscale` để vào mạng.
 - Quyền xin khóa của lần thuê: test ở `pc-server-nest/test`.
 - Sunshine thật, Windows Firewall, ghép nối, hình ảnh, NAT và relay qua Internet.
