@@ -143,7 +143,6 @@ type ServerStatus struct {
 // Mã lời nhắc của server khi phase là dirty.
 const (
 	CodeAutoCleaning = "auto_cleaning" // agent đang tự dọn, chủ máy không phải làm gì
-	CodeCleanFailed  = "clean_failed"  // tự dọn không xong, chủ máy phải xác nhận tay
 )
 
 // Trạng thái kết nối WebSocket tới server.
@@ -214,6 +213,9 @@ func Compose(in Inputs) State {
 		starting := in.Host == nil && s.Account != "" && s.Phase != "dirty"
 		if sl := LevelOf(s.Status); sl != "" && in.Conn == ConnConnected && severity[sl] > severity[level] && !starting {
 			level, advice = sl, s.Advice
+		} else if sl == LevelReady && level == LevelReady {
+			// Cả hai đều sẵn sàng: server có thể vẫn có lời nhắc (chủ máy đang dùng PC, lần dọn trước còn sót).
+			advice = s.Advice
 		}
 	}
 	st.Level, st.Status, st.Advice = level, StatusText(level), advice
