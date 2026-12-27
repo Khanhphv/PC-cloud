@@ -40,9 +40,9 @@ Flickable {
                 spacing: 4
                 Label { text: qsTr("Chọn máy để chơi"); font.pixelSize: 26; font.weight: Font.DemiBold; wrapMode: Text.Wrap; Layout.fillWidth: true }
                 Label {
-                    text: root.failed ? qsTr("Tự thử lại sau 30 giây") :
-                          root.hasOffers ? qsTr("%1 máy đang trống · danh sách tự làm mới mỗi 15 giây").arg(root.app.offers.length) :
-                          root.loading ? qsTr("Đang tải danh sách…") : qsTr("Danh sách tự làm mới mỗi 15 giây")
+                    text: root.failed ? qsTr("Tự thử lại sau %1 giây").arg(root.app.retryDelay) :
+                          root.hasOffers ? qsTr("%1 máy đang trống · danh sách tự làm mới mỗi %2 giây").arg(root.app.offers.length).arg(root.app.listPeriod("active")) :
+                          root.loading ? qsTr("Đang tải danh sách…") : qsTr("Danh sách tự làm mới mỗi %1 giây").arg(root.app.listPeriod("active"))
                     color: "#c8c8c8"
                     font.pixelSize: 14
                     wrapMode: Text.Wrap
@@ -158,7 +158,7 @@ Flickable {
                 }
                 RowLayout {
                     spacing: 8
-                    Button { objectName: "retryOffers"; text: qsTr("Thử lại"); highlighted: true; onClicked: root.app.reload() }
+                    Button { objectName: "retryOffers"; text: qsTr("Thử lại"); highlighted: true; onClicked: root.app.retry() }
                     Button {
                         text: errorCopied.running ? qsTr("Đã sao chép") : qsTr("Sao chép thông tin lỗi")
                         onClicked: {
@@ -228,12 +228,12 @@ Flickable {
                         RowLayout {
                             Layout.fillWidth: true
                             Label { text: root.app.priceText(card.offer.price || 0); font.pixelSize: 18; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
-                            Label { text: root.app.trialText(card.offer.minutes || 0, root.app.trial, !!root.app.wallet && !!card.offer.paid); color: "#9d9d9d"; font.pixelSize: 12 }
+                            Label { text: root.app.offerText(card.offer); color: "#9d9d9d"; font.pixelSize: 12 }
                         }
                         Button {
                             objectName: "play" + card.index
                             // Còn lượt miễn phí thì dùng trước, hết lượt mới tới thuê trả tiền.
-                            readonly property bool rent: !(card.offer.minutes > 0) && !!root.app.wallet && !!card.offer.paid
+                            readonly property bool rent: !!root.app.wallet && card.offer.mode === "rent"
                             Layout.fillWidth: true
                             highlighted: true
                             text: rent ? qsTr("Thuê máy") : qsTr("Chơi ngay")

@@ -230,6 +230,7 @@ HEADERS += \
     backend/opensslutils.h \
     backend/computermanager.h \
     backend/pilotapi.h \
+    backend/termscache.h \
     backend/pilotheartbeat.h \
     backend/pccloudclient.h \
     backend/pccloudcrash.h \

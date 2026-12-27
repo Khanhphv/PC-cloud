@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QNetworkAccessManager>
 #include <QStringList>
-#include <QVector>
+#include <QHash>
 #include <QMutex>
 #include <functional>
 
@@ -16,9 +16,8 @@ struct PcCloudHost
     QString uuid;
 };
 
-// Networking tới pc-server (MVP giai đoạn 1 — xem memory-bank/decisions-log.md 2026-12-04/05).
-// Chỉ thay nguồn host (mDNS -> pc-server) và relay PIN pairing, không đụng tới giao thức
-// Moonlight/NvHTTP/NvPairingManager hiện có.
+// Networking tới pc-server: đăng ký thiết bị (để gửi log, crash), vào mạng Tailscale, relay PIN pairing. PC được thuê
+// do PilotStreamView đưa vào (pilotHost). Không đụng tới giao thức Moonlight/NvHTTP/NvPairingManager hiện có.
 class PcCloudClient : public QObject
 {
     Q_OBJECT
@@ -33,9 +32,7 @@ public:
 
     bool ready(const QString& agent, const QString& uuid, const QString& address, quint16 port) const;
     void reportPairResult(const QString& agent, bool paired);
-    void refreshHosts();
-    void resolveHost(QString ip, int port);
-    void cancelResolve();
+    void enroll();
     bool tailscaleSetupAvailable() const;
     // allowSwitch: người thuê đã đồng ý chuyển Tailscale từ mạng khác sang mạng PC Cloud.
     // Chỉ tải và cài, chưa vào mạng: khóa mạng chỉ cấp khi đã giữ máy.
@@ -60,10 +57,6 @@ signals:
     void tailscaleSetupFinished(QString agentId, QString error);
     // Tailscale đang ở mạng khác: chờ người thuê đồng ý (gọi lại setupTailscale với allowSwitch).
     void tailscaleSwitchNeeded(QString agentId);
-    void resolveFailed(QString message);
-    void hostResolved(PcCloudHost host);
-    void catalogReady(QVariantList hosts);
-    void hostsReady(QVector<PcCloudHost> hosts);
 
     // Chỉ để log/debug — nguồn sự thật về pairing thành công vẫn là
     // ComputerManager::pairingCompleted (đi qua NvPairingManager như cũ).
@@ -85,25 +78,13 @@ private:
     bool m_TailscaleInstallOnly = false;
     void logActivity(const QString& message);
     QStringList m_ActivityLog;
-    QString m_LastHostSummary; // tránh log lặp dòng tóm tắt host giống nhau mỗi lần poll fallback
     QNetworkRequest deviceRequest(const QString& path);
-    void publishHosts(const QByteArray& data);
-    void subscribe();
-    QNetworkReply* m_EventReply = nullptr;
-    bool m_EventsHealthy = false;
     QNetworkAccessManager* m_Nam;
 
-    // Tránh poll chồng nhau nếu pc-server trả lời chậm hơn chu kỳ timer (10s).
     QHash<QString, QString> m_Attempts;
-    QVector<PcCloudHost> m_ReadyHosts;
-    QString m_PendingIP;
-    int m_PendingPort = -1;
-    quint64 m_ResolveGeneration = 0;
-    bool m_ResolveInFlight = false;
-    void checkPendingHost();
     QString m_PilotToken, m_PilotAttempt;
     bool m_Enrolled = false;
-    bool m_RefreshInFlight = false;
+    bool m_EnrollInFlight = false; // tránh gửi chồng nếu server trả lời chậm hơn chu kỳ timer (10s)
 
     static QMutex s_LogQueueMutex;
     static QStringList s_LogQueue; // chờ gửi; đầy thì bỏ dòng cũ nhất (mất mạng lâu)

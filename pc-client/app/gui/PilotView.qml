@@ -1,5 +1,6 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
+import QtQuick.Window 2.15
 
 Page {
     id: pilot
@@ -60,6 +61,8 @@ Page {
     // Lần giữ máy sắp gửi: 0 phút là lượt miễn phí. rentPrice là giá khách đã thấy khi bấm thuê.
     property int rentMinutes: 0
     property double rentPrice: 0
+    // Tiền giữ của gói đã chọn, để biết ví đủ lại chưa sau khi bị từ chối vì thiếu tiền.
+    property double rentHold: 0
     readonly property bool paying: rental !== null || rentMinutes > 0
     readonly property bool holding: rental !== null && !!rental.holding
     // Phiên trả tiền vừa dừng, đang hiện tiền đã trừ. receipt null hoặc status "held": server chưa chốt xong.
@@ -84,9 +87,53 @@ Page {
     // Phải đồng ý lại khi server có phiên bản khác bản đã đồng ý. Chưa tải được điều khoản thì không chặn:
     // màn chào đã ghi "khi đăng nhập là đồng ý", và lỗi mạng của riêng trang điều khoản không được khóa người
     // đã trả tiền.
-    readonly property bool needsTerms: serverBacked && terms !== null && !!terms.version && terms.version !== termsAccepted
+    readonly property bool needsTerms: serverBacked && terms !== null && !!terms.version && terms.version !== termsAccepted &&
+                                       (termsLatest === "" || termsLatest === terms.version || termsTriedFor === termsLatest)
     signal termsRequested()
     signal termsAgreed(string version)
+
+    // Phiên bản server đang áp dụng, gửi kèm danh sách máy ("": server cũ). Đang giữ bản khác thì tải lại.
+    property string termsLatest: ""
+    // Đã tải lại xong vì phiên bản này: server lệch với chính nó thì không tải lại mãi.
+    property string termsTriedFor: ""
+
+    // ---- Chu kỳ làm mới ----
+    // Server gửi kèm danh sách máy (src/pilot/refresh-hints.ts). Giới hạn lại ở đây để số sai không làm app gọi dồn dập
+    // hoặc ngừng hỏi; thiếu thì dùng số mặc định.
+    property var hints: ({})
+    function hint(key, fallback, min, max) {
+        var value = Number(hints ? hints[key] : undefined)
+        return value > 0 ? Math.max(min, Math.min(max, value)) : fallback
+    }
+    // active: đang dùng app; background: đang ở cửa sổ khác; hidden: thu nhỏ. Test gán thẳng.
+    property string windowState: !Window.window ? "active" :
+                                 Window.visibility === Window.Minimized || Window.visibility === Window.Hidden ? "hidden" :
+                                 Window.active ? "active" : "background"
+    function listPeriod(state) {
+        return state === "active" ? hint("active", 15, 5, 300) : hint("background", 60, 15, 1800)
+    }
+    // Danh sách máy chỉ tự làm mới khi đang chọn máy.
+    readonly property bool listWatching: serverBacked && visible && (catalog === "ready" || catalog === "empty") &&
+                                         ["none", "expired", "cleanup", "failed"].indexOf(session) >= 0
+    property double askedAt: 0
+    onLookupRequested: askedAt = Date.now()
+    // Mất mạng thì giãn dần 30, 60, 120 giây. Bấm Thử lại hoặc nối lại được thì đếm lại từ đầu.
+    property int failures: 0
+    readonly property int retryDelay: Math.min(120, 30 * Math.pow(2, Math.max(0, failures - 1)))
+    function retry() {
+        failures = 0
+        reload()
+    }
+    // Quay lại app mà dữ liệu đã cũ: hỏi ngay, không đợi hết chu kỳ.
+    onWindowStateChanged: {
+        if (windowState === "hidden")
+            return
+        var age = Date.now() - askedAt
+        if (listWatching && age >= listPeriod(windowState) * 1000)
+            lookupRequested()
+        else if (windowState === "active" && serverBacked && visible && catalog === "error" && age >= 30000)
+            retry()
+    }
 
     property bool serverBacked: false
     property var offers: []
@@ -132,10 +179,6 @@ Page {
     function moneyText(amount) {
         return qsTr("%1 đ").arg(Number(amount).toLocaleString(Qt.locale("vi_VN"), "f", 0))
     }
-    // Khớp với rentalCost ở server.
-    function rentalCost(price, minutes) {
-        return Math.ceil(price * minutes / 60)
-    }
     function durationText(minutes) {
         var h = Math.floor(minutes / 60), m = minutes % 60
         return h && m ? qsTr("%1 giờ %2 phút").arg(h).arg(m) : h ? qsTr("%1 giờ").arg(h) : qsTr("%1 phút").arg(m)
@@ -148,19 +191,6 @@ Page {
     // Chưa lên hình thì khách không mất gì: lượt miễn phí còn nguyên, thuê trả tiền thì không trừ.
     function nothingLost() {
         return paying ? qsTr("Chưa lên hình nên không trừ tiền.") : qsTr("Chưa lên hình nên lượt của bạn vẫn còn.")
-    }
-    function reserveError(error) {
-        if (error === "price changed")
-            return qsTr("Giá của máy vừa đổi. Hãy xem lại giá rồi chọn lại.")
-        if (error === "host in use")
-            return qsTr("Chủ máy đang dùng PC này. Hãy chọn máy khác hoặc thử lại sau vài phút.")
-        if (error === "another session is active")
-            return qsTr("Bạn đang có một phiên khác.")
-        if (error === "free trial still available on this PC")
-            return qsTr("Bạn còn lượt miễn phí ở máy này, hãy dùng lượt đó trước.")
-        if (error === "too many PCs awaiting cleanup")
-            return qsTr("Bạn vừa giữ 2 máy mà chưa chơi. Hãy đợi chủ máy dọn xong rồi thuê máy khác.")
-        return ""
     }
     function endedTitle(rental) {
         switch (rental ? rental.end_reason : "") {
@@ -241,23 +271,36 @@ Page {
     function priceText(price) {
         return price > 0 ? qsTr("%1 đ/giờ").arg(Number(price).toLocaleString(Qt.locale("vi_VN"), "f", 0)) : qsTr("Miễn phí")
     }
-    // 0 phút có nhiều lý do: chỉ nói "hết lượt" khi server báo đã dùng (hoặc server cũ không báo).
-    function trialText(minutes, trial, paid) {
-        if (minutes > 0)
-            return qsTr("Lượt thử %1 phút").arg(minutes)
-        if (paid)
+    // Server nói khách làm được gì với máy này (offer.mode) và vì sao không (offer.reason). Lý do mới mà app chưa biết
+    // thì nói chung chung.
+    function offerText(offer) {
+        if (offer.minutes > 0)
+            return qsTr("Lượt thử %1 phút").arg(offer.minutes)
+        if (offer.mode === "rent")
             return qsTr("Tính theo phút đã dùng")
-        if (trial === "cleanup" || trial === "reserved")
-            return qsTr("Lượt thử chờ dọn máy trước")
-        return trial === "closed" || trial === "available" ? qsTr("Không có lượt ở máy này") : qsTr("Đã dùng hết lượt thử")
+        switch (offer.reason) {
+        case "trial_waiting": return qsTr("Lượt thử chờ dọn máy trước")
+        case "trial_used": return qsTr("Đã dùng hết lượt thử")
+        case "no_trial": return qsTr("Không có lượt ở máy này")
+        case "own_pc": return qsTr("PC của bạn")
+        case "cleanup_limit": return qsTr("Chờ dọn 2 máy vừa giữ")
+        }
+        return qsTr("Chưa chơi được máy này")
     }
     function canPlay(index) {
         return catalog === "ready" && index >= 0 && index < offers.length && offers[index].minutes > 0 &&
                (session === "none" || session === "expired")
     }
+    // Các gói {minutes, hold} server tính sẵn; app không tự tính tiền.
+    function packagesOf(offer) {
+        return offer && offer.packages ? offer.packages : []
+    }
+    function packageOf(offer, minutes) {
+        return packagesOf(offer).filter(function(item) { return item.minutes === minutes })[0] || null
+    }
     // Máy trước còn chờ dọn không cản thuê máy khác bằng tiền.
     function canRent(offer) {
-        return catalog === "ready" && !!wallet && !!offer.paid && offer.price > 0 &&
+        return catalog === "ready" && !!wallet && offer.mode === "rent" && packagesOf(offer).length > 0 &&
                ["none", "expired", "cleanup", "failed"].indexOf(session) >= 0
     }
 
@@ -272,6 +315,8 @@ Page {
             })
             wallet = state.wallet || null
         }
+        if (state.refresh)
+            hints = state.refresh
         // Phiên trả tiền đang theo dõi vừa dừng (hết giờ, tự kết thúc, quản trị ngắt): hiện tiền đã trừ.
         // Trả lời không đọc được thì chưa biết gì về phiên.
         if (state.status && rental !== null && deadline > 0 && attempt === liveAttempt && attempt !== "" &&
@@ -398,14 +443,15 @@ Page {
         startReserve()
     }
     function rentOffer(agent, duration) {
-        var offer = offerOf(agent)
-        if (!offer || !canRent(offer))
+        var offer = offerOf(agent), chosen = packageOf(offer, duration)
+        if (!chosen || !canRent(offer))
             return
         pcName = agent
         pcTitle = offer.name || agent
         minutes = duration
         rentMinutes = duration
         rentPrice = offer.price
+        rentHold = chosen.hold
         startReserve()
     }
     function startReserve() {
@@ -421,6 +467,13 @@ Page {
     function requestTerms() {
         termsStatus = -1
         termsRequested()
+    }
+    // Sau mỗi lần đọc danh sách: chưa có điều khoản, hoặc server đã sang phiên bản khác thì tải lại. termsStatus -1 là
+    // đang tải; tải hỏng thì lần đọc sau thử tiếp.
+    function syncTerms(latest) {
+        termsLatest = latest || ""
+        if (termsStatus !== -1 && (terms === null || (termsLatest !== "" && terms.version !== termsLatest && termsTriedFor !== termsLatest)))
+            requestTerms()
     }
     // Xem tự do (từ màn chào), không bắt đồng ý.
     function openTerms() {
@@ -443,7 +496,13 @@ Page {
             termsDialog.show(true)
     }
     onNeedsTermsChanged: checkTerms()
-    onCatalogChanged: checkTerms()
+    onCatalogChanged: {
+        if (catalog === "error")
+            failures++
+        else if (catalog !== "loading")
+            failures = 0
+        checkTerms()
+    }
     onViewChanged: checkTerms()
     function openTopup(suggested) {
         rentDialog.close()
@@ -501,20 +560,20 @@ Page {
     }
 
     Timer { id: loadTimer; interval: 450; onTriggered: pilot.finishLoad() }
-    // Danh sách PC tự làm mới khi đang chọn máy.
     Timer {
-        interval: 15000
+        objectName: "listTimer"
+        interval: pilot.listPeriod(pilot.windowState) * 1000
         repeat: true
-        running: pilot.serverBacked && pilot.visible && (pilot.catalog === "ready" || pilot.catalog === "empty") &&
-                 (pilot.session === "none" || pilot.session === "expired" || pilot.session === "cleanup" || pilot.session === "failed")
+        running: pilot.listWatching && pilot.windowState !== "hidden"
         // Làm mới ngầm (không về "Đang tải…") để thẻ PC không nháy.
         onTriggered: pilot.lookupRequested()
     }
     // Mất mạng: tự thử lại, không bắt người thuê bấm.
     Timer {
-        interval: 30000
+        objectName: "retryTimer"
+        interval: pilot.retryDelay * 1000
         repeat: true
-        running: pilot.serverBacked && pilot.visible && pilot.catalog === "error"
+        running: pilot.serverBacked && pilot.visible && pilot.catalog === "error" && pilot.windowState !== "hidden"
         onTriggered: pilot.reload()
     }
     Timer {

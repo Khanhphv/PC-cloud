@@ -14,6 +14,12 @@ Dialog {
     readonly property double amount: app.parseAmount(field.text)
     readonly property bool valid: !!info && amount >= info.min && amount <= info.max
 
+    // Mới tạo mã thì hỏi số dư nhanh, lâu chưa thấy tiền thì hỏi thưa lại.
+    property bool eager: true
+    onChosenChanged: eager = true
+    readonly property int walletPeriod: eager ? app.hint("topup_fast", 5, 3, 60) : app.hint("topup_slow", 15, 5, 300)
+    readonly property bool waiting: visible && chosen > 0
+
     // suggested: số tiền còn thiếu, làm tròn lên hàng nghìn.
     function show(suggested) {
         chosen = 0
@@ -44,11 +50,27 @@ Dialog {
             root.received = Math.max(root.received, root.app.wallet.balance - root.opening)
         }
     }
+    // Vẫn hỏi khi app ở sau cửa sổ khác (khách đang mở web ngân hàng), chỉ dừng khi thu nhỏ.
     Timer {
-        interval: 5000
+        objectName: "walletTimer"
+        interval: root.walletPeriod * 1000
         repeat: true
-        running: root.visible && root.chosen > 0
+        running: root.waiting && root.app.windowState !== "hidden"
         onTriggered: root.app.walletRequested()
+    }
+    Timer {
+        interval: root.app.hint("topup_fast_for", 120, 10, 600) * 1000
+        running: root.waiting && root.eager
+        onTriggered: root.eager = false
+    }
+    Connections {
+        target: root.app
+        enabled: root.waiting
+        function onWindowStateChanged() {
+            // Chuyển khoản xong quay lại app: xem tiền về chưa ngay.
+            if (root.app.windowState === "active")
+                root.app.walletRequested()
+        }
     }
 
     footer: DialogButtonBox {
@@ -94,7 +116,7 @@ Dialog {
                     Layout.fillWidth: true
                     spacing: 8
                     Repeater {
-                        model: [50000, 100000, 200000, 500000]
+                        model: root.info && root.info.suggested ? root.info.suggested : []
                         delegate: Button {
                             required property int modelData
                             text: root.app.moneyText(modelData)

@@ -164,7 +164,14 @@ PilotView {
     // Mở app: dùng lại đăng nhập đã nhớ (server giữ 30 ngày), khỏi bấm Discord mỗi lần.
     Component.onCompleted: {
         termsAccepted = api.acceptedTerms()
-        api.loadTerms()
+        // Bản lưu trên máy dùng được ngay; quá 24 giờ thì vẫn hiện trong lúc tải bản mới.
+        var kept = api.cachedTerms()
+        if (kept.version)
+            terms = kept
+        if (kept.fresh)
+            termsStatus = 200
+        else
+            api.loadTerms()
         if (ComputerManager.crashPending())
             crashDialog.open()
         var saved = api.savedLogin()
@@ -297,8 +304,6 @@ PilotView {
                 page.notice = error
             } else {
                 api.rememberLogin(token)
-                page.termsStatus = -1
-                api.loadTerms()   // tải lại: điều khoản có thể đã đổi từ lần mở app
                 page.foreignEnds = []   // có thể chính người đó vừa đăng nhập lại
                 page.pendingEnd = page.nextEnd()
                 // Đăng nhập xong trên trình duyệt: kéo app lên trước.
@@ -338,8 +343,10 @@ PilotView {
         onWalletLoaded: function(wallet) { page.wallet = wallet }
         onTermsLoaded: function(terms, status) {
             page.termsStatus = status
-            if (status === 200)
+            if (status === 200) {
+                page.termsTriedFor = page.termsLatest
                 page.terms = terms
+            }
         }
         onTopupLoaded: function(topup, status) {
             page.topup = status === 200 ? topup : null
@@ -366,10 +373,8 @@ PilotView {
             }
             // Mở app lúc mất mạng thì lần tải điều khoản đầu hỏng còn danh sách máy tự thử lại được: tải lại cùng lúc,
             // không thì người thuê dùng cả phiên app mà chưa thấy điều khoản.
-            if (action === "" && status === 200 && page.terms === null && page.termsStatus !== -1) {
-                page.termsStatus = -1
-                api.loadTerms()
-            }
+            if (action === "" && status === 200 && state.status)
+                page.syncTerms(state.terms_version)
             if (action === "cancel") {
                 if (status === 200 || status === 409 || status === 410)
                     api.removePendingEnd(page.attempt)
@@ -391,10 +396,10 @@ PilotView {
                 page.errorDetail = (action || "session") + " HTTP 401"
                 return
             }
-            if (action === "reserve" && (status === 402 || (status === 409 && page.reserveError(state.error)))) {
-                page.launchError = page.notice = status === 402 ? qsTr("Ví không đủ tiền cho thời lượng này. Nạp thêm hoặc chọn ngắn hơn.") :
-                                                                 page.reserveError(state.error)
-                page.shortOf = status === 402 ? page.rentalCost(page.rentPrice, page.rentMinutes) : 0
+            // Lỗi có mã thì câu kèm theo đã là tiếng Việt cho khách đọc: hiện nguyên câu, có lý do mới không cần đổi app.
+            if (action === "reserve" && (status === 402 || (status === 409 && state.code))) {
+                page.launchError = page.notice = state.code ? page.plain(state.error) : qsTr("Ví không đủ tiền cho thời lượng này. Nạp thêm hoặc chọn ngắn hơn.")
+                page.shortOf = status === 402 ? page.rentHold : 0
                 page.session = "none"
                 page.reload()
                 return
@@ -473,14 +478,15 @@ PilotView {
             signOut(qsTr("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại."))
             return
         }
-        if (status === 403 && state.error === "session of another account") {
+        // So thêm chữ cũ: server quay lại bản trước thì không gửi mã.
+        if (status === 403 && (state.code === "session_other_account" || state.error === "session of another account")) {
             // Của tài khoản đăng nhập trước trên máy này: vẫn lưu, người đó đăng nhập lại thì gửi.
             foreignEnds = foreignEnds.concat([pendingEnd])
             pendingEnd = nextEnd()
             reload()
             return
         }
-        if (status === 409 && state.error === "session on another device") {
+        if (status === 409 && (state.code === "session_elsewhere" || state.error === "session on another device")) {
             // Phiên đã chuyển đi trước khi yêu cầu này tới nơi: không đóng phiên của thiết bị kia.
             api.removePendingEnd(pendingEnd)
             pendingEnd = nextEnd()

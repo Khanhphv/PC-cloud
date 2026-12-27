@@ -10,12 +10,17 @@ Dialog {
     property int minutes: 60
     // Đọc lại từ danh sách mỗi lần làm mới, để giá đổi hoặc máy có người thuê thì thấy ngay.
     readonly property var offer: app.offerOf(agent)
-    readonly property double cost: offer ? app.rentalCost(offer.price, minutes) : 0
+    readonly property var packages: app.packagesOf(offer)
+    readonly property var chosen: app.packageOf(offer, minutes)
+    // Tiền giữ do server tính.
+    readonly property double cost: chosen ? chosen.hold : 0
     readonly property double missing: app.wallet ? Math.max(0, cost - app.wallet.available) : cost
-    readonly property bool ready: !!offer && app.canRent(offer) && missing === 0
+    readonly property bool ready: !!offer && chosen !== null && app.canRent(offer) && missing === 0
 
     function show(name) {
         agent = name
+        if (chosen === null && packages.length)
+            minutes = packages[0].minutes
         open()
     }
 
@@ -43,15 +48,17 @@ Dialog {
             Layout.fillWidth: true
             spacing: 8
             Repeater {
-                model: [30, 60, 90, 120, 180, 240, 360, 480]
+                // Model là số lượng (không phải mảng) để nút không bị tạo lại mỗi lần danh sách làm mới.
+                model: root.packages.length
                 delegate: Button {
-                    required property int modelData
-                    objectName: "rent" + modelData
-                    text: root.app.durationText(modelData)
+                    required property int index
+                    readonly property int duration: index < root.packages.length ? root.packages[index].minutes : 0
+                    objectName: "rent" + duration
+                    text: root.app.durationText(duration)
                     checkable: true
                     autoExclusive: true
-                    checked: root.minutes === modelData
-                    onClicked: root.minutes = modelData
+                    checked: root.minutes === duration
+                    onClicked: root.minutes = duration
                 }
             }
         }
