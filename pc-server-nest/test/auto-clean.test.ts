@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AgentSocket } from '../src/agent-socket';
 import { PilotHosts } from '../src/pilot/pilot-hosts';
 import { settingsFromEnv } from '../src/settings-env';
-import { ownerId, price, server } from './rental-server';
+import { otherId, ownerId, price, server } from './rental-server';
 
 type Server = Awaited<ReturnType<typeof server>>;
 
@@ -84,29 +84,58 @@ test('cleaning starts as soon as the host confirms the session is closed', async
   assert.deepEqual(seen, [attempt]);
 });
 
-test('a failed cleanup keeps the PC hidden, says why and lets the owner confirm', async (t) => {
+// Dọn chưa sạch thì vẫn mở lại: khách kế tiếp vào được luôn, chủ máy thấy còn sót gì để xử lý khi tiện.
+test('a failed cleanup still opens the PC for the next renter and tells the owner what is left', async (t) => {
   const s = await server(t);
   const seen = commands(s);
   const attempt = await finish(s);
   await sync(s);
   report(s, { attempt, ok: false, error: 'còn ứng dụng đang mở' });
-  await eventually(() => view(s).advice_code === 'clean_failed', 'chưa báo lỗi');
-  assert.equal(view(s).clean_error, 'còn ứng dụng đang mở');
-  assert.equal(s.lease()!.phase, 'dirty');
+  await eventually(() => !s.lease(), 'PC bị kẹt sau khi dọn lỗi');
+  const left = view(s);
+  assert.deepEqual([left.state, left.status, left.advice_code, left.clean_error], ['ready', 'Sẵn sàng', 'clean_incomplete', 'còn ứng dụng đang mở']);
+  assert.deepEqual([events(s, attempt, 'clean_failed').length, events(s, attempt, 'clean').length], [1, 1]);
+  assert.equal((await s.login(otherId)('/session?catalog=1', 'GET')).body.offers.length, 1, 'người khác thấy PC ngay');
+  report(s, { attempt, ok: false, error: 'gửi lặp' });
   await sync(s);
-  assert.deepEqual(seen, [attempt], 'báo lỗi rồi thì không bảo dọn lại');
-
-  // Mất mạng rồi nối lại: hỏi lại, agent trả đúng lỗi cũ, timeline không lặp.
-  s.agents.set('host-1', await s.connect('host-1'));
-  const again = commands(s);
-  await sync(s);
-  assert.deepEqual(again, [attempt]);
-  report(s, { attempt, ok: false, error: 'còn ứng dụng đang mở' });
-  await eventually(() => view(s).advice_code === 'clean_failed', 'chưa báo lỗi');
+  assert.deepEqual(seen, [attempt]);
   assert.equal(events(s, attempt, 'clean_failed').length, 1);
 
-  assert.equal((await s.web(ownerId)('/host/pcs/host-1/clean', { attempt })).status, 200);
+  // Lời nhắc không mất khi agent nối lại, và hết khi lần dọn sau sạch.
+  s.agents.set('host-1', await s.connect('host-1'));
+  assert.equal(view(s).clean_error, 'còn ứng dụng đang mở');
+  const next = await finish(s);
+  assert.equal(view(s).clean_error, '');
+  await sync(s);
+  report(s, { attempt: next, ok: true });
+  await eventually(() => !s.lease(), 'lease chưa được bỏ');
+  assert.deepEqual([view(s).advice_code, view(s).clean_error], ['', '']);
+});
+
+test('a PC whose agent never answers opens anyway', async (t) => {
+  const s = await server(t);
+  const attempt = await finish(s);
+  await sync(s);
+  await sync(s);
+  assert.equal(s.lease()?.phase, 'dirty', 'còn trong thời gian agent dọn');
+  s.app().get(AgentSocket).live('host-1')!.cleanAsked!.at -= 7 * 60_000;
+  await sync(s);
   assert.equal(s.lease(), undefined);
+  assert.equal(events(s, attempt, 'clean_failed').length, 1);
+});
+
+// Chuột phím cuối của khách vừa ra không phải là chủ máy đang ngồi đó.
+test('the last input of the renter who just left does not hide the PC', async (t) => {
+  const s = await server(t);
+  const attempt = await finish(s);
+  await sync(s);
+  report(s, { attempt, ok: true });
+  await eventually(() => !s.lease(), 'lease chưa được bỏ');
+  const now = Math.floor(Date.now() / 1000);
+  s.db().prepare("INSERT INTO metrics(agent_id,ts,recv_at,raw,encoding,idle_sec) VALUES('host-1',?,?,'{}',0,0)").run(now, now);
+  assert.equal(view(s).advice_code, '');
+  s.db().prepare("UPDATE attempt_events SET at_ms=at_ms-60000 WHERE kind='dirty'").run();
+  assert.equal(view(s).advice_code, 'in_use', 'chạm chuột sau khi khách ra thì là người tại máy');
 });
 
 test('an agent that cannot clean, or a PC with cleaning turned off, waits for the owner', async (t) => {

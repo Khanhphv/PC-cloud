@@ -146,18 +146,15 @@ func (s *windowsSystem) folders() ([]folder, error) {
 				err = checkVolume(path)
 			}
 		}
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f.label, err)
-		}
-		out = append(out, folder{Label: f.label, Path: path})
+		out = append(out, folder{Label: f.label, Path: path, Err: err})
 	}
 	sid, err := currentSID()
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	drives, err := windows.GetLogicalDrives()
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	for i := range 26 {
 		if drives&(1<<i) == 0 {
@@ -166,7 +163,7 @@ func (s *windowsSystem) folders() ([]folder, error) {
 		root := string(rune('A'+i)) + `:\`
 		name, err := windows.UTF16PtrFromString(root)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
 		// Chỉ NTFS có Thùng rác riêng từng tài khoản.
 		if windows.GetDriveType(name) == windows.DRIVE_FIXED && fileSystem(root) == "NTFS" {

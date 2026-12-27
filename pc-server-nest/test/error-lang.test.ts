@@ -143,7 +143,7 @@ test('mỗi lời khuyên của server có bản dịch trên web, bản tiếng
   const cases = [
     { ...base, owner: '' }, { ...base, phase: 'dirty' }, { ...base, leaseGate: false }, { ...base, online: false }, { ...base, ready: false },
     { ...base, inUse: true }, { ...base, ready: false, refusing: true }, { ...base, ready: false, otherNetwork: true },
-    { ...base, phase: 'dirty', cleaning: 'running' as const }, { ...base, phase: 'dirty', cleaning: 'failed' as const },
+    { ...base, phase: 'dirty', cleaning: true }, { ...base, leftovers: true },
   ].map(pcStatus);
   assert.equal(new Set(cases.map((item) => item.advice_code)).size, 10);
   for (const { advice, advice_code } of cases) {

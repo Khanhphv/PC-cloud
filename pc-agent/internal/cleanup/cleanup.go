@@ -6,7 +6,8 @@
 //
 // Agent chạy quyền admin còn khách từng điều khiển desktop này, nên mọi thao tác xóa đi qua os.Root và kiểm lại định
 // danh thư mục gốc: khách đổi một thư mục thành junction trỏ sang chỗ khác cũng không lừa được agent xóa hộ.
-// Không gỡ được mã độc khách cố tình cài. Lỗi hoặc không chắc thì trả lỗi để chủ máy tự kiểm.
+// Không gỡ được mã độc khách cố tình cài. Lỗi hoặc không chắc thì để nguyên phần đó, dọn tiếp phần khác và trả lỗi: PC
+// vẫn mở lại cho khách kế tiếp, chủ máy thấy còn sót gì.
 //
 // Thông báo lỗi được gửi lên server: chỉ ghi tên nhóm, không ghi đường dẫn hay tên file của khách.
 package cleanup
@@ -16,6 +17,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,6 +66,7 @@ type folder struct {
 	Path    string
 	Shallow bool
 	Recycle bool
+	Err     error // không dọn được thư mục này, ví dụ đang đồng bộ OneDrive
 }
 
 // login: dữ liệu đăng nhập của một ứng dụng, là Rel bên trong thư mục Base.
@@ -85,56 +89,87 @@ func New() *Cleaner {
 	return &Cleaner{sys: sys}
 }
 
-// Capture ghi lại trạng thái máy trước khi khách vào.
+// Capture ghi lại trạng thái máy trước khi khách vào. Phần nào không đọc được thì ghi lý do vào bản chụp, các phần khác
+// vẫn dọn được. Phần nhiều file nhất để sau cùng: hết giờ thì các phần kia đã có.
 func (c *Cleaner) Capture(ctx context.Context, attempt string) (*Baseline, error) {
 	user, err := c.sys.user()
 	if err != nil {
 		return nil, err
 	}
-	b := &Baseline{Schema: baselineSchema, Attempt: attempt, User: user}
+	b := &Baseline{Schema: baselineSchema, Attempt: attempt, User: user, Missing: map[string]string{}}
+	group := func(name string, read func() error) {
+		if err := Try(read); err != nil {
+			b.Missing[name] = reason(err)
+		}
+	}
+	group(groupProcesses, func() error {
+		processes, err := c.sys.processes()
+		for _, p := range processes {
+			b.Processes = append(b.Processes, p.key())
+		}
+		return err
+	})
+	group(groupAutoruns, func() (err error) { b.Autoruns, err = c.sys.autoruns(); return })
+	group(groupRegistry, func() (err error) { b.Registry, err = c.sys.registryLogins(); return })
 	budget := &budget{left: maxEntries}
-	folders, err := c.sys.folders()
-	if err != nil {
-		return nil, fmt.Errorf("không xác định được thư mục cá nhân: %w", bare(err))
-	}
-	for _, f := range folders {
-		t, err := captureTree(ctx, f, budget)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f.Label, bare(err))
+	group(groupLogins, func() error {
+		logins, err := c.sys.logins()
+		for _, l := range logins {
+			s := loginState{Label: l.Label, Base: l.Base, Rel: l.Rel}
+			before := *budget
+			if err := Try(func() (err error) { s, err = captureLogin(ctx, l, budget); return }); err != nil {
+				*budget = before // một ứng dụng quá nhiều file không làm các phần sau hết lượt
+				s = loginState{Label: l.Label, Base: l.Base, Rel: l.Rel, Error: reason(err)}
+			}
+			b.Logins = append(b.Logins, s)
 		}
-		b.Folders = append(b.Folders, t)
-	}
-	logins, err := c.sys.logins()
-	if err != nil {
-		return nil, fmt.Errorf("không xác định được dữ liệu đăng nhập: %w", bare(err))
-	}
-	for _, l := range logins {
-		s, err := captureLogin(ctx, l, budget)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", l.Label, bare(err))
+		return err
+	})
+	group(groupFolders, func() error {
+		folders, err := c.sys.folders()
+		for _, f := range folders {
+			var t tree
+			before := *budget
+			err := f.Err
+			if err == nil {
+				err = Try(func() (err error) { t, err = captureTree(ctx, f, budget); return })
+			}
+			if err != nil {
+				*budget = before
+				t = tree{Label: f.Label, Path: f.Path, Error: reason(err)}
+			}
+			b.Folders = append(b.Folders, t)
 		}
-		b.Logins = append(b.Logins, s)
-	}
-	processes, err := c.sys.processes()
-	if err != nil {
-		return nil, fmt.Errorf("không đọc được danh sách tiến trình: %w", bare(err))
-	}
-	for _, p := range processes {
-		b.Processes = append(b.Processes, p.key())
-	}
-	if b.Autoruns, err = c.sys.autoruns(); err != nil {
-		return nil, fmt.Errorf("không đọc được mục tự khởi động: %w", bare(err))
-	}
-	if b.Registry, err = c.sys.registryLogins(); err != nil {
-		return nil, fmt.Errorf("không đọc được đăng nhập trong registry: %w", bare(err))
+		return err
+	})
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return nil, ctx.Err()
 	}
 	// Lấy giờ sau cùng: chưa có khách nào vào trước lúc này, nên file chủ máy tạo trong lúc đang chụp vẫn được giữ.
 	b.Taken = time.Now()
 	return b, nil
 }
 
+// Try đổi panic thành lỗi: một phần hỏng không được kéo theo cả agent hay các phần khác.
+func Try(run func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("tự dọn: panic: %v\n%s", r, debug.Stack())
+			err = errors.New("agent gặp lỗi nội bộ")
+		}
+	}()
+	return run()
+}
+
+func reason(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "đọc quá lâu"
+	}
+	return bare(err).Error()
+}
+
 // Clean đưa máy về như lúc chụp và kiểm lại. nil nghĩa là không còn gì sót trong phạm vi đã nêu ở đầu package.
-// Một nhóm lỗi thì vẫn dọn tiếp các nhóm khác, để dữ liệu của khách nằm lại trên máy ít nhất có thể.
+// Một phần lỗi thì vẫn dọn tiếp các phần khác, để dữ liệu của khách nằm lại trên máy ít nhất có thể.
 func (c *Cleaner) Clean(ctx context.Context, b *Baseline) error {
 	user, err := c.sys.user()
 	if err != nil {
@@ -144,35 +179,49 @@ func (c *Cleaner) Clean(ctx context.Context, b *Baseline) error {
 		return errors.New("tài khoản Windows đã đổi so với lúc bắt đầu phiên")
 	}
 	var errs []error
-	fail := func(label string, err error) {
-		if err != nil {
+	step := func(label string, run func() error) {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := Try(run); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", label, bare(err)))
 		}
 	}
+	for _, problem := range b.Problems() {
+		errs = append(errs, errors.New("chưa dọn "+problem))
+	}
 	// Khách chuyển Desktop hoặc AppData đi chỗ khác thì file và đăng nhập của khách nằm ở chỗ mới.
-	installed, err := c.sys.logins()
-	fail("dữ liệu đăng nhập", err)
-	fail("vị trí thư mục", c.sameLocations(b, installed))
-	fail("Steam", c.steamKnown(installed))
+	var installed []login
+	step(groupLogins, func() (err error) { installed, err = c.sys.logins(); return })
+	step("vị trí thư mục", func() error { return c.sameLocations(b, installed) })
+	step("Steam", func() error { return c.steamKnown(installed) })
 	// Đóng ứng dụng trước: chúng khóa file và ghi lại đăng nhập lúc thoát.
-	fail("đóng ứng dụng", c.closeApps(ctx, b))
+	step("đóng ứng dụng", func() error { return c.closeApps(ctx, b) })
 	for _, l := range b.Logins {
-		fail("đăng xuất "+l.Label, l.clear(ctx))
+		if l.Error == "" {
+			step("đăng xuất "+l.Label, func() error { return l.clear(ctx) })
+		}
 	}
 	for _, l := range installed {
 		// Chỉ mục Late: các mục khác luôn có trong bản chụp, khác đường dẫn thì sameLocations đã báo lỗi.
-		if l.Late && !b.hasLogin(l) {
-			fail("đăng xuất "+l.Label, loginState{Label: l.Label, Base: l.Base, Rel: l.Rel}.clear(ctx))
+		if l.Late && !b.missing(groupLogins) && !b.hasLogin(l) {
+			step("đăng xuất "+l.Label, func() error { return loginState{Label: l.Label, Base: l.Base, Rel: l.Rel}.clear(ctx) })
 		}
 	}
-	fail("đăng xuất trong registry", c.clearRegistry(b))
+	if !b.missing(groupRegistry) {
+		step("đăng xuất trong registry", func() error { return c.clearRegistry(b) })
+	}
 	own := b.ownIDs()
 	for _, t := range b.Folders {
-		fail(t.Label, t.sweep(ctx, own, b.Taken))
+		if t.Error == "" {
+			step(t.Label, func() error { return t.sweep(ctx, own, b.Taken) })
+		}
 	}
-	fail("mục tự khởi động", c.restoreAutoruns(b))
+	if !b.missing(groupAutoruns) {
+		step(groupAutoruns, func() error { return c.restoreAutoruns(b) })
+	}
 	// Ứng dụng tự mở lại trong lúc dọn thì có thể đã ghi lại dữ liệu vừa xóa.
-	fail("kiểm lại ứng dụng", c.appsClosed())
+	step("kiểm lại ứng dụng", c.appsClosed)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -185,12 +234,12 @@ func (c *Cleaner) sameLocations(b *Baseline, installed []login) error {
 		return err
 	}
 	for _, t := range b.Folders {
-		if !slices.ContainsFunc(folders, func(f folder) bool { return f.Label == t.Label && samePath(f.Path, t.Path) }) {
+		if t.Error == "" && !slices.ContainsFunc(folders, func(f folder) bool { return f.Label == t.Label && samePath(f.Path, t.Path) }) {
 			return fmt.Errorf("%s đã bị chuyển sang chỗ khác trong phiên", t.Label)
 		}
 	}
 	for _, s := range b.Logins {
-		if !slices.ContainsFunc(installed, func(l login) bool { return l.Rel == s.Rel && samePath(l.Base, s.Base) }) {
+		if s.Error == "" && !slices.ContainsFunc(installed, func(l login) bool { return l.Rel == s.Rel && samePath(l.Base, s.Base) }) {
 			return fmt.Errorf("dữ liệu %s đã bị chuyển sang chỗ khác trong phiên", s.Label)
 		}
 	}
@@ -295,7 +344,7 @@ func (c *Cleaner) sessionApps(b *Baseline) ([]process, error) {
 	keep := c.sys.keep()
 	var out []process
 	for _, p := range all {
-		if isAccountApp(p.Path) || !known[p.key()] && !keep(p.Path) && !c.ours(p, byPID) {
+		if isAccountApp(p.Path) || !b.missing(groupProcesses) && !known[p.key()] && !keep(p.Path) && !c.ours(p, byPID) {
 			out = append(out, p)
 		}
 	}
@@ -336,15 +385,14 @@ func (c *Cleaner) clearRegistry(b *Baseline) error {
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for key, value := range now {
 		if old, ok := b.Registry[key]; ok && old == value {
 			continue
 		}
-		if err := c.sys.clearRegistryLogin(key); err != nil {
-			return err
-		}
+		errs = append(errs, c.sys.clearRegistryLogin(key))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (c *Cleaner) restoreAutoruns(b *Baseline) error {
@@ -352,6 +400,7 @@ func (c *Cleaner) restoreAutoruns(b *Baseline) error {
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for key, value := range now {
 		old, ok := b.Autoruns[key]
 		if ok && old == value {
@@ -361,11 +410,9 @@ func (c *Cleaner) restoreAutoruns(b *Baseline) error {
 		if ok {
 			restore = &old
 		}
-		if err := c.sys.setAutorun(key, restore); err != nil {
-			return err
-		}
+		errs = append(errs, c.sys.setAutorun(key, restore))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // bare bỏ đường dẫn khỏi lỗi hệ thống (tên file là dữ liệu riêng của khách hoặc chủ máy).

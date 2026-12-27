@@ -95,8 +95,13 @@ export function HostPage() {
         <>
           {dirty.filter((pc) => !autoCleaning(pc)).map((pc) => (
             <Callout key={pc.agent} tone="yellow" title={t('host.dirtyTitle', { name: pc.name })}>
-              {pc.advice_code === 'clean_failed' ? t('host.cleanFailedText', { error: pc.clean_error }) : t('host.dirtyText')}
+              {t('host.dirtyText')}
               <div><Button size="xs" mt="xs" onClick={() => setCleaning(pc.agent)}>{t('host.clean')}</Button></div>
+            </Callout>
+          ))}
+          {data.filter((pc) => pc.clean_error).map((pc) => (
+            <Callout key={pc.agent} tone="yellow" title={t('host.leftoversTitle', { name: pc.name })}>
+              {t('host.leftoversText', { error: pc.clean_error })}
             </Callout>
           ))}
           <div className="stats">

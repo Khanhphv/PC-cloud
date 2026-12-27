@@ -26,6 +26,7 @@ type fakeDesktop struct {
 	cleans   int
 	results  []error // kết quả từng lần dọn, hết thì nil
 	block    bool    // dọn tới khi bị hủy
+	panics   bool
 	started  chan struct{}
 }
 
@@ -37,11 +38,14 @@ func (f *fakeDesktop) Capture(_ context.Context, attempt string) (*cleanup.Basel
 	if f.captured != nil {
 		return nil, f.captured
 	}
-	return &cleanup.Baseline{Schema: 1, Attempt: attempt}, nil
+	return &cleanup.Baseline{Schema: 2, Attempt: attempt}, nil
 }
 
 func (f *fakeDesktop) Clean(ctx context.Context, _ *cleanup.Baseline) error {
 	f.cleans++
+	if f.panics {
+		panic("lỗi lập trình")
+	}
 	if f.block {
 		close(f.started)
 		<-ctx.Done()
@@ -150,7 +154,7 @@ func TestPilotCleanRefuses(t *testing.T) {
 			}
 		},
 		"bản chụp phiên khác": func(t *testing.T, c *pilotCleaner) {
-			if err := (&cleanup.Baseline{Schema: 1, Attempt: other}).Save(c.baselinePath()); err != nil {
+			if err := (&cleanup.Baseline{Schema: 2, Attempt: other}).Save(c.baselinePath()); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -368,5 +372,29 @@ func TestPilotCleanDoesNotRetryFinalError(t *testing.T) {
 	c.start(context.Background(), cleanAttempt)
 	if r := waitResult(t, results); r.OK || !strings.Contains(r.Error, "Steam ở chỗ lạ") || desktop.cleans != 1 {
 		t.Fatalf("sau khi khởi động lại = %+v, dọn %d lần", r, desktop.cleans)
+	}
+}
+
+// Agent chết giữa lúc dọn thì không có kết quả, server không mở lại PC được.
+func TestPilotCleanReportsPanic(t *testing.T) {
+	c, results := newTestCleaner(t, &fakeDesktop{panics: true})
+	c.capture(context.Background(), cleanAttempt)
+	c.start(context.Background(), cleanAttempt)
+	if r := waitResult(t, results); r.OK || r.Error == "" {
+		t.Fatalf("result = %+v", r)
+	}
+	if c.busy() {
+		t.Fatal("còn báo đang dọn")
+	}
+}
+
+func TestPilotCleanReportsTimeout(t *testing.T) {
+	c, results := newTestCleaner(t, &fakeDesktop{block: true, started: make(chan struct{})})
+	c.capture(context.Background(), cleanAttempt)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	c.start(ctx, cleanAttempt)
+	if r := waitResult(t, results); r.OK || !strings.Contains(r.Error, "quá lâu") {
+		t.Fatalf("result = %+v", r)
 	}
 }

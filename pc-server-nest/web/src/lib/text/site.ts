@@ -67,9 +67,9 @@ export const siteText = {
     '租用者只能在租用时段内连接，到时自动断开。',
   ],
   'own.point3': [
-    'Sau mỗi phiên, máy chờ bạn xác nhận sạch rồi mới cho người tiếp theo.',
-    'After each session, the PC waits for you to confirm it is clean before the next renter.',
-    '每次租用结束后，需由你确认清理完成，才会开放给下一位租用者。',
+    'Sau mỗi phiên, máy tự dọn rồi mở lại cho người tiếp theo.',
+    'After each session, the PC cleans itself and opens for the next renter.',
+    '每次租用结束后，主机会自动清理并开放给下一位租用者。',
   ],
   'own.point4': [
     'Có bản mới thì PC Cloud cập nhật agent từ xa, bản cài được kiểm chữ ký.',

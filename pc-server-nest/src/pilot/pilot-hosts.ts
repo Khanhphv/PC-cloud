@@ -17,6 +17,8 @@ const rentingPhases = new Set(['arming', 'armed', 'committing', 'running']);
 const inUseSeconds = 60;
 // Agent gửi số đo 15 giây một lần. Số đo cũ hơn mức này thì coi như không biết.
 const idleFreshSeconds = 60;
+// Thao tác cuối của khách có thể đến ngay sát lúc host ngắt (cùng mức với cleanIdleSlack của agent).
+const renterInputSlackSeconds = 15;
 
 export interface PcView {
   agent: string;
@@ -52,14 +54,11 @@ export interface PcView {
 // chữ tiếng Việt vì agent, tray đã phát hành so khớp nguyên văn.
 export function pcStatus(input: {
   owner: string; phase: string; online: boolean; ready: boolean; leaseGate?: boolean; hasHealth: boolean; inUse?: boolean;
-  refusing?: boolean; otherNetwork?: boolean; cleaning?: 'running' | 'failed';
+  refusing?: boolean; otherNetwork?: boolean; cleaning?: boolean; leftovers?: boolean;
 }) {
   if (!input.owner) return { status: 'Cần xử lý', advice_code: 'link_account', advice: 'Đăng nhập Discord để liên kết PC.' };
-  if (input.phase === 'dirty' && input.cleaning === 'running') {
+  if (input.phase === 'dirty' && input.cleaning) {
     return { status: 'Cần xử lý', advice_code: 'auto_cleaning', advice: 'PC đang tự dọn sau phiên thuê và sẽ tự mở lại, bạn không cần làm gì.' };
-  }
-  if (input.phase === 'dirty' && input.cleaning === 'failed') {
-    return { status: 'Cần xử lý', advice_code: 'clean_failed', advice: 'PC không tự dọn sạch được. Khôi phục desktop rồi xác nhận trong trang quản lý PC.' };
   }
   if (input.phase === 'dirty') return { status: 'Cần xử lý', advice_code: 'clean_desktop', advice: 'Khôi phục desktop rồi xác nhận trong trang quản lý PC.' };
   if (input.online && input.hasHealth && !input.leaseGate) {
@@ -76,6 +75,8 @@ export function pcStatus(input: {
   if (!input.ready) return { status: 'Cần xử lý', advice_code: 'check_sunshine', advice: 'Kiểm tra Sunshine, mục Desktop và đường kết nối mạng.' };
   // Vẫn là "Sẵn sàng": chủ máy dùng máy của mình không phải lỗi, tray không được bật cảnh báo mỗi lần họ chạm chuột.
   if (input.inUse) return { status: 'Sẵn sàng', advice_code: 'in_use', advice: 'Đang có người dùng PC nên tạm ẩn với khách thuê. PC hiện lại sau 1 phút không chạm chuột, bàn phím.' };
+  // Cũng là "Sẵn sàng": PC vẫn cho thuê, chủ máy xử lý phần còn sót khi tiện.
+  if (input.leftovers) return { status: 'Sẵn sàng', advice_code: 'clean_incomplete', advice: 'Lần tự dọn gần nhất chưa sạch. PC vẫn cho thuê, hãy kiểm tra desktop khi tiện.' };
   return { status: 'Sẵn sàng', advice_code: '', advice: '' };
 }
 
@@ -113,14 +114,19 @@ export class PilotHosts {
   }
 
   // Đang có người ngồi tại PC. Chỉ dùng khi cho thuê mới: lúc có khách thì chuột phím của khách cũng tính vào đây.
-  // Không đo được (-1), chưa có hoặc số đo cũ thì không chặn.
+  // Không đo được (-1), chưa có hoặc số đo cũ thì không chặn. Thao tác cuối của khách vừa ra cũng không tính, không thì
+  // PC bị ẩn thêm 1 phút sau mỗi phiên.
   inUse(agent: string, now = Math.floor(Date.now() / 1000)): boolean {
     // Theo thứ tự nhận chứ không theo ts: đồng hồ PC có thể nhảy lùi. Chỉ dò các dòng mới nhất (60 giây của hơn 1000
     // PC); dấu + ép SQLite đi theo id thay vì sắp xếp mọi số đo của PC đó.
     const row = this.db.prepare(`SELECT idle_sec, recv_at FROM metrics
       WHERE id>(SELECT max(id) FROM metrics)-5000 AND +agent_id=? ORDER BY id DESC LIMIT 1`).get(agent);
     const idle = Number(row?.idle_sec ?? -1);
-    return idle >= 0 && idle < inUseSeconds && now - Number(row?.recv_at) <= idleFreshSeconds;
+    const received = Number(row?.recv_at);
+    if (!(idle >= 0 && idle < inUseSeconds && now - received <= idleFreshSeconds)) return false;
+    // 'dirty': lúc host xác nhận đã ngắt khách.
+    const left = this.db.prepare("SELECT at_ms FROM attempt_events WHERE agent=? AND kind='dirty' ORDER BY id DESC LIMIT 1").get(agent);
+    return !left || received - idle > Number(left.at_ms) / 1000 + renterInputSlackSeconds;
   }
 
   // Agent đăng ký bằng khóa cài đặt bền vững (install) + sha256 của claim tray (POST /api/v1/agents/enroll).
@@ -258,9 +264,7 @@ export class PilotHosts {
 
   // Lần thuê cần agent tự dọn, undefined nếu không có hoặc phải để chủ máy xác nhận tay.
   toClean(agent: string, live: LiveHost | undefined): string | undefined {
-    if (!live?.health?.can_clean) return undefined;
-    const attempt = this.awaitingHost(agent);
-    return attempt === live.cleanFailure?.attempt ? undefined : attempt;
+    return live?.health?.can_clean ? this.awaitingHost(agent) : undefined;
   }
 
   // Lần thuê đang chờ dọn mà chủ máy cho agent tự dọn. Kết quả agent gửi cũng phải khớp đúng lần này: báo cáo cũ gửi
@@ -278,15 +282,21 @@ export class PilotHosts {
     });
   }
 
-  // true: đúng lần đang chờ. Agent gửi lại cùng một lỗi sau khi nối lại, timeline chỉ ghi một lần.
-  hostCleanFailed(agent: string, attempt: string, reason: string): boolean {
-    return transaction(this.db, () => {
-      if (this.awaitingHost(agent) !== attempt) return false;
-      const detail = 'agent không tự dọn được: ' + reason;
-      const known = this.db.prepare("SELECT 1 FROM attempt_events WHERE attempt=? AND kind='clean_failed' AND detail=?").get(attempt, detail);
-      if (!known) this.events.record(attempt, agent, 'host', 'clean_failed', detail);
-      return true;
+  // Dọn chưa sạch, hoặc agent không trả lời: vẫn mở lại để khách kế tiếp vào được (người dùng chốt 2026-12-27).
+  // Agent còn dọn dở thì tự dừng trước khi nhận khách mới (pilotCleaner.stop).
+  hostCleanFailed(agent: string, attempt: string, reason: string) {
+    transaction(this.db, () => {
+      if (this.awaitingHost(agent) !== attempt) return;
+      this.events.record(attempt, agent, 'host', 'clean_failed', reason);
+      this.reopen(agent, attempt, 'host', 'tự dọn chưa sạch, vẫn mở lại cho thuê');
     });
+  }
+
+  // Lần dọn gần nhất còn sót gì, rỗng nếu sạch hoặc chủ máy đã tự xác nhận.
+  private leftovers(agent: string): string {
+    const row = this.db.prepare(`SELECT detail FROM attempt_events WHERE kind='clean_failed' AND attempt=
+      (SELECT attempt FROM attempt_events WHERE agent=? AND kind='clean' ORDER BY id DESC LIMIT 1)`).get(agent);
+    return row ? String(row.detail) : '';
   }
 
   private view(row: Record<string, unknown>, live: LiveLookup): PcView {
@@ -300,11 +310,10 @@ export class PilotHosts {
     const owner = String(row.owner);
     const health = connection?.health;
     const enabled = !!row.enabled;
-    const failed = connection?.cleanFailure;
-    const failure = phase === 'dirty' && failed && failed.attempt === row.attempt ? failed.error : '';
-    const cleaning = failure ? 'failed' : row.auto_clean && this.settings.autoClean && health?.can_clean ? 'running' : undefined;
+    const leftovers = phase ? '' : this.leftovers(agent);
+    const cleaning = !!row.auto_clean && this.settings.autoClean && !!health?.can_clean;
     const { status, advice, advice_code } = pcStatus({
-      owner, phase, cleaning, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate,
+      owner, phase, cleaning, leftovers: !!leftovers, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate,
       inUse: enabled && !phase && this.inUse(agent),
       refusing: refusing(connection), otherNetwork: !!row.other_network,
       hasHealth: !!health?.api_ok, // API không trả lời thì chưa biết bản Sunshine có vá hay không
@@ -318,7 +327,7 @@ export class PilotHosts {
       connect_mode: String(row.connect_mode), last_seen: Number(row.last_seen),
       lease: row.attempt ? { attempt: String(row.attempt), phase, until: Number(row.until_ms) } : null,
       online: described.online, ready: described.ready, desktop: !!health?.desktop, pilot_lease_gate: !!health?.pilot_lease_gate,
-      auto_clean: !!row.auto_clean, can_clean: !!health?.can_clean, clean_error: failure,
+      auto_clean: !!row.auto_clean, can_clean: !!health?.can_clean, clean_error: leftovers,
       state, status, advice, advice_code,
     };
   }

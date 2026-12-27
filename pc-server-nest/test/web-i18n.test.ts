@@ -102,9 +102,9 @@ test('mọi trạng thái PC, phiên và tiền đều có bản dịch', () => 
     const shown = [
       ...['', 'arming', 'armed', 'committing', 'running', 'cleanup', 'dirty'].map(phaseLabel),
       ...['ready', 'renting', 'needs_action', 'closed', 'offline'].map((state) => pcStatus(pc({ state })).label), pcStatus(pc({ lease: lease('dirty') })).label,
-      ...['link_account', 'clean_desktop', 'install_patched_sunshine', 'agent_offline', 'host_refused', 'other_tailnet', 'check_sunshine', 'in_use'].map((advice_code) => pcReason(pc({ state: 'needs_action', advice_code }), now)),
+      ...['link_account', 'clean_desktop', 'install_patched_sunshine', 'agent_offline', 'host_refused', 'other_tailnet', 'check_sunshine', 'in_use', 'clean_incomplete'].map((advice_code) => pcReason(pc({ state: 'needs_action', advice_code }), now)),
       pcReason(pc({ state: 'renting', lease: lease('running') }), now), pcReason(pc({ lease: lease('cleanup') }), now),
-      ...['auto_cleaning', 'clean_failed'].flatMap((advice_code) => [pcStatus(pc({ lease: lease('dirty'), advice_code })).label, pcReason(pc({ lease: lease('dirty'), advice_code }), now)]),
+      ...['auto_cleaning', 'clean_incomplete'].flatMap((advice_code) => [pcStatus(pc({ lease: lease('dirty'), advice_code })).label, pcReason(pc({ lease: lease('dirty'), advice_code }), now)]),
       pcReason(pc({ lease: lease('dirty') }), now, true), pcReason(pc({ lease: lease('dirty') }), now),
       pcReason(pc({ state: 'offline' }), now), pcReason(pc({ state: 'offline', last_seen: now / 1000 - 7200 }), now),
       ...[0, 5, 300, 5000].map((minutes) => ago(now - minutes * 60_000, now)),

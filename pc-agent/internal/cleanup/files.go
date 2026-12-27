@@ -29,6 +29,7 @@ type tree struct {
 	ID      string            `json:"id,omitempty"`     // rỗng: lúc chụp chưa có thư mục này
 	Parent  string            `json:"parent,omitempty"` // định danh thư mục cha, chỉ khi ID rỗng
 	Entries map[string]string `json:"entries,omitempty"`
+	Error   string            `json:"error,omitempty"` // không chụp được: lúc dọn để nguyên
 }
 
 func captureTree(ctx context.Context, f folder, limit *budget) (tree, error) {
@@ -114,6 +115,13 @@ func (t tree) sweep(ctx context.Context, own map[string]bool, taken time.Time) e
 	}
 	var removeErr error
 	left, unsure := 0, 0
+	// stuck: một mục không đọc được thì bỏ qua, vẫn dọn các mục khác. Đếm ở lượt quét lại.
+	stuck := func(remove bool, err error) {
+		removeErr = bare(err)
+		if !remove {
+			left++
+		}
+	}
 	// visit trả true nếu trong rel còn mục có sẵn từ trước.
 	var visit func(rel string, remove bool) (bool, error)
 	visit = func(rel string, remove bool) (bool, error) {
@@ -151,8 +159,10 @@ func (t tree) sweep(ctx context.Context, own map[string]bool, taken time.Time) e
 					}
 					continue
 				}
-				if err != nil {
-					return true, err // chưa biết có phải của chủ máy hay không thì không xóa
+				if err != nil { // chưa biết có phải của chủ máy hay không thì không xóa
+					kept = true
+					stuck(remove, err)
+					continue
 				}
 				replaced := known && id != oldID
 				known = own[id]
@@ -168,7 +178,10 @@ func (t tree) sweep(ctx context.Context, own map[string]bool, taken time.Time) e
 			// Thư mục có sẵn trong tree Shallow: không biết bên trong vốn có gì nên không động vào.
 			if e.IsDir() && (!known || !t.Shallow) {
 				if keptInside, err = visit(child, remove); err != nil {
-					return true, err
+					if ctx.Err() != nil {
+						return true, err
+					}
+					stuck(remove, err)
 				}
 			}
 			if known || keptInside {
@@ -196,7 +209,7 @@ func (t tree) sweep(ctx context.Context, own map[string]bool, taken time.Time) e
 	}
 	if left > 0 {
 		if removeErr != nil {
-			return fmt.Errorf("còn %d mục mới không xóa được: %w", left, removeErr)
+			return fmt.Errorf("còn %d mục không dọn được: %w", left, removeErr)
 		}
 		return fmt.Errorf("còn %d mục mới", left)
 	}
@@ -221,6 +234,7 @@ type loginState struct {
 	Rel    string `json:"rel"`
 	BaseID string `json:"base_id,omitempty"`
 	Print  string `json:"print,omitempty"` // rỗng: chưa có dữ liệu
+	Error  string `json:"error,omitempty"` // không chụp được: lúc dọn để nguyên
 }
 
 func captureLogin(ctx context.Context, l login, limit *budget) (loginState, error) {

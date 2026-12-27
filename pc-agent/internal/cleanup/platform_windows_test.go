@@ -71,8 +71,8 @@ func TestWindowsLocations(t *testing.T) {
 		t.Fatalf("folders = %v, %v", folders, err)
 	}
 	for _, f := range folders {
-		if !filepath.IsAbs(f.Path) {
-			t.Errorf("%s: %q", f.Label, f.Path)
+		if f.Err != nil || !filepath.IsAbs(f.Path) {
+			t.Errorf("%s: %q, %v", f.Label, f.Path, f.Err)
 		}
 	}
 	logins, err := sys.logins()
@@ -250,7 +250,7 @@ func lockFile(t *testing.T, path string) (unlock func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,4 +322,20 @@ func TestWindowsLoginOfRunningBrowser(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Một thư mục con bị khóa không được làm file khác của khách nằm lại.
+func TestWindowsSweepSkipsLockedFolder(t *testing.T) {
+	f := newFake(t)
+	write(t, f.path("Desktop", "Game", "save.dat"), "1")
+	b := capture(t, f)
+	for _, name := range []string{"A.txt", "z.txt"} { // xét trước và sau thư mục bị khóa
+		write(t, f.path("Desktop", name), "khách")
+	}
+	defer lockFile(t, f.path("Desktop", "Game"))()
+	if err := clean(f, b); err == nil {
+		t.Error("còn thư mục không đọc được mà báo sạch")
+	}
+	wantFile(t, f.path("Desktop", "A.txt"), false)
+	wantFile(t, f.path("Desktop", "z.txt"), false)
 }

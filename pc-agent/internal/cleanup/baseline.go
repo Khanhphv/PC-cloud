@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -15,7 +17,8 @@ const (
 	CaptureTimeout = 10 * time.Second
 )
 
-const baselineSchema = 1
+// 2: bản chụp có thể thiếu nhóm. Agent bản 1 đọc phải sẽ tưởng nhóm thiếu là máy trống rồi xóa cả của chủ máy.
+const baselineSchema = 2
 
 var errTooMany = errors.New("quá nhiều file để theo dõi")
 
@@ -31,6 +34,37 @@ type Baseline struct {
 	Processes []string           `json:"processes,omitempty"`
 	Autoruns  map[string]setting `json:"autoruns,omitempty"`
 	Registry  map[string]string  `json:"registry,omitempty"`
+	// Missing: nhóm không chụp được và lý do. Không biết đâu là của chủ máy nên lúc dọn để nguyên nhóm đó.
+	Missing map[string]string `json:"missing,omitempty"`
+}
+
+const (
+	groupProcesses = "ứng dụng đang mở"
+	groupAutoruns  = "mục tự khởi động"
+	groupRegistry  = "đăng nhập trong registry"
+	groupLogins    = "dữ liệu đăng nhập"
+	groupFolders   = "thư mục cá nhân"
+)
+
+func (b *Baseline) missing(group string) bool { _, ok := b.Missing[group]; return ok }
+
+// Problems liệt kê những phần không chụp được, theo thứ tự cố định.
+func (b *Baseline) Problems() []string {
+	var out []string
+	for _, group := range slices.Sorted(maps.Keys(b.Missing)) {
+		out = append(out, group+": "+b.Missing[group])
+	}
+	for _, s := range b.Logins {
+		if s.Error != "" {
+			out = append(out, s.Label+": "+s.Error)
+		}
+	}
+	for _, t := range b.Folders {
+		if t.Error != "" {
+			out = append(out, t.Label+": "+t.Error)
+		}
+	}
+	return out
 }
 
 func (b *Baseline) hasLogin(l login) bool {

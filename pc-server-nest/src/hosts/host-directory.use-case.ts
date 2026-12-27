@@ -40,12 +40,9 @@ export interface LiveHost {
   secure: boolean;
   health?: HostHealth;
   refusal?: LeaseRefusal;
-  cleanFailure?: CleanFailure;
+  // Lần thuê đang bảo agent dọn và lúc gửi lệnh đầu tiên trong kết nối này.
+  cleanAsked?: { attempt: string; at: number };
 }
-
-// Host báo không tự dọn được (pilot.clean-result): thôi gửi lệnh cho lần thuê đó, chờ chủ máy xác nhận tay.
-// Giữ trong bộ nhớ: nối lại thì hỏi host lần nữa.
-export interface CleanFailure { attempt: string; error: string }
 
 // Host báo không thực hiện được lệnh phiên thuê (pilot.lease-error). Giữ trong bộ nhớ: nối lại thì đếm từ đầu.
 export interface LeaseRefusal { attempt: string; phase: string; count: number; at: number }
