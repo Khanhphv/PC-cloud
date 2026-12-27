@@ -101,15 +101,28 @@ test('a failed cleanup still opens the PC for the next renter and tells the owne
   assert.deepEqual(seen, [attempt]);
   assert.equal(events(s, attempt, 'clean_failed').length, 1);
 
-  // Lời nhắc không mất khi agent nối lại, và hết khi lần dọn sau sạch.
+  // Lời nhắc không mất khi agent nối lại hay lần dọn sau sạch: đồ còn sót vẫn ở đó tới khi chủ máy kiểm.
   s.agents.set('host-1', await s.connect('host-1'));
   assert.equal(view(s).clean_error, 'còn ứng dụng đang mở');
   const next = await finish(s);
-  assert.equal(view(s).clean_error, '');
   await sync(s);
   report(s, { attempt: next, ok: true });
   await eventually(() => !s.lease(), 'lease chưa được bỏ');
-  assert.deepEqual([view(s).advice_code, view(s).clean_error], ['', '']);
+  assert.deepEqual([view(s).advice_code, view(s).clean_attempt], ['clean_incomplete', attempt]);
+  assert.equal((await s.web(otherId)('/host/pcs/host-1/clean', { attempt })).status, 403);
+  const owner = s.web(ownerId);
+  assert.equal((await owner('/host/pcs/host-1/clean', { attempt: next })).status, 403);
+  assert.equal((await owner('/host/pcs/host-1/clean', { attempt })).status, 200);
+  assert.deepEqual([view(s).advice_code, view(s).clean_error, view(s).clean_attempt], ['', '', '']);
+});
+
+// Trước bản này PC dọn lỗi phải chờ chủ máy xác nhận tay: đã xác nhận thì không nhắc lại sau khi nâng cấp.
+test('a failure the owner already confirmed is not brought up again', async (t) => {
+  const s = await server(t);
+  const attempt = await finish(s);
+  s.db().prepare("INSERT INTO attempt_events(attempt,agent,source,kind,detail,at_ms) VALUES(?,'host-1','host','clean_failed','x',?)").run(attempt, Date.now());
+  assert.equal((await s.web(ownerId)('/host/pcs/host-1/clean', { attempt })).status, 200);
+  assert.deepEqual([s.lease(), view(s).clean_error], [undefined, '']);
 });
 
 test('a PC whose agent never answers opens anyway', async (t) => {
@@ -136,6 +149,10 @@ test('the last input of the renter who just left does not hide the PC', async (t
   assert.equal(view(s).advice_code, '');
   s.db().prepare("UPDATE attempt_events SET at_ms=at_ms-60000 WHERE kind='dirty'").run();
   assert.equal(view(s).advice_code, 'in_use', 'chạm chuột sau khi khách ra thì là người tại máy');
+  // Host mất mạng nên báo muộn: khách đã bị ngắt đúng hạn từ trước đó.
+  s.db().prepare("UPDATE attempt_events SET at_ms=? WHERE kind='dirty'").run(Date.now());
+  s.db().prepare('UPDATE pilot_sessions SET deadline=? WHERE attempt=?').run(Date.now() - 8 * 60_000, attempt);
+  assert.equal(view(s).advice_code, 'in_use', 'chủ máy ngồi vào trước khi host có mạng lại');
 });
 
 test('an agent that cannot clean, or a PC with cleaning turned off, waits for the owner', async (t) => {

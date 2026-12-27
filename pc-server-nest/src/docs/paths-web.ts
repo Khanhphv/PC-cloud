@@ -71,7 +71,7 @@ export const webPaths: Routes = {
     errors: { ...notOwned, 409: 'PC đang có phiên hoặc chờ xác nhận sạch' },
   },
   'POST /api/web/host/pcs/{agent}/clean': {
-    tag: owner, summary: 'Xác nhận desktop đã sạch', auth: 'webSession', note: 'Chỉ cần khi PC tắt tự dọn hoặc agent bản cũ chưa biết tự dọn.', body: obj({ attempt: str('Mã lần kết nối đang chờ dọn') }), ok: okReply,
+    tag: owner, summary: 'Xác nhận desktop đã sạch', auth: 'webSession', note: 'Chỉ cần khi PC tắt tự dọn hoặc agent bản cũ chưa biết tự dọn. PC đã tự mở lại mà còn sót thì gửi clean_attempt để tắt lời nhắc.', body: obj({ attempt: str('Mã lần kết nối đang chờ dọn') }), ok: okReply,
     errors: { 403: 'PC không thuộc bạn, hoặc lần kết nối này không chờ dọn', 413: 'Quá 4 KiB' },
   },
   'GET /api/web/host/pcs/{agent}/metrics': { tag: owner, summary: 'Số liệu CPU, GPU, mạng', auth: 'webSession', query: hoursQuery, ok: list(ref('Metric')), errors: notOwned },

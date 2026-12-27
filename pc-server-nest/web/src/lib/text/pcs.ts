@@ -143,6 +143,7 @@ export const pcText = {
     'This PC opened again after the session. Not cleaned: {error}. Data from the previous renter may still be on it, so check it when you can.',
     '会话结束后主机已重新开放。未能清理：{error}。上一位租用者的数据可能仍留在主机上，请在方便时检查。',
   ],
+  'host.leftoversDone': ['Đã kiểm tra', 'I have checked it', '已检查'],
   'host.clean': ['Dọn máy', 'Clean up', '清理主机'],
   'host.filter': ['Lọc PC', 'Filter PCs', '筛选主机'],
   'host.filterHint': ['Lọc theo tên, GPU…', 'Filter by name, GPU…', '按名称、GPU 筛选…'],

@@ -69,6 +69,7 @@ export function HostPage() {
     if (!await ask(t('host.release'), rich('host.releaseText', { name: <b>{pc.name}</b> }), t('host.release'), true)) return;
     if (await each([pc], () => api(`/host/pcs/${encodeURIComponent(pc.agent)}`, 'DELETE'), t('host.released'))) setOpen(undefined);
   };
+  const checked = (pc: Pc) => each([pc], () => api(`/host/pcs/${encodeURIComponent(pc.agent)}/clean`, 'POST', { attempt: pc.clean_attempt }), t('host.saved'));
   // Đang tự dọn thì không mời xác nhận tay; cần gấp vẫn có nút trong khung chi tiết.
   const action = (pc: Pc) => pc.lease?.phase === 'dirty' && !autoCleaning(pc)
     ? <Button size="xs" onClick={() => setCleaning(pc.agent)}>{t('host.confirmClean')}</Button>
@@ -102,6 +103,7 @@ export function HostPage() {
           {data.filter((pc) => pc.clean_error).map((pc) => (
             <Callout key={pc.agent} tone="yellow" title={t('host.leftoversTitle', { name: pc.name })}>
               {t('host.leftoversText', { error: pc.clean_error })}
+              <div><Button size="xs" mt="xs" variant="default" disabled={busy} onClick={() => void checked(pc)}>{t('host.leftoversDone')}</Button></div>
             </Callout>
           ))}
           <div className="stats">

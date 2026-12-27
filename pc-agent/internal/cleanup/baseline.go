@@ -136,7 +136,7 @@ func Load(path string) (*Baseline, error) {
 	if err := json.Unmarshal(raw, b); err != nil {
 		return nil, err
 	}
-	if b.Schema != baselineSchema {
+	if b.Schema != baselineSchema && b.Schema != 1 { // bản 1 luôn chụp đủ mọi nhóm
 		return nil, errors.New("bản chụp của phiên bản agent khác")
 	}
 	return b, nil

@@ -7,7 +7,7 @@ const pc = (extra: Partial<Pc> = {}): Pc => ({
   agent: 'host-1', name: 'Máy A', hostname: 'A', owner: '200', cpu: 'i5', gpu: 'NVIDIA GeForce RTX 3060', ram_mb: 16384, price: 15000, minutes: 30,
   enabled: true, agent_version: '0.5.0', sunshine_version: '1', connect_mode: 'tailscale', last_seen: now / 1000, lease: null,
   online: true, ready: true, state: 'ready', status: '', advice: '', advice_code: '',
-  auto_clean: true, can_clean: true, clean_error: '', ...extra,
+  auto_clean: true, can_clean: true, clean_error: '', clean_attempt: '', ...extra,
 });
 const lease = (phase: string, until = now) => ({ attempt: 'x', phase, until });
 

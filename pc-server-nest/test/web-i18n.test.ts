@@ -94,7 +94,7 @@ test('mọi trạng thái PC, phiên và tiền đều có bản dịch', () => 
   const pc = (extra: Partial<Pc>): Pc => ({
     agent: 'x', name: 'x', hostname: '', owner: '', cpu: '', gpu: '', ram_mb: 0, price: 0, minutes: 30, enabled: true, agent_version: '',
     sunshine_version: '', connect_mode: '', last_seen: 0, lease: null, online: true, ready: true, state: 'ready', status: '', advice: 'chữ của server', advice_code: '',
-    auto_clean: true, can_clean: true, clean_error: '', ...extra,
+    auto_clean: true, can_clean: true, clean_error: '', clean_attempt: '', ...extra,
   });
   const lease = (phase: string) => ({ attempt: 'x', phase, until: now + 600_000 });
   for (const lang of ['en', 'zh'] as const) {

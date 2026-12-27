@@ -43,6 +43,7 @@ export interface PcView {
   auto_clean: boolean;
   can_clean: boolean;
   clean_error: string;
+  clean_attempt: string;
   state: 'offline' | 'renting' | 'needs_action' | 'closed' | 'ready';
   status: string;
   advice: string;
@@ -124,9 +125,11 @@ export class PilotHosts {
     const idle = Number(row?.idle_sec ?? -1);
     const received = Number(row?.recv_at);
     if (!(idle >= 0 && idle < inUseSeconds && now - received <= idleFreshSeconds)) return false;
-    // 'dirty': lúc host xác nhận đã ngắt khách.
-    const left = this.db.prepare("SELECT at_ms FROM attempt_events WHERE agent=? AND kind='dirty' ORDER BY id DESC LIMIT 1").get(agent);
-    return !left || received - idle > Number(left.at_ms) / 1000 + renterInputSlackSeconds;
+    // 'dirty': lúc host xác nhận đã ngắt khách. Host mất mạng thì xác nhận tới muộn, còn khách đã bị ngắt đúng hạn.
+    const left = this.db.prepare(`SELECT e.at_ms, coalesce((SELECT CASE WHEN s.deadline>0 THEN s.deadline ELSE s.wait_until END
+      FROM pilot_sessions s WHERE s.attempt=e.attempt),e.at_ms) AS until
+      FROM attempt_events e WHERE e.agent=? AND e.kind='dirty' ORDER BY e.id DESC LIMIT 1`).get(agent);
+    return !left || received - idle > Math.min(Number(left.at_ms), Number(left.until)) / 1000 + renterInputSlackSeconds;
   }
 
   // Agent đăng ký bằng khóa cài đặt bền vững (install) + sha256 của claim tray (POST /api/v1/agents/enroll).
@@ -245,19 +248,22 @@ export class PilotHosts {
     if (changed !== 1) throw new PilotError(403, 'PC unavailable', 'pc_unavailable');
   }
 
-  // Chủ máy xác nhận desktop đã sạch sau lượt thuê: bỏ lease 'dirty' để PC quay lại danh sách.
+  // Chủ máy xác nhận desktop đã sạch sau lượt thuê: bỏ lease 'dirty' để PC quay lại danh sách. PC đã tự mở lại mà còn sót
+  // thì chỉ là đánh dấu đã kiểm tra.
   confirmClean(owner: string, agent: string, attempt: string) {
     transaction(this.db, () => {
-      if (!this.ownsPc(owner, agent) || !this.reopen(agent, attempt, 'owner', 'chủ máy xác nhận desktop sạch')) {
-        throw new PilotError(403, 'PC or attempt unavailable', 'attempt_unavailable');
+      if (this.ownsPc(owner, agent)) {
+        if (this.reopen(agent, attempt, 'owner', 'chủ máy xác nhận desktop sạch')) return;
+        if (attempt && this.leftovers(agent).attempt === attempt) return this.events.record(attempt, agent, 'owner', 'clean', 'chủ máy đã kiểm tra phần còn sót');
       }
+      throw new PilotError(403, 'PC or attempt unavailable', 'attempt_unavailable');
     });
   }
 
   private reopen(agent: string, attempt: string, source: EventSource, detail: string): boolean {
     const removed = this.db.prepare("DELETE FROM pilot_leases WHERE agent=? AND attempt=? AND phase='dirty'").run(agent, attempt);
     if (removed.changes !== 1) return false;
-    this.db.prepare('UPDATE pilot_sessions SET wait_until=? WHERE agent=? AND attempt=? AND deadline=0').run(Date.now(), agent, attempt);
+    this.db.prepare('UPDATE pilot_sessions SET wait_until=min(wait_until,?) WHERE agent=? AND attempt=? AND deadline=0').run(Date.now(), agent, attempt);
     this.events.record(attempt, agent, source, 'clean', detail);
     return true;
   }
@@ -292,11 +298,12 @@ export class PilotHosts {
     });
   }
 
-  // Lần dọn gần nhất còn sót gì, rỗng nếu sạch hoặc chủ máy đã tự xác nhận.
-  private leftovers(agent: string): string {
-    const row = this.db.prepare(`SELECT detail FROM attempt_events WHERE kind='clean_failed' AND attempt=
-      (SELECT attempt FROM attempt_events WHERE agent=? AND kind='clean' ORDER BY id DESC LIMIT 1)`).get(agent);
-    return row ? String(row.detail) : '';
+  // Phần còn sót mà chủ máy chưa kiểm. Giữ qua các phiên sau: bản chụp của phiên sau coi đồ còn sót là có sẵn nên agent
+  // không dọn lại nữa.
+  private leftovers(agent: string): { attempt: string; detail: string } {
+    const row = this.db.prepare(`SELECT kind,attempt,detail FROM attempt_events
+      WHERE agent=? AND (kind='clean_failed' OR (kind='clean' AND source='owner')) ORDER BY id DESC LIMIT 1`).get(agent);
+    return row?.kind === 'clean_failed' ? { attempt: String(row.attempt), detail: String(row.detail) } : { attempt: '', detail: '' };
   }
 
   private view(row: Record<string, unknown>, live: LiveLookup): PcView {
@@ -310,10 +317,10 @@ export class PilotHosts {
     const owner = String(row.owner);
     const health = connection?.health;
     const enabled = !!row.enabled;
-    const leftovers = phase ? '' : this.leftovers(agent);
+    const leftovers = this.leftovers(agent);
     const cleaning = !!row.auto_clean && this.settings.autoClean && !!health?.can_clean;
     const { status, advice, advice_code } = pcStatus({
-      owner, phase, cleaning, leftovers: !!leftovers, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate,
+      owner, phase, cleaning, leftovers: !!leftovers.detail, online: described.online, ready: described.ready, leaseGate: health?.pilot_lease_gate,
       inUse: enabled && !phase && this.inUse(agent),
       refusing: refusing(connection), otherNetwork: !!row.other_network,
       hasHealth: !!health?.api_ok, // API không trả lời thì chưa biết bản Sunshine có vá hay không
@@ -327,7 +334,7 @@ export class PilotHosts {
       connect_mode: String(row.connect_mode), last_seen: Number(row.last_seen),
       lease: row.attempt ? { attempt: String(row.attempt), phase, until: Number(row.until_ms) } : null,
       online: described.online, ready: described.ready, desktop: !!health?.desktop, pilot_lease_gate: !!health?.pilot_lease_gate,
-      auto_clean: !!row.auto_clean, can_clean: !!health?.can_clean, clean_error: leftovers,
+      auto_clean: !!row.auto_clean, can_clean: !!health?.can_clean, clean_error: leftovers.detail, clean_attempt: leftovers.attempt,
       state, status, advice, advice_code,
     };
   }

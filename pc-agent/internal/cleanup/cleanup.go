@@ -90,7 +90,7 @@ func New() *Cleaner {
 }
 
 // Capture ghi lại trạng thái máy trước khi khách vào. Phần nào không đọc được thì ghi lý do vào bản chụp, các phần khác
-// vẫn dọn được. Phần nhiều file nhất để sau cùng: hết giờ thì các phần kia đã có.
+// vẫn dọn được. Tiến trình chụp sau các thư mục, để ứng dụng chủ máy tự mở trong lúc đang chụp không bị tính là của khách.
 func (c *Cleaner) Capture(ctx context.Context, attempt string) (*Baseline, error) {
 	user, err := c.sys.user()
 	if err != nil {
@@ -102,15 +102,6 @@ func (c *Cleaner) Capture(ctx context.Context, attempt string) (*Baseline, error
 			b.Missing[name] = reason(err)
 		}
 	}
-	group(groupProcesses, func() error {
-		processes, err := c.sys.processes()
-		for _, p := range processes {
-			b.Processes = append(b.Processes, p.key())
-		}
-		return err
-	})
-	group(groupAutoruns, func() (err error) { b.Autoruns, err = c.sys.autoruns(); return })
-	group(groupRegistry, func() (err error) { b.Registry, err = c.sys.registryLogins(); return })
 	budget := &budget{left: maxEntries}
 	group(groupLogins, func() error {
 		logins, err := c.sys.logins()
@@ -142,6 +133,15 @@ func (c *Cleaner) Capture(ctx context.Context, attempt string) (*Baseline, error
 		}
 		return err
 	})
+	group(groupProcesses, func() error {
+		processes, err := c.sys.processes()
+		for _, p := range processes {
+			b.Processes = append(b.Processes, p.key())
+		}
+		return err
+	})
+	group(groupAutoruns, func() (err error) { b.Autoruns, err = c.sys.autoruns(); return })
+	group(groupRegistry, func() (err error) { b.Registry, err = c.sys.registryLogins(); return })
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return nil, ctx.Err()
 	}
@@ -187,9 +187,6 @@ func (c *Cleaner) Clean(ctx context.Context, b *Baseline) error {
 			errs = append(errs, fmt.Errorf("%s: %w", label, bare(err)))
 		}
 	}
-	for _, problem := range b.Problems() {
-		errs = append(errs, errors.New("chưa dọn "+problem))
-	}
 	// Khách chuyển Desktop hoặc AppData đi chỗ khác thì file và đăng nhập của khách nằm ở chỗ mới.
 	var installed []login
 	step(groupLogins, func() (err error) { installed, err = c.sys.logins(); return })
@@ -211,21 +208,29 @@ func (c *Cleaner) Clean(ctx context.Context, b *Baseline) error {
 	if !b.missing(groupRegistry) {
 		step("đăng xuất trong registry", func() error { return c.clearRegistry(b) })
 	}
+	// Trước phần xóa file, là phần có thể hết giờ: mục tự khởi động còn lại sẽ chạy trong phiên sau.
+	if !b.missing(groupAutoruns) {
+		step(groupAutoruns, func() error { return c.restoreAutoruns(b) })
+	}
 	own := b.ownIDs()
 	for _, t := range b.Folders {
 		if t.Error == "" {
 			step(t.Label, func() error { return t.sweep(ctx, own, b.Taken) })
 		}
 	}
-	if !b.missing(groupAutoruns) {
-		step(groupAutoruns, func() error { return c.restoreAutoruns(b) })
-	}
 	// Ứng dụng tự mở lại trong lúc dọn thì có thể đã ghi lại dữ liệu vừa xóa.
 	step("kiểm lại ứng dụng", c.appsClosed)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return errors.Join(errs...)
+	var skipped []error
+	for _, problem := range b.Problems() {
+		skipped = append(skipped, errors.New("chưa dọn "+problem))
+	}
+	if len(errs) == 0 && len(skipped) > 0 {
+		return Final(errors.Join(skipped...)) // dọn lại cũng vẫn thiếu bản chụp
+	}
+	return errors.Join(append(errs, skipped...)...)
 }
 
 func (c *Cleaner) sameLocations(b *Baseline, installed []login) error {

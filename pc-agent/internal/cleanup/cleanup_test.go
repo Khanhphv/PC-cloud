@@ -30,6 +30,8 @@ type fakeSystem struct {
 	local    string // khách chuyển AppData\Local sang đây
 	broken   string // nhóm không đọc được
 	panics   bool   // đọc mục tự khởi động thì panic
+
+	onAutorun func() // gọi khi vừa gỡ mục tự khởi động
 }
 
 func (f *fakeSystem) fail(group string) error {
@@ -104,6 +106,9 @@ func (f *fakeSystem) autoruns() (map[string]setting, error) {
 	return out, nil
 }
 func (f *fakeSystem) setAutorun(key string, old *setting) error {
+	if f.onAutorun != nil {
+		defer f.onAutorun()
+	}
 	if old == nil {
 		delete(f.runs, key)
 	} else {
@@ -672,8 +677,8 @@ func TestCleanKeepsWhatItCouldNotCapture(t *testing.T) {
 			f.usedStm = f.steam
 			f.apps[1].Path = f.steam + `\steam.exe`
 			write(t, f.path("Desktop", "khach.txt"), "2")
-			if err := clean(f, b); err == nil {
-				t.Error("có nhóm chưa dọn mà báo sạch")
+			if err := clean(f, b); err == nil || Retryable(err) {
+				t.Errorf("có nhóm chưa dọn mà báo sạch hoặc đòi dọn lại: %v", err)
 			}
 			wantFile(t, f.path("Desktop", "khach.txt"), false)
 			wantFile(t, steam, true)
@@ -703,5 +708,31 @@ func TestCaptureStopsWhenCancelled(t *testing.T) {
 	cancel()
 	if _, err := (&Cleaner{newFake(t)}).Capture(ctx, "a"); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// Hết giờ lúc đang xóa file thì mục tự khởi động của khách phải được gỡ rồi, không thì nó chạy trong phiên sau.
+func TestCleanRestoresAutorunsBeforeFiles(t *testing.T) {
+	f := newFake(t)
+	b := capture(t, f)
+	f.runs["Run|khach"] = setting{1, "c"}
+	write(t, f.path("Desktop", "khach.txt"), "2")
+	ctx, cancel := context.WithCancel(context.Background())
+	f.onAutorun = cancel
+	if err := (&Cleaner{f}).Clean(ctx, b); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	wantFile(t, f.path("Desktop", "khach.txt"), true)
+	if len(f.runs) != 0 {
+		t.Errorf("runs = %v", f.runs)
+	}
+}
+
+// Agent nâng cấp giữa phiên vẫn dùng được bản chụp của bản 0.5.9.
+func TestLoadAcceptsFirstSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "b.json")
+	write(t, path, `{"schema":1,"attempt":"a"}`)
+	if b, err := Load(path); err != nil || b.Attempt != "a" {
+		t.Errorf("b = %+v, err = %v", b, err)
 	}
 }

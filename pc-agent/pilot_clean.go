@@ -117,7 +117,8 @@ func (c *pilotCleaner) snapshot(ctx context.Context, attempt string) (*cleanup.B
 		// Hết giờ sớm hơn hạn chung để bộ chụp kịp trả về những phần đã đọc xong.
 		ctx, cancel := context.WithTimeout(ctx, c.limit*4/5)
 		defer cancel()
-		b, err := c.desktop.Capture(ctx, attempt)
+		var b *cleanup.Baseline
+		err := cleanup.Try(func() (err error) { b, err = c.desktop.Capture(ctx, attempt); return })
 		done <- result{b, err}
 	}()
 	select {
@@ -142,7 +143,7 @@ func (c *pilotCleaner) start(ctx context.Context, attempt string) {
 		c.report(c.last)
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, cleanTimeout)
+	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	c.running, c.cancel, c.done = attempt, cancel, done
 	go func() {
@@ -173,6 +174,8 @@ func (c *pilotCleaner) clean(ctx context.Context, attempt string) error {
 	if err := c.waitForUpdate(ctx); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, cleanTimeout)
+	defer cancel()
 	guard, err := readGuard(c.dir)
 	if err != nil || guard.Attempt != attempt || guard.Phase != "cleaned" {
 		return errors.New("host chưa ngắt xong phiên này")

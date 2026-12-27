@@ -243,7 +243,7 @@ Chỉ 6 type agent→server đầu và 4 lệnh đầu có hằng số trong `pr
 
 ### Pilot (luồng thuê thử)
 
-Kế hoạch `docs/pc-cloud-pilot-plan.md`, checklist `docs/pc-cloud-pilot-tasks.md` (C/P/A/W xong, nghiệm thu V02–V05 chưa làm), phiếu đo `docs/pilot-windows-run.md`, phần web `docs/web-plan.md`. Luồng: Discord login (agent tray/client/web) → quản trị mời vai trò → server giữ máy → agent cài hạn chờ hình → client báo hình đầu → server chốt hạn tuyệt đối → host tự ngắt (Sunshine bản vá kiểm hạn, chạy cả khi agent chết) → agent tự dọn desktop; tắt tự dọn hoặc dọn lỗi thì chủ máy xác nhận. Khi làm task pilot: cập nhật dòng **Đang làm**/ô tích trong `pc-cloud-pilot-tasks.md` cùng thay đổi.
+Kế hoạch `docs/pc-cloud-pilot-plan.md`, checklist `docs/pc-cloud-pilot-tasks.md` (C/P/A/W xong, nghiệm thu V02–V05 chưa làm), phiếu đo `docs/pilot-windows-run.md`, phần web `docs/web-plan.md`. Luồng: Discord login (agent tray/client/web) → quản trị mời vai trò → server giữ máy → agent cài hạn chờ hình → client báo hình đầu → server chốt hạn tuyệt đối → host tự ngắt (Sunshine bản vá kiểm hạn, chạy cả khi agent chết) → agent tự dọn desktop; dọn chưa sạch vẫn mở lại, chỉ khi tắt tự dọn mới chờ chủ máy xác nhận. Khi làm task pilot: cập nhật dòng **Đang làm**/ô tích trong `pc-cloud-pilot-tasks.md` cùng thay đổi.
 
 ## Lệnh thường dùng
 

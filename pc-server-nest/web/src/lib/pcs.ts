@@ -8,7 +8,7 @@ export interface Pc {
   price: number; minutes: number; enabled: boolean; agent_version: string; sunshine_version: string;
   connect_mode: string; last_seen: number; lease: { attempt: string; phase: string; until: number } | null;
   online: boolean; ready: boolean; state: string; status: string; advice: string; advice_code: string;
-  auto_clean: boolean; can_clean: boolean; clean_error: string;
+  auto_clean: boolean; can_clean: boolean; clean_error: string; clean_attempt: string;
 }
 
 export type PcGroup = 'ready' | 'renting' | 'cleaning' | 'needs_action' | 'closed' | 'offline';
