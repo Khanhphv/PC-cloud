@@ -8,7 +8,7 @@
 
 _This is a translation for your convenience. If it differs from the Vietnamese version, the Vietnamese version applies._
 
-**Version:** 1.1 · **Effective from:** 2026-12-31 · **Stage:** trial (pilot)
+**Version:** 1.2 · **Effective from:** 2027-01-03 · **Stage:** trial (pilot)
 
 PC Cloud is a platform for renting gaming PCs remotely: a **renter** controls a Windows PC with an NVIDIA GPU that belongs to a **PC owner** over the Internet, and the picture is streamed straight from that PC to the renter's device. PC Cloud only stands in the middle to connect the two sides, reserve PCs, keep time and collect payments on behalf of owners; it does not own the PCs for rent and is not on the path of the video stream.
 
@@ -61,14 +61,14 @@ During a session you control **the real Windows desktop** of another person. You
 - Interfere with the agent, Sunshine, Tailscale, the PC Cloud app or the app's heartbeat signal to extend a session or avoid being charged. The system detects this and flags the session; repeat offenders lose the right to rent and are not refunded for that session.
 - Share the session so that someone else can control it.
 
-You are responsible for the game accounts, data and transactions you use or make on a rented PC. **Sign out of every account and leave no personal data behind before you end the session**: the owner and later renters may be able to see what you leave. PC Cloud does not yet lock or erase data automatically after a session.
+You are responsible for the game accounts, data and transactions you use or make on a rented PC. **Sign out of every account and leave no personal data behind before you end the session**: the owner and later renters may be able to see what you leave. When the session ends, the PC may close apps, delete new files in common folders and erase launcher and browser data automatically; anything deleted cannot be recovered. This cleanup is not guaranteed to remove everything you leave behind, and the next renter may see what is left; sign out of your accounts before you finish.
 
 ## 4. For PC owners
 
 ### 4.1 Eligible PCs
 - A Windows 10/11 x64 PC with an NVIDIA GPU and a stable network, **set aside for renting** while renting is turned on. You allow the agent to install and configure Sunshine (the PC Cloud version), Tailscale and the Windows Firewall rules it needs, to run in the background with elevated privileges, and to update itself with digitally signed versions released by PC Cloud.
 - Use a **separate Windows account** with no files, saved passwords, e-wallets or personal accounts on it. The renter controls the whole Windows desktop that is open and can see everything that account can open.
-- After each session, you **confirm that you have cleaned up the desktop** (signed out of accounts left by the renter, removed unfamiliar data) before the PC is rented out again. A PC that has not been confirmed does not appear in the list.
+- After each session, the PC **cleans itself and is rented out again**; this is on by default and you can turn it off for each PC on the website. During cleanup the agent closes open apps; deletes files that appeared during the session in Desktop, Downloads, Documents, Pictures, Videos, Music and the Recycle Bin; removes new startup entries; and **erases all data of launchers and browsers that changed during the session, including your own accounts, bookmarks and saved passwords**. Files your own apps download during the session are deleted too. Deleted data cannot be recovered. Cleanup cannot remove malware, files in other folders or drives, or accounts added to Windows. **The PC opens again even if cleanup was incomplete**; the website shows you what is left. If you turned this off, you must **confirm that you have cleaned up the desktop** before the PC is rented out again.
 
 ### 4.2 Renting out, prices and turning renting off
 - You set the hourly price (a whole number of dong) and the free trial length for each of your PCs. Renting is **off** by default on a new PC until you turn it on.
@@ -147,5 +147,6 @@ These Terms are governed by **the laws of Vietnam**. If you have a problem, cont
 
 | Version | Date | What changed |
 |---|---|---|
+| 1.2 | 2027-01-03 | Sections 3.4 and 4.1: PCs clean themselves after a session, on by default, owners can turn it off |
 | 1.1 | 2026-12-31 | Section 6: added error reports when the app or agent stops unexpectedly |
 | 1.0 | 2026-12-23 | First version, for the pilot with payments |

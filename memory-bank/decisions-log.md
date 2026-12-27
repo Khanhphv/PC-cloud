@@ -9,6 +9,8 @@
 
 ## 2026-12-27
 
+- **Phát hành `pc-client-v0.4.4` (người dùng yêu cầu, Claude đẩy tag trên `main` 0aa3bc1):** tải được bộ cài Tailscale 165 MiB, nối lại Tailscale bằng máy đã đăng ký, dò lại PC vừa thuê tới 45 giây. CI `main` và workflow release xanh, chưa thử trên Windows thật. Quay lại: `pc-client-v0.4.3`.
+- **Soạn điều khoản 1.2 (người dùng yêu cầu, Claude làm, nhánh `docs/terms-1.2`):** mục 3.4 và 4.1 theo `docs/terms-1.2-draft.md`, cả ba ngôn ngữ. Ngày áp dụng 2027-01-03 do Claude đặt, tính từ việc báo trước 7 ngày bắt đầu 2026-12-27 (mục 10). Chưa merge, chưa báo người dùng. `pc-agent-v0.5.10` (tự dọn được khi Edge đang chạy) chờ bản này.
 - **Dọn chưa sạch vẫn mở lại PC cho khách kế tiếp (người dùng quyết, Claude làm, PR 51):** bỏ bước chờ chủ máy xác nhận tay khi tự dọn lỗi. Lỗi phần nào bỏ qua phần đó; web nhắc chủ máy phần còn sót. Đánh đổi: khách sau có thể thấy dữ liệu của khách trước. Chi tiết: `docs/design-decisions.md`. Server mở lại được cả với agent 0.5.9 đang chạy.
 
 ## 2026-12-26
