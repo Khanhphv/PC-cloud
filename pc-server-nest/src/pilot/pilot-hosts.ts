@@ -73,9 +73,9 @@ export function pcStatus(input: {
   if (input.otherNetwork) {
     return { status: 'Cần xử lý', advice_code: 'other_tailnet', advice: 'Tailscale trên PC đang ở mạng khác nên khách không vào được. Đăng xuất Tailscale (bấm phải biểu tượng Tailscale ở khay hệ thống), PC sẽ tự vào mạng PC Cloud trong khoảng 5 phút.' };
   }
-  // Agent tự ẩn PC khi firewall tắt (hideBlockedHost), nhìn từ ngoài giống hệt thiếu mục Desktop.
+  // Agent báo lỗi firewall và tự ẩn PC khi firewall tắt (hideBlockedHost), nhìn từ ngoài giống hệt thiếu mục Desktop.
   if (!input.ready && input.firewallOff) {
-    return { status: 'Cần xử lý', advice_code: 'check_firewall', advice: 'Windows Firewall trên PC đang tắt nên PC tạm ẩn với khách. Bật Windows Firewall cho cả ba mạng Domain, Private và Public.' };
+    return { status: 'Cần xử lý', advice_code: 'check_firewall', advice: 'Windows Firewall trên PC đang tắt hoặc đang chặn Sunshine nên PC tạm ẩn với khách. Bật Windows Firewall cho cả ba mạng Domain, Private và Public, và gỡ rule chặn Sunshine nếu có.' };
   }
   if (!input.ready) return { status: 'Cần xử lý', advice_code: 'check_sunshine', advice: 'Kiểm tra Sunshine, mục Desktop và đường kết nối mạng.' };
   // Vẫn là "Sẵn sàng": chủ máy dùng máy của mình không phải lỗi, tray không được bật cảnh báo mỗi lần họ chạm chuột.

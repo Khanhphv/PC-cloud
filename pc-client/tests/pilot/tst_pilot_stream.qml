@@ -657,6 +657,7 @@ Item {
                 {tag: "thiếu tiền, server cũ", status: 402, code: "", error: "insufficient balance", text: "Ví không đủ tiền cho", left: 5000},
                 {tag: "giá đổi", status: 409, code: "price_changed", error: "Giá của máy vừa đổi.", text: "Giá của máy vừa đổi"},
                 {tag: "lý do mới", status: 409, code: "chưa_từng_thấy", error: "Lý do <b>mới</b>", text: "Lý do bmới/b"},
+                {tag: "gói vừa bị bỏ", status: 400, code: "minutes_invalid", error: "Thời lượng này không còn.", text: "Thời lượng này không còn"},
                 {tag: "không mã", status: 409, code: "", error: "something new", text: ""}
             ]
         }
@@ -1411,6 +1412,52 @@ Item {
         }
 
         // Bản lưu quá 24 giờ: vẫn đọc được ngay trong lúc tải bản mới; bản lưu cũ chưa đồng ý thì đợi bản mới rồi mới hỏi.
+        // Bản lưu cũ hơn bản đã đồng ý (lần ghi trước hỏng): tải xong bản đã đồng ý thì không hỏi lại.
+        function test_oldKeptTermsDoNotAskAgain() {
+            ComputerManager.reset()
+            ComputerManager.termsAccepted = "1.1"
+            ComputerManager.keptTerms = {version: "1.0", markdown: "cũ", fresh: true}
+            page = createTemporaryObject(fixture, root)
+            api = ComputerManager.api
+            page.credential = "token"
+            page.login()
+            answer("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available", terms_version: "1.1"}, 200)
+            api.termsLoaded({version: "1.1", markdown: "mới"}, 200)
+            verify(!page.needsTerms)
+            verify(!findChild(page, "termsDialog").visible)
+        }
+
+        // Điều khoản đổi đúng lúc app đang tải bản cũ: lần đọc danh sách sau phải tải lại, không hỏi đồng ý bản cũ.
+        function test_termsChangingWhileLoading() {
+            ComputerManager.reset()
+            page = createTemporaryObject(fixture, root)
+            api = ComputerManager.api
+            page.credential = "token"
+            var list = {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available", terms_version: "1.1"}
+            page.login()
+            answer("", list, 200)
+            compare(api.termsLoads, 1)
+            api.termsLoaded({version: "1.0", markdown: "cũ"}, 200)
+            verify(!page.needsTerms)
+            page.reload()
+            answer("", list, 200)
+            compare(api.termsLoads, 2)
+        }
+
+        // Trạng thái lấy từ cửa sổ thật, không gán tay.
+        function test_windowStateComesFromTheWindow() {
+            var w = page.Window.window
+            verify(page.windowState !== "hidden")
+            w.showMinimized()
+            tryCompare(page, "windowState", "hidden")
+            w.showNormal()
+            tryVerify(function() { return page.windowState !== "hidden" })
+            w.hide()
+            tryCompare(page, "windowState", "hidden")
+            w.show()
+            tryVerify(function() { return page.windowState !== "hidden" })
+        }
+
         function test_staleKeptTermsWaitForTheNewOnes() {
             ComputerManager.reset()
             ComputerManager.keptTerms = {version: "1.0", markdown: "cũ", fresh: false}

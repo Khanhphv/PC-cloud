@@ -96,6 +96,8 @@ Page {
     property string termsLatest: ""
     // Đã tải lại xong vì phiên bản này: server lệch với chính nó thì không tải lại mãi.
     property string termsTriedFor: ""
+    // termsLatest lúc gửi yêu cầu đang chờ: server đổi phiên bản giữa chừng thì lần đọc sau tải lại.
+    property string termsAskedFor: ""
 
     // ---- Chu kỳ làm mới ----
     // Server gửi kèm danh sách máy (src/pilot/refresh-hints.ts). Giới hạn lại ở đây để số sai không làm app gọi dồn dập
@@ -466,6 +468,7 @@ Page {
     }
     function requestTerms() {
         termsStatus = -1
+        termsAskedFor = termsLatest
         termsRequested()
     }
     // Sau mỗi lần đọc danh sách: chưa có điều khoản, hoặc server đã sang phiên bản khác thì tải lại. termsStatus -1 là

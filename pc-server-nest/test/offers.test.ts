@@ -42,6 +42,24 @@ test('danh sách nói đúng việc khách làm được, khớp với lúc gi�
   assert.equal((await s.reserve(60, 'host-2')).status, 409);
 });
 
+test('lượt được mời và lượt thử đang chờ: mode, reason khớp với lúc giữ máy', async (t) => {
+  const s = await server(t, { pcs: ['host-1', 'host-2'] });
+  // Không mở đăng ký tự do, không được mời, PC không có giá: không có lượt nào.
+  s.db().prepare("UPDATE pilot_pcs SET price=0 WHERE agent='host-2'").run();
+  assert.deepEqual(await modes(s.renter), [['host-1', 'rent', ''], ['host-2', 'none', 'no_trial']]);
+
+  s.db().prepare("INSERT INTO pilot_grants(renter,agent,minutes) VALUES(?,'host-1',30)").run('renter-' + renterId);
+  assert.deepEqual((await modes(s.renter))[0], ['host-1', 'trial', '']);
+  assert.equal((await s.reserve(60, 'host-1')).body.trim(), 'free trial still available on this PC');
+  const held = await s.renter('/session/reserve?agent=host-1');
+  assert.equal(held.status, 200, String(held.body));
+
+  const open = await server(t, { openSignup: true, pcs: ['host-1', 'host-2'] });
+  open.db().prepare("UPDATE pilot_pcs SET price=0 WHERE agent='host-2'").run();
+  assert.equal((await open.renter('/session/reserve?agent=host-1')).status, 200);
+  assert.deepEqual((await modes(open.renter)).filter(([agent]) => agent === 'host-2'), [['host-2', 'none', 'trial_waiting']]);
+});
+
 test('giữ rồi bỏ 2 máy thì máy còn lại báo phải chờ dọn', async (t) => {
   const s = await server(t, { pcs: ['host-1', 'host-2', 'host-3'] });
   for (const agent of ['host-1', 'host-2']) {

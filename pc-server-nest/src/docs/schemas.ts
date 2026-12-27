@@ -48,7 +48,7 @@ export const schemas: Record<string, Schema> = {
     connect_mode: str('public hoặc tailscale'), rtt_ms: nullable(int('RTT từ host tới server')), mode: choice(['trial', 'rent', 'none'], 'Khách làm được gì với PC này: dùng lượt thử, thuê trả tiền, hoặc không được'),
     reason: choice(['', 'own_pc', 'cleanup_limit', 'trial_waiting', 'trial_used', 'no_trial'], 'Vì sao không được, rỗng khi mode khác none'),
     paid: bool('Thuê trả tiền được; chỉ có khi bật thanh toán'),
-    packages: list(obj({ minutes: int(), hold: vnd('Tiền giữ trước') }), 'Gói thời lượng, rỗng khi không thuê trả tiền được; chỉ có khi bật thanh toán'),
+    packages: list(obj({ minutes: int(), hold: vnd('Tiền giữ trước') }), 'Gói thời lượng, rỗng khi paid là false; chỉ có khi bật thanh toán. Bấm thuê được hay không xem mode'),
   }, ['paid', 'packages']),
   PilotSession: obj({
     status: choice(['empty', 'available', 'arming', 'pending', 'committing', 'active', 'expired', 'cleanup'],

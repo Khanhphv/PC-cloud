@@ -344,8 +344,9 @@ PilotView {
         onTermsLoaded: function(terms, status) {
             page.termsStatus = status
             if (status === 200) {
-                page.termsTriedFor = page.termsLatest
+                // terms trước: đổi ngược lại thì có lúc bản cũ bị coi là bản mới nhất và hộp đồng ý bật nhầm.
                 page.terms = terms
+                page.termsTriedFor = page.termsAskedFor
             }
         }
         onTopupLoaded: function(topup, status) {
@@ -397,7 +398,7 @@ PilotView {
                 return
             }
             // Lỗi có mã thì câu kèm theo đã là tiếng Việt cho khách đọc: hiện nguyên câu, có lý do mới không cần đổi app.
-            if (action === "reserve" && (status === 402 || (status === 409 && state.code))) {
+            if (action === "reserve" && (status === 402 || ((status === 400 || status === 409) && state.code))) {
                 page.launchError = page.notice = state.code ? page.plain(state.error) : qsTr("Ví không đủ tiền cho thời lượng này. Nạp thêm hoặc chọn ngắn hơn.")
                 page.shortOf = status === 402 ? page.rentHold : 0
                 page.session = "none"
