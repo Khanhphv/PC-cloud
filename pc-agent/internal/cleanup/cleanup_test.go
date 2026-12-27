@@ -28,6 +28,17 @@ type fakeSystem struct {
 	bin      bool   // có Thùng rác
 	desktop  string // khách chuyển Desktop sang đây
 	local    string // khách chuyển AppData\Local sang đây
+	broken   string // nhóm không đọc được
+	panics   bool   // đọc mục tự khởi động thì panic
+
+	onAutorun func() // gọi khi vừa gỡ mục tự khởi động
+}
+
+func (f *fakeSystem) fail(group string) error {
+	if f.broken == group {
+		return errors.New("không đọc được")
+	}
+	return nil
 }
 
 func (f *fakeSystem) user() (string, error) { return f.sid, f.userErr }
@@ -46,14 +57,19 @@ func (f *fakeSystem) folders() ([]folder, error) {
 	return out, nil
 }
 func (f *fakeSystem) logins() ([]login, error) {
+	if err := f.fail("logins"); err != nil {
+		return nil, err
+	}
 	local := filepath.Join(f.home, "Local")
 	if f.local != "" {
 		local = f.local
 	}
 	return appLogins(local, filepath.Join(f.home, "Roaming"), f.steam), nil
 }
-func (f *fakeSystem) userSteam() (string, error)    { return f.usedStm, nil }
-func (f *fakeSystem) processes() ([]process, error) { return append([]process(nil), f.apps...), nil }
+func (f *fakeSystem) userSteam() (string, error) { return f.usedStm, nil }
+func (f *fakeSystem) processes() ([]process, error) {
+	return append([]process(nil), f.apps...), f.fail("processes")
+}
 func (f *fakeSystem) kill(p process) error {
 	f.killed = append(f.killed, filepath.Base(strings.ReplaceAll(p.Path, `\`, "/")))
 	if p.Path == f.immortal {
@@ -77,6 +93,12 @@ func (f *fakeSystem) keep() func(string) bool {
 }
 func (f *fakeSystem) self() uint32 { return 2 }
 func (f *fakeSystem) autoruns() (map[string]setting, error) {
+	if f.panics {
+		panic("lỗi lập trình")
+	}
+	if err := f.fail("autoruns"); err != nil {
+		return nil, err
+	}
 	out := map[string]setting{}
 	for k, v := range f.runs {
 		out[k] = v
@@ -84,6 +106,9 @@ func (f *fakeSystem) autoruns() (map[string]setting, error) {
 	return out, nil
 }
 func (f *fakeSystem) setAutorun(key string, old *setting) error {
+	if f.onAutorun != nil {
+		defer f.onAutorun()
+	}
 	if old == nil {
 		delete(f.runs, key)
 	} else {
@@ -92,6 +117,9 @@ func (f *fakeSystem) setAutorun(key string, old *setting) error {
 	return nil
 }
 func (f *fakeSystem) registryLogins() (map[string]string, error) {
+	if err := f.fail("registry"); err != nil {
+		return nil, err
+	}
 	out := map[string]string{}
 	for k, v := range f.registry {
 		out[k] = v
@@ -608,5 +636,103 @@ func TestCaptureTimeCoversWholeCapture(t *testing.T) {
 	b := capture(t, f)
 	if b.Taken.Before(before) {
 		t.Fatalf("Taken = %v, trước lúc bắt đầu chụp %v", b.Taken, before)
+	}
+}
+
+// Một thư mục không chụp được thì chỉ bỏ qua thư mục đó.
+func TestCleanSkipsFolderThatCouldNotBeCaptured(t *testing.T) {
+	f := newFake(t)
+	if err := os.Remove(f.path("Downloads")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, f.path("Downloads"), "không phải thư mục")
+	b := capture(t, f)
+	if err := os.Remove(f.path("Downloads")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, f.path("Downloads", "khong-ro.txt"), "2")
+	write(t, f.path("Desktop", "khach.txt"), "2")
+	if err := clean(f, b); err == nil || !strings.Contains(err.Error(), "Downloads") {
+		t.Errorf("err = %v", err)
+	}
+	wantFile(t, f.path("Desktop", "khach.txt"), false)
+	wantFile(t, f.path("Downloads", "khong-ro.txt"), true)
+}
+
+// Nhóm không chụp được thì không biết đâu là của chủ máy: để nguyên nhóm đó, các nhóm khác vẫn dọn.
+func TestCleanKeepsWhatItCouldNotCapture(t *testing.T) {
+	for _, group := range []string{"processes", "autoruns", "registry", "logins"} {
+		t.Run(group, func(t *testing.T) {
+			f := newFake(t)
+			f.steam = f.path("Steam")
+			steam := f.path("Steam", "config", "loginusers.vdf")
+			write(t, steam, "chủ máy")
+			f.apps = []process{{PID: 3, Created: 3, Path: `C:\App\cua-chu-may.exe`}}
+			f.runs["Run|OneDrive"] = setting{1, "a"}
+			f.registry["HKCU|token"] = "cũ"
+			f.broken = group
+			b := capture(t, f)
+			f.broken = ""
+			f.apps = append(f.apps, process{PID: 5, Created: 50, Path: `C:\Steam\steam.exe`})
+			f.usedStm = f.steam
+			f.apps[1].Path = f.steam + `\steam.exe`
+			write(t, f.path("Desktop", "khach.txt"), "2")
+			if err := clean(f, b); err == nil || Retryable(err) {
+				t.Errorf("có nhóm chưa dọn mà báo sạch hoặc đòi dọn lại: %v", err)
+			}
+			wantFile(t, f.path("Desktop", "khach.txt"), false)
+			wantFile(t, steam, true)
+			if len(f.apps) != 1 || f.apps[0].PID != 3 || len(f.runs) != 1 || len(f.registry) != 1 {
+				t.Errorf("ứng dụng %v, tự khởi động %v, registry %v", f.apps, f.runs, f.registry)
+			}
+		})
+	}
+}
+
+func TestCleanSurvivesPanic(t *testing.T) {
+	f := newFake(t)
+	b := capture(t, f)
+	write(t, f.path("Desktop", "khach.txt"), "2")
+	f.panics = true
+	if err := clean(f, b); err == nil {
+		t.Error("một nhóm bị panic mà báo sạch")
+	}
+	wantFile(t, f.path("Desktop", "khach.txt"), false)
+	if _, err := (&Cleaner{f}).Capture(context.Background(), "a"); err != nil {
+		t.Errorf("chụp: %v", err)
+	}
+}
+
+func TestCaptureStopsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := (&Cleaner{newFake(t)}).Capture(ctx, "a"); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// Hết giờ lúc đang xóa file thì mục tự khởi động của khách phải được gỡ rồi, không thì nó chạy trong phiên sau.
+func TestCleanRestoresAutorunsBeforeFiles(t *testing.T) {
+	f := newFake(t)
+	b := capture(t, f)
+	f.runs["Run|khach"] = setting{1, "c"}
+	write(t, f.path("Desktop", "khach.txt"), "2")
+	ctx, cancel := context.WithCancel(context.Background())
+	f.onAutorun = cancel
+	if err := (&Cleaner{f}).Clean(ctx, b); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	wantFile(t, f.path("Desktop", "khach.txt"), true)
+	if len(f.runs) != 0 {
+		t.Errorf("runs = %v", f.runs)
+	}
+}
+
+// Agent nâng cấp giữa phiên vẫn dùng được bản chụp của bản 0.5.9.
+func TestLoadAcceptsFirstSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "b.json")
+	write(t, path, `{"schema":1,"attempt":"a"}`)
+	if b, err := Load(path); err != nil || b.Attempt != "a" {
+		t.Errorf("b = %+v, err = %v", b, err)
 	}
 }

@@ -34,6 +34,9 @@ interface Connection extends LiveHost {
   pairs: Map<string, (reply: PairReply) => void>;
 }
 
+// Agent bản cũ dọn tối đa 5 phút; quá mức này là bị treo.
+const cleanAnswerMs = 6 * 60_000;
+
 @Injectable()
 export class AgentSocket implements OnModuleDestroy, PairRelay {
   private readonly server = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
@@ -104,11 +107,15 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
   }
 
   // Phiên xong mà máy chờ dọn: bảo agent tự dọn. Gửi lại theo host.health tới khi có kết quả; agent chỉ dọn một lần.
+  // Agent im lặng quá lâu thì mở lại PC, không để khách kế tiếp chờ mãi.
   private syncClean(agentId: string, connection: Connection) {
     if (!connection.secure) return;
     try {
       const attempt = this.pilotHosts.toClean(agentId, connection);
-      if (attempt) void this.sendOn(connection, 'pilot.clean', { attempt });
+      if (!attempt) return;
+      if (connection.cleanAsked?.attempt !== attempt) connection.cleanAsked = { attempt, at: Date.now() };
+      if (Date.now() - connection.cleanAsked.at > cleanAnswerMs) this.pilotHosts.hostCleanFailed(agentId, attempt, 'agent không trả lời kết quả dọn');
+      else void this.sendOn(connection, 'pilot.clean', { attempt });
     } catch {
       this.logger.warn('Could not request desktop cleanup');
     }
@@ -118,8 +125,7 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
     const { attempt, ok, error } = (data ?? {}) as Record<string, unknown>;
     if (typeof attempt !== 'string' || typeof ok !== 'boolean') return;
     if (ok) return this.pilotHosts.hostCleaned(agentId, attempt);
-    const reason = typeof error === 'string' && error ? error.slice(0, 300) : 'không rõ lý do';
-    if (this.pilotHosts.hostCleanFailed(agentId, attempt, reason)) connection.cleanFailure = { attempt, error: reason };
+    this.pilotHosts.hostCleanFailed(agentId, attempt, typeof error === 'string' && error ? error.slice(0, 300) : 'không rõ lý do');
   }
 
   // Agent không thực hiện được lệnh phiên thuê (vd Windows Firewall tắt). Từ chối liên tiếp thì dừng, không để khách chờ mù.

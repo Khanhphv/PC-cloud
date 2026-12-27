@@ -29,6 +29,7 @@ type tree struct {
 	ID      string            `json:"id,omitempty"`     // rỗng: lúc chụp chưa có thư mục này
 	Parent  string            `json:"parent,omitempty"` // định danh thư mục cha, chỉ khi ID rỗng
 	Entries map[string]string `json:"entries,omitempty"`
+	Error   string            `json:"error,omitempty"` // không chụp được: lúc dọn để nguyên
 }
 
 func captureTree(ctx context.Context, f folder, limit *budget) (tree, error) {
@@ -114,6 +115,13 @@ func (t tree) sweep(ctx context.Context, own map[string]bool, taken time.Time) e
 	}
 	var removeErr error
 	left, unsure := 0, 0
+	// stuck: một mục không đọc được thì bỏ qua, vẫn dọn các mục khác. Đếm ở lượt quét lại.
+	stuck := func(remove bool, err error) {
+		removeErr = bare(err)
+		if !remove {
+			left++
+		}
+	}
 	// visit trả true nếu trong rel còn mục có sẵn từ trước.
 	var visit func(rel string, remove bool) (bool, error)
 	visit = func(rel string, remove bool) (bool, error) {
@@ -151,8 +159,10 @@ func (t tree) sweep(ctx context.Context, own map[string]bool, taken time.Time) e
 					}
 					continue
 				}
-				if err != nil {
-					return true, err // chưa biết có phải của chủ máy hay không thì không xóa
+				if err != nil { // chưa biết có phải của chủ máy hay không thì không xóa
+					kept = true
+					stuck(remove, err)
+					continue
 				}
 				replaced := known && id != oldID
 				known = own[id]
@@ -168,7 +178,10 @@ func (t tree) sweep(ctx context.Context, own map[string]bool, taken time.Time) e
 			// Thư mục có sẵn trong tree Shallow: không biết bên trong vốn có gì nên không động vào.
 			if e.IsDir() && (!known || !t.Shallow) {
 				if keptInside, err = visit(child, remove); err != nil {
-					return true, err
+					if ctx.Err() != nil {
+						return true, err
+					}
+					stuck(remove, err)
 				}
 			}
 			if known || keptInside {
@@ -196,7 +209,7 @@ func (t tree) sweep(ctx context.Context, own map[string]bool, taken time.Time) e
 	}
 	if left > 0 {
 		if removeErr != nil {
-			return fmt.Errorf("còn %d mục mới không xóa được: %w", left, removeErr)
+			return fmt.Errorf("còn %d mục không dọn được: %w", left, removeErr)
 		}
 		return fmt.Errorf("còn %d mục mới", left)
 	}
@@ -221,6 +234,7 @@ type loginState struct {
 	Rel    string `json:"rel"`
 	BaseID string `json:"base_id,omitempty"`
 	Print  string `json:"print,omitempty"` // rỗng: chưa có dữ liệu
+	Error  string `json:"error,omitempty"` // không chụp được: lúc dọn để nguyên
 }
 
 func captureLogin(ctx context.Context, l login, limit *budget) (loginState, error) {
@@ -234,7 +248,8 @@ func captureLogin(ctx context.Context, l login, limit *budget) (loginState, erro
 	}
 	defer root.Close()
 	s.BaseID = id
-	s.Print, err = fingerprint(ctx, root, l.Rel, limit)
+	// Trình duyệt chạy nền giữ khóa file của nó. Lúc dọn thì ứng dụng đã bị đóng, còn khóa là chưa dọn được.
+	s.Print, err = fingerprint(ctx, root, l.Rel, limit, statLocked)
 	return s, err
 }
 
@@ -252,7 +267,7 @@ func (s loginState) clear(ctx context.Context) error {
 	if s.BaseID != "" && s.BaseID != id {
 		return errReplaced
 	}
-	print, err := fingerprint(ctx, root, s.Rel, &budget{left: maxEntries})
+	print, err := fingerprint(ctx, root, s.Rel, &budget{left: maxEntries}, (*os.Root).Lstat)
 	if err != nil && !errors.Is(err, errTooMany) {
 		return err
 	}
@@ -270,10 +285,11 @@ func (s loginState) clear(ctx context.Context) error {
 
 // fingerprint: tên, kích thước và giờ sửa của rel tới độ sâu 3, đủ để thấy trình duyệt hoặc launcher đã chạy.
 // Rỗng nếu rel không tồn tại.
-func fingerprint(ctx context.Context, root *os.Root, rel string, limit *budget) (string, error) {
+func fingerprint(ctx context.Context, root *os.Root, rel string, limit *budget,
+	stat func(*os.Root, string) (fs.FileInfo, error)) (string, error) {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	for i := range parts {
-		info, err := root.Lstat(filepath.Join(parts[:i+1]...))
+		info, err := stat(root, filepath.Join(parts[:i+1]...))
 		if errors.Is(err, fs.ErrNotExist) {
 			return "", nil
 		}
@@ -291,7 +307,7 @@ func fingerprint(ctx context.Context, root *os.Root, rel string, limit *budget) 
 		if err := limit.take(ctx); err != nil {
 			return err
 		}
-		info, err := root.Lstat(rel)
+		info, err := stat(root, rel)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
@@ -317,6 +333,26 @@ func fingerprint(ctx context.Context, root *os.Root, rel string, limit *budget) 
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// statLocked như Root.Lstat nhưng đọc được cả file đang bị khóa. Trên Windows, Root.Lstat phải mở file với quyền đọc nên
+// lỗi khi ứng dụng khác giữ độc quyền (Edge, Chrome với file Cookies); khi đó lấy thông tin từ danh sách của thư mục cha.
+// Danh sách này có thể cũ hơn thực tế tới khi ứng dụng đóng file: chỉ làm dữ liệu bị coi là đã đổi, không ngược lại.
+func statLocked(root *os.Root, rel string) (fs.FileInfo, error) {
+	info, err := root.Lstat(rel)
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return info, err
+	}
+	entries, dirErr := readDir(root, filepath.Dir(rel))
+	if dirErr != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if pathKey(e.Name()) == pathKey(filepath.Base(rel)) {
+			return e.Info()
+		}
+	}
+	return nil, fs.ErrNotExist // file tạm của trình duyệt vừa bị xóa
 }
 
 // openDir mở thư mục thật (không phải link) và trả định danh của đúng thư mục đã mở.

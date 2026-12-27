@@ -46,7 +46,7 @@ HOST_IP=$(tailscale --socket=$HOST_SOCKET ip -4)
 export HOST_IP
 
 export QT_QPA_PLATFORM=offscreen
-if ! timeout 240 ./tst_network "$@"; then
+if ! timeout 420 ./tst_network "$@"; then
   tail -n 40 logs/*.log
   exit 1
 fi

@@ -223,7 +223,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 | `host.health` | 8s một lần: Sunshine API sống không, uuid/port, `PilotLeaseGate` (dùng để relay PIN, cập nhật `last_seen`, đồng bộ lease) |
 | `agent.update-status` | Tiến trình tự cập nhật agent |
 | `pilot.lease-ack` | Xác nhận đã cài hạn chờ hình / hạn phiên pilot trên host |
-| `pilot.clean-result` | Kết quả tự dọn desktop: `ok` thì PC mở lại, lỗi thì chờ chủ máy xác nhận tay |
+| `pilot.clean-result` | Kết quả tự dọn desktop: kết quả nào PC cũng mở lại, lỗi thì web nhắc chủ máy phần còn sót |
 | `pilot.lease-error` | Không thực hiện được lệnh `pilot.lease`, kèm lý do; hai lần liên tiếp thì server dừng giữ máy và tạm ẩn PC |
 
 | Server → Agent | |
@@ -243,7 +243,7 @@ Chỉ 6 type agent→server đầu và 4 lệnh đầu có hằng số trong `pr
 
 ### Pilot (luồng thuê thử)
 
-Kế hoạch `docs/pc-cloud-pilot-plan.md`, checklist `docs/pc-cloud-pilot-tasks.md` (C/P/A/W xong, nghiệm thu V02–V05 chưa làm), phiếu đo `docs/pilot-windows-run.md`, phần web `docs/web-plan.md`. Luồng: Discord login (agent tray/client/web) → quản trị mời vai trò → server giữ máy → agent cài hạn chờ hình → client báo hình đầu → server chốt hạn tuyệt đối → host tự ngắt (Sunshine bản vá kiểm hạn, chạy cả khi agent chết) → agent tự dọn desktop; tắt tự dọn hoặc dọn lỗi thì chủ máy xác nhận. Khi làm task pilot: cập nhật dòng **Đang làm**/ô tích trong `pc-cloud-pilot-tasks.md` cùng thay đổi.
+Kế hoạch `docs/pc-cloud-pilot-plan.md`, checklist `docs/pc-cloud-pilot-tasks.md` (C/P/A/W xong, nghiệm thu V02–V05 chưa làm), phiếu đo `docs/pilot-windows-run.md`, phần web `docs/web-plan.md`. Luồng: Discord login (agent tray/client/web) → quản trị mời vai trò → server giữ máy → agent cài hạn chờ hình → client báo hình đầu → server chốt hạn tuyệt đối → host tự ngắt (Sunshine bản vá kiểm hạn, chạy cả khi agent chết) → agent tự dọn desktop; dọn chưa sạch vẫn mở lại, chỉ khi tắt tự dọn mới chờ chủ máy xác nhận. Khi làm task pilot: cập nhật dòng **Đang làm**/ô tích trong `pc-cloud-pilot-tasks.md` cùng thay đổi.
 
 ## Lệnh thường dùng
 

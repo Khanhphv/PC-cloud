@@ -1,7 +1,7 @@
 // Tự dọn desktop sau phiên thuê (internal/cleanup): chụp trạng thái máy lúc giữ máy, dọn khi server yêu cầu.
 //
 // Server gửi pilot.clean {attempt} khi host đã ngắt khách và chủ máy bật tự dọn, gửi lại theo host.health tới khi có
-// pilot.clean-result. Báo lỗi thì PC vẫn ẩn và chủ máy xác nhận tay như trước.
+// pilot.clean-result. Kết quả nào thì server cũng mở lại PC cho khách kế tiếp, nên mọi nhánh lỗi đều phải báo kết quả.
 package main
 
 import (
@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	cleanTimeout  = 5 * time.Minute
+	cleanTimeout  = 2 * time.Minute
 	cleanAttempts = 2
 	// Dọn trễ hơn mức này sau khi ngắt khách (host mất mạng, máy tắt) thì file mới có thể là của chủ máy.
 	cleanWindow = 10 * time.Minute
@@ -64,7 +64,7 @@ func newPilotCleaner(dir string, report func(cleanResult)) *pilotCleaner {
 		return nil
 	}
 	return &pilotCleaner{dir: dir, desktop: desktop, report: report, now: time.Now, idle: collect.IdleSeconds,
-		retry: 15 * time.Second, limit: cleanup.CaptureTimeout}
+		retry: 5 * time.Second, limit: cleanup.CaptureTimeout}
 }
 
 // pilot-private chỉ admin đọc và ghi được: khách sửa được bản chụp là chọn được file nào bị xóa.
@@ -92,8 +92,11 @@ func (c *pilotCleaner) capture(ctx context.Context, attempt string) {
 	b, err := c.snapshot(ctx, attempt)
 	log.Printf("tự dọn: đọc trạng thái máy mất %s", time.Since(started).Round(time.Millisecond))
 	if err != nil {
-		log.Printf("tự dọn: không chụp được trạng thái máy, phiên này chủ máy phải tự kiểm: %v", err)
+		log.Printf("tự dọn: không chụp được trạng thái máy, phiên này không tự dọn: %v", err)
 		b = cleanup.Failed(attempt, err)
+	}
+	for _, problem := range b.Problems() {
+		log.Printf("tự dọn: không chụp được %s", problem)
 	}
 	if err := b.Save(c.baselinePath()); err != nil {
 		log.Print("tự dọn: không lưu được trạng thái máy")
@@ -111,7 +114,11 @@ func (c *pilotCleaner) snapshot(ctx context.Context, attempt string) (*cleanup.B
 	}
 	done := make(chan result, 1)
 	go func() {
-		b, err := c.desktop.Capture(ctx, attempt)
+		// Hết giờ sớm hơn hạn chung để bộ chụp kịp trả về những phần đã đọc xong.
+		ctx, cancel := context.WithTimeout(ctx, c.limit*4/5)
+		defer cancel()
+		var b *cleanup.Baseline
+		err := cleanup.Try(func() (err error) { b, err = c.desktop.Capture(ctx, attempt); return })
 		done <- result{b, err}
 	}()
 	select {
@@ -136,13 +143,16 @@ func (c *pilotCleaner) start(ctx context.Context, attempt string) {
 		c.report(c.last)
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, cleanTimeout)
+	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	c.running, c.cancel, c.done = attempt, cancel, done
 	go func() {
 		defer close(done)
 		defer cancel()
-		err := c.clean(ctx, attempt)
+		err := cleanup.Try(func() error { return c.clean(ctx, attempt) })
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = errors.New("dọn quá lâu")
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.running = ""
@@ -152,7 +162,7 @@ func (c *pilotCleaner) start(ctx context.Context, attempt string) {
 		c.last = cleanResult{Attempt: attempt, OK: err == nil}
 		if err != nil {
 			c.last.Error = err.Error()
-			log.Printf("tự dọn: chưa sạch, chủ máy phải tự kiểm: %v", err)
+			log.Printf("tự dọn: chưa sạch: %v", err)
 		} else {
 			log.Print("tự dọn: xong")
 		}
@@ -164,6 +174,8 @@ func (c *pilotCleaner) clean(ctx context.Context, attempt string) error {
 	if err := c.waitForUpdate(ctx); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, cleanTimeout)
+	defer cancel()
 	guard, err := readGuard(c.dir)
 	if err != nil || guard.Attempt != attempt || guard.Phase != "cleaned" {
 		return errors.New("host chưa ngắt xong phiên này")

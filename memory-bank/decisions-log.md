@@ -6,8 +6,13 @@
 
 - **PC tự dọn sau phiên thuê, bỏ bước chủ máy bấm xác nhận (người dùng chốt dọn tại chỗ, bật sẵn, tắt được; Claude làm, nhánh `feat/auto-clean`):** dọn lỗi hoặc không chắc thì vẫn chờ xác nhận tay. Quyết định và giới hạn: `docs/design-decisions.md`. **Thứ tự bắt buộc:** merge server và web → báo chủ máy → nghiệm thu bước 8 của `docs/pilot-windows-run.md` → áp dụng điều khoản 1.2 (`docs/terms-1.2-draft.md`) → mới gắn tag phát hành agent. Review Opus tìm ra 3 lỗi xóa nhầm file của chủ máy (file bị bỏ vào Thùng rác hoặc kéo sang thư mục khác, thư mục OneDrive, khách đổi vị trí Desktop), đã sửa kèm test. Chưa thử trên Windows thật.
 
+## 2026-12-27
+
+- **Dọn chưa sạch vẫn mở lại PC cho khách kế tiếp (người dùng quyết, Claude làm, PR 51):** bỏ bước chờ chủ máy xác nhận tay khi tự dọn lỗi. Lỗi phần nào bỏ qua phần đó; web nhắc chủ máy phần còn sót. Đánh đổi: khách sau có thể thấy dữ liệu của khách trước. Chi tiết: `docs/design-decisions.md`. Server mở lại được cả với agent 0.5.9 đang chạy.
+
 ## 2026-12-26
 
+- **Sửa hai lỗi thấy trong log production (Claude, nhánh `fix/renter-connect`, PR 51):** app không tải được bộ cài Tailscale (trần 150 MiB, bộ cài 165 MiB) và agent không chụp được trạng thái máy khi Edge đang chạy. Cùng log đó: phiên trả tiền đầu tiên trên DESKTOP-TL4F17K lên hình và tính tiền đúng (17 đ/1 phút); `enc_sessions` trên RTX 2070 lên 1 khi stream, về 0 trong một nhịp số liệu sau khi dừng. App đóng ngay sau khi mất hình ở phiên đó, chưa rõ vì sao vì chưa kịp gửi log.
 - **Phải cảnh báo mỗi khi thay đổi ảnh hưởng phần kết nối giữa 2 máy (người dùng quyết, Claude ghi):** quy tắc và danh sách chỗ cần để ý ở `AGENTS.md` § "Cảnh báo khi đụng phần kết nối giữa 2 máy".
 - **Mốc ổn định `stable-2026-12-26` = `main` d2a3592 (người dùng tạo tag):** tag `stable-<ngày>` chỉ đánh dấu, không kích hoạt CI hay deploy. Quay server về mốc này: dừng timer rồi `deploy.sh ...:sha-d2a3592` (`pc-server-nest/deploy/ec2/README.md`).
 

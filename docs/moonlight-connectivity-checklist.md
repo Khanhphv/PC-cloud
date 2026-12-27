@@ -19,6 +19,7 @@ Trạng thái mỗi dòng:
 | Antivirus/firewall bên thứ 3 chặn outbound | ⚠️ |
 | VPN khác chạy song song, giành routing table với Tailscale | ⚠️ |
 | **App chỉ dò PC một lần (5 giây) ngay sau khi vào mạng**, và lần thuê nào cũng đăng ký laptop thành máy mới trong Headscale. Log: "Đang yêu cầu khóa kết nối Headscale" rồi đúng một dòng `serverinfo` timeout | ✅ đã sửa 2026-12-25 trong app (nhánh `fix/client-host-discovery`), chưa phát hành, chưa thử trên Windows |
+| **App không tải được bộ cài Tailscale** trên máy chưa có Tailscale: trần tải 150 MiB nhỏ hơn bộ cài đang ghim (165 MiB). Log: "Đang tải bộ cài Tailscale." rồi "Không tải được bộ cài Tailscale." trong cùng một giây | ✅ đã sửa 2026-12-26 trong app (nhánh `fix/renter-connect`), chưa phát hành. App ≤ v0.4.3: khách tự cài Tailscale rồi mở lại app |
 
 ## 2. Tailscale / Headscale (control-plane + relay tự host)
 
@@ -110,3 +111,4 @@ Trạng thái mỗi dòng:
 | 5a | F02 = full remaining qty only | Same | None | – |
 | 5b | Consolidate same-Distributor POs | Not available | Yes | New feature, separate release |
 | 6 | Distributor default + PO override, managed per PO | Each distributor is a channel account in OMS. Each PO keeps its own copy of the delivery rule, but the default is one setting for all distributors and a PO's rule cannot be edited | Partial | Default per distributor account + edit per PO |
+- **2026-12-26**: Khách mới DESKTOP-ARQ2TBF bấm thuê 3 lần đều dừng ở bước cài Tailscale; LAPTOP-24T7PE48 gặp y hệt sau khi máy mất Tailscale. Nguyên nhân: `pccloudclient.cpp` tự hủy lượt tải khi server báo dung lượng quá 150 MiB, còn bộ cài 1.106.3 nặng 172.763.648 byte. Lỗi có trong mọi bản app ghim 1.106.3, không lộ ra vì các máy thử đều đã có Tailscale. Sửa: trần 400 MiB, log thêm mã lỗi và dung lượng; IT mạng tải bộ cài thật.

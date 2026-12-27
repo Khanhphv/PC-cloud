@@ -279,7 +279,11 @@ func (h *cmdHandler) pairWithGuard(ctx context.Context, req proto.PairRequest) e
 // giữ máy, nên bản chụp luôn có trước khi khách vào.
 func (h *cmdHandler) applyLease(ctx context.Context, g pilotGuard) error {
 	if g.Phase == "arming" {
-		if err := h.cleaner.stop(ctx); err != nil {
+		// Bộ dọn treo thì từ chối sớm: chờ hết hạn của lệnh thì khách cũng hết giờ chờ hình mà không biết vì sao.
+		stopCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err := h.cleaner.stop(stopCtx)
+		cancel()
+		if err != nil {
 			return err
 		}
 	}

@@ -24,14 +24,14 @@ Sao chép phiếu cho mỗi lần chạy. Ghi giờ UTC và độ lệch đồng
 8. **PC tự dọn sau phiên.** Chỉ chạy trên PC không có dữ liệu cần giữ, sao lưu trước: bước này xóa dữ liệu trình duyệt và launcher.
    - Trước phiên: để sẵn vài file trên Desktop và Documents, cài sẵn một game, mở sẵn Chrome có bookmark.
    - Trong phiên: đăng nhập từng launcher và trình duyệt trong `pc-agent/internal/cleanup/targets.go`, tạo file và thư mục mới, bỏ một file vào Thùng rác, thêm một mục tự khởi động, tạo junction trên Desktop trỏ tới thư mục có dữ liệu.
-   - Kết thúc phiên, không chạm vào PC. PC phải tự mở lại sau khoảng 1–2 phút. Mọi tài khoản đã đăng xuất, file mới và mục tự khởi động đã mất; file có sẵn, game và thư mục đích của junction còn nguyên; Sunshine, Tailscale và tray vẫn chạy.
-   - Trong một phiên khác, lần lượt: xóa một file có sẵn trên Desktop vào Thùng rác (phải còn và khôi phục được); kéo một file có sẵn từ Desktop sang Downloads (phải còn); kéo một thư mục cũ từ ổ khác vào Desktop (phải còn, PC về xác nhận tay); chuyển vị trí Desktop trong Properties (PC về xác nhận tay).
-   - Bật sao lưu Desktop của OneDrive rồi thuê: PC phải về xác nhận tay, web nói rõ thư mục đang đồng bộ.
+   - Kết thúc phiên, không chạm vào PC. PC phải tự mở lại trong khoảng 30 giây; ghi lại thời gian thật, và cho tài khoản khác thuê ngay. Mọi tài khoản đã đăng xuất, file mới và mục tự khởi động đã mất; file có sẵn, game và thư mục đích của junction còn nguyên; Sunshine, Tailscale và tray vẫn chạy.
+   - Trong một phiên khác, lần lượt: xóa một file có sẵn trên Desktop vào Thùng rác (phải còn và khôi phục được); kéo một file có sẵn từ Desktop sang Downloads (phải còn); kéo một thư mục cũ từ ổ khác vào Desktop (phải còn, web báo còn sót); chuyển vị trí Desktop trong Properties (web báo còn sót). Cả hai ca PC vẫn mở lại.
+   - Bật sao lưu Desktop của OneDrive rồi thuê: PC vẫn mở lại, Desktop để nguyên, các thư mục khác được dọn, web nói rõ thư mục đang đồng bộ.
    - Khởi động lại service Sunshine giữa phiên rồi kết thúc: PC vẫn phải tự dọn được. Lỗi "không đóng được (PID …)" thì tra PID đó trong Task Manager và ghi lại tên.
    - Mở lại Tailscale từ menu Start giữa phiên rồi kết thúc: dọn xong `tailscale status` vẫn online và lượt thuê sau kết nối được.
    - Để ổ HDD phụ ngủ rồi giữ máy: ghi thời gian chụp trong `agent.log`.
-   - Kết thúc phiên rồi chạm chuột tại host ngay sau 20 giây trong lúc rút mạng, cắm mạng lại: PC không được tự dọn.
-   - Lặp lại ba ca: giữ một file mới bị khóa bằng ứng dụng chạy quyền admin (PC phải ở lại "Chờ dọn", web ghi lý do, xác nhận tay được); kết thúc `pc-agent.exe` giữa lúc dọn; chủ máy xác nhận tay giữa lúc dọn rồi khách mới giữ máy ngay.
+   - Kết thúc phiên rồi chạm chuột tại host ngay sau 20 giây trong lúc rút mạng, cắm mạng lại: agent không được dọn, PC ẩn vì đang có người dùng rồi hiện lại sau 1 phút không chạm.
+   - Lặp lại ba ca: giữ một file mới bị khóa bằng ứng dụng chạy quyền admin (PC vẫn mở lại, web ghi phần còn sót); kết thúc `pc-agent.exe` giữa lúc dọn; chủ máy xác nhận tay giữa lúc dọn rồi khách mới giữ máy ngay.
    - Ghi thời gian giữ máy trước và sau khi có tự dọn: bước chụp trạng thái không được làm khách chờ thêm đáng kể.
 
 | Ca | Mã lần kết nối | Giờ client | Giờ server | Giờ host | Kết quả thực tế và bằng chứng |
@@ -43,6 +43,6 @@ Sao chép phiếu cho mỗi lần chạy. Ghi giờ UTC và độ lệch đồng
 | Chuyển sang thiết bị thứ hai | | | | | |
 | PC ẩn và hiện lại theo chuột tại host | | | | | |
 | PC tự dọn, từng launcher và trình duyệt | | | | | |
-| Tự dọn lỗi, về xác nhận tay | | | | | |
+| Tự dọn lỗi, PC vẫn mở lại | | | | | |
 
 Nếu bản build còn thiếu sự kiện hoặc cơ chế cần đo, ghi rõ bước bị chặn. Chỉ ghi đạt sau khi có kết quả thực tế. Lưu log đã lọc thông tin đăng nhập.

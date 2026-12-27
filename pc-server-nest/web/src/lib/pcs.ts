@@ -8,7 +8,7 @@ export interface Pc {
   price: number; minutes: number; enabled: boolean; agent_version: string; sunshine_version: string;
   connect_mode: string; last_seen: number; lease: { attempt: string; phase: string; until: number } | null;
   online: boolean; ready: boolean; state: string; status: string; advice: string; advice_code: string;
-  auto_clean: boolean; can_clean: boolean; clean_error: string;
+  auto_clean: boolean; can_clean: boolean; clean_error: string; clean_attempt: string;
 }
 
 export type PcGroup = 'ready' | 'renting' | 'cleaning' | 'needs_action' | 'closed' | 'offline';
@@ -75,7 +75,6 @@ export function pcReason(pc: Pc, now = Date.now(), owner = false): string {
   if (group === 'cleaning') {
     if (pc.lease?.phase === 'cleanup' && pc.advice_code === 'host_refused') return adviceText(pc);
     if (autoCleaning(pc)) return t('reason.autoCleaning');
-    if (pc.lease?.phase === 'dirty' && pc.advice_code === 'clean_failed') return t('reason.cleanFailed', { error: pc.clean_error });
     return t(pc.lease?.phase === 'cleanup' ? 'reason.cleanup' : owner ? 'reason.waitYou' : 'reason.waitOwner');
   }
   if (group === 'offline') return pc.last_seen ? t('reason.lost', { ago: ago(pc.last_seen * 1000, now) }) : t('reason.never');

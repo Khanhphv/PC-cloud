@@ -162,27 +162,7 @@ void PcCloudClient::setupTailscale(const QString& agentId, const QString& token,
         finishTailscaleSetup(agentId, tr("Vui lòng cài Tailscale cho kiến trúc Windows này rồi thử lại."));
         return;
     }
-    logActivity(tr("Đang tải bộ cài Tailscale."));
-    auto request = cloudRequest("https://pkgs.tailscale.com/stable/tailscale-setup-1.106.3-amd64.msi");
-    request.setTransferTimeout(30000);
-    auto reply = m_Nam->get(request);
-    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 bytes, qint64 total) {
-        constexpr qint64 limit = 150 * 1024 * 1024;
-        if (bytes > limit || total > limit) reply->abort();
-    });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, windows, executable, agentId]() {
-        reply->deleteLater();
-        if (reply->error() != QNetworkReply::NoError ||
-            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
-            finishTailscaleSetup(agentId, tr("Không tải được bộ cài Tailscale."));
-            return;
-        }
-        const QByteArray data = reply->readAll();
-        const auto digest = QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
-        if (digest != "e395695f0dda1d6cbf50331f497c64de67afa2033d5f23bcb80c17e5d84e8f2f") {
-            finishTailscaleSetup(agentId, tr("SHA-256 của bộ cài Tailscale không khớp."));
-            return;
-        }
+    downloadTailscaleInstaller(agentId, [this, windows, executable, agentId](const QByteArray& data) {
         auto installer = new QProcess(this);
         auto file = new QTemporaryFile(QDir::temp().filePath("pc-cloud-tailscale-XXXXXX.msi"), installer);
         if (!file->open() || file->write(data) != data.size() || !file->flush()) {
@@ -215,6 +195,38 @@ void PcCloudClient::setupTailscale(const QString& agentId, const QString& token,
 #else
     finishTailscaleSetup(agentId, tr("Bản PC Cloud này chưa hỗ trợ tự kết nối Headscale."));
 #endif
+}
+
+void PcCloudClient::downloadTailscaleInstaller(const QString& agentId, const std::function<void(const QByteArray&)>& install)
+{
+    logActivity(tr("Đang tải bộ cài Tailscale."));
+    auto request = cloudRequest("https://pkgs.tailscale.com/stable/tailscale-setup-1.106.3-amd64.msi");
+    request.setTransferTimeout(30000);
+    auto reply = m_Nam->get(request);
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 bytes, qint64 total) {
+        // Chỉ chặn phản hồi lớn bất thường, nội dung đã có SHA-256 kiểm. Bản 1.106.3 nặng 165 MiB: nâng phiên bản ghim
+        // thì xem lại trần này.
+        constexpr qint64 limit = 400 * 1024 * 1024;
+        if (bytes > limit || total > limit) reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, agentId, install]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError ||
+            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
+            qWarning() << "PcCloud: tải bộ cài Tailscale lỗi:" << reply->error()
+                       << "HTTP" << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
+                       << "dung lượng" << reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+            finishTailscaleSetup(agentId, tr("Không tải được bộ cài Tailscale."));
+            return;
+        }
+        const QByteArray data = reply->readAll();
+        const auto digest = QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
+        if (digest != "e395695f0dda1d6cbf50331f497c64de67afa2033d5f23bcb80c17e5d84e8f2f") {
+            finishTailscaleSetup(agentId, tr("SHA-256 của bộ cài Tailscale không khớp."));
+            return;
+        }
+        install(data);
+    });
 }
 
 void PcCloudClient::resumeOrJoinHeadscale(const QString& agentId, const QString& executable)

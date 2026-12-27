@@ -36,11 +36,13 @@ public:
         QTimer::singleShot(0, this, [this, status]() {
             setAttribute(QNetworkRequest::HttpStatusCodeAttribute, status);
             if (status == 0) setError(QNetworkReply::RemoteHostClosedError, "connection lost");
+            if (announcedSize) emit downloadProgress(1, announcedSize);
             setFinished(true);
             emit finished();
         });
     }
-    void abort() override {}
+    qint64 announcedSize = 0; // dung lượng server báo trước khi gửi nội dung
+    void abort() override { setError(QNetworkReply::OperationCanceledError, "aborted"); }
     qint64 bytesAvailable() const override { return m_Data.size() + QNetworkReply::bytesAvailable(); }
     qint64 readData(char* dest, qint64 max) override
     {
@@ -61,6 +63,7 @@ public:
     QList<QUrl> urls;
     QList<Operation> operations;
     QHash<QString, QPair<int, QByteArray>> responses;
+    qint64 announcedSize = 0;
 protected:
     QNetworkReply* createRequest(Operation operation, const QNetworkRequest& request, QIODevice* body) override
     {
@@ -69,7 +72,9 @@ protected:
         tokens.append(request.rawHeader("Authorization"));
         urls.append(request.url());
         const auto response = responses.value(request.url().path());
-        return new MockReply(request, this, response.first, response.second);
+        auto reply = new MockReply(request, this, response.first, response.second);
+        reply->announcedSize = announcedSize;
+        return reply;
     }
 };
 
@@ -476,6 +481,8 @@ private slots:
     void headscaleResumeHasNoFlags();
     void headscaleOnlineNeedsRunningAndAccepted();
     void rentedHostIsProbedAgainAfterATimeout();
+    void tailscaleInstallerDownload_data();
+    void tailscaleInstallerDownload();
     void headscaleKeyRequest();
 
     void lostEnrollmentResponse()
@@ -1032,6 +1039,35 @@ void TestPcCloudEndpoint::rentedHostIsProbedAgainAfterATimeout()
     // PC khác trong danh sách vẫn chờ 15 giây.
     QVERIFY(!pcCloudProbeDue(start, start + 14999, false));
     QVERIFY(pcCloudProbeDue(start, start + 15000, false));
+}
+
+// Lỗi 2026-12-26: trần tải 150 MiB nhỏ hơn bộ cài đang ghim, nên máy chưa có Tailscale không bao giờ thuê được.
+void TestPcCloudEndpoint::tailscaleInstallerDownload_data()
+{
+    QTest::addColumn<qint64>("size");
+    QTest::addColumn<int>("status");
+    QTest::addColumn<QString>("error");
+    // Nội dung giả nên dừng ở bước kiểm SHA-256, tức là đã tải xong.
+    QTest::newRow("đúng dung lượng bản 1.106.3") << qint64(172763648) << 200 << "SHA-256";
+    QTest::newRow("lớn bất thường") << qint64(2) * 1024 * 1024 * 1024 << 200 << "Không tải được";
+    QTest::newRow("server lỗi") << qint64(0) << 503 << "Không tải được";
+}
+
+void TestPcCloudEndpoint::tailscaleInstallerDownload()
+{
+    QFETCH(qint64, size);
+    QFETCH(int, status);
+    QFETCH(QString, error);
+    MockNetwork network;
+    network.announcedSize = size;
+    PcCloudClient client(nullptr, &network);
+    QSignalSpy finished(&client, &PcCloudClient::tailscaleSetupFinished);
+    bool installed = false;
+    network.responses.insert("/stable/tailscale-setup-1.106.3-amd64.msi", {status, "không phải bộ cài"});
+    client.downloadTailscaleInstaller("host", [&installed](const QByteArray&) { installed = true; });
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY2(finished.first().at(1).toString().contains(error), qPrintable(finished.first().at(1).toString()));
+    QVERIFY(!installed);
 }
 
 void TestPcCloudEndpoint::headscaleKeyRequest()
