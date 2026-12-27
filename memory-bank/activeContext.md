@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (`AGENTS.md` § Memory bank, quy tắc 5). Lịch sử: `decisions-log.md`; bản cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-27 (Claude: PR 54 đã merge; nhánh `fix/tailscale-install` xong code; app mới nhất `pc-client-v0.4.4`, agent mới nhất `pc-agent-v0.5.9`).
+Cập nhật lần cuối: 2026-12-27 (Claude: PR 54, 55 đã merge và phát hành; app mới nhất `pc-client-v0.4.5`, agent mới nhất `pc-agent-v0.5.9`).
 
 ## Trọng tâm hiện tại
 
@@ -44,9 +44,9 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
-- **App cài Tailscale lỗi 1619, tải sẵn ở nền (2026-12-27, Claude), nhánh `fix/tailscale-install`:** xong code, Qt Test và IT mạng pass. Còn: push, CI Windows (bài `tests/install` cài thật), merge, phát hành app.
-- **App lấy dữ liệu từ server và cache (2026-12-27, Claude), PR 54:** đã merge `main`. Còn: xác nhận production chạy bản này rồi mới phát hành app và agent; thử trên Windows (`docs/unverified-on-windows.md`). Sau khi phát hành app thì không quay server về trước bản này (`pc-server-nest/deploy/ec2/README.md`).
-- **Điều khoản 1.2 (2026-12-27, Claude), nhánh `docs/terms-1.2`:** xong nội dung ba ngôn ngữ, Node 241 test pass. Còn: báo trước 7 ngày trên Discord, merge đúng ngày áp dụng 2027-01-03 (báo muộn hơn thì lùi ngày), rồi mới gắn tag `pc-agent-v0.5.10`.
+- **App cài Tailscale lỗi 1619, tải sẵn ở nền (2026-12-27, Claude), PR 55:** đã merge, CI Windows xanh, đã phát hành trong `pc-client-v0.4.5`. Còn: thử trên máy Windows chưa có Tailscale (`docs/unverified-on-windows.md`).
+- **App lấy dữ liệu từ server và cache (2026-12-27, Claude), PR 54:** đã merge, production đã chạy, app đã phát hành trong `pc-client-v0.4.5`. Còn: phát hành agent (chờ điều khoản 1.2), thử trên Windows (`docs/unverified-on-windows.md`). **Từ giờ không quay server về trước bản này** (`pc-server-nest/deploy/ec2/README.md`).
+- **Điều khoản 1.2 (2026-12-27, Claude), PR 53:** đã merge 2026-12-27, sớm hơn ngày áp dụng 2027-01-03, nên production đang phát bản 1.2 và app bắt đồng ý ngay. Còn: báo trên Discord (báo muộn hơn 7 ngày thì lùi ngày áp dụng); tới ngày áp dụng mới gắn tag `pc-agent-v0.5.10`.
 - **Máy chưa có Tailscale không thuê được, PC không tự dọn khi Edge chạy, PC kẹt sau phiên vì dọn lỗi (2026-12-27, Claude), nhánh `fix/renter-connect`, PR 51:** xong code. PR có đổi server: merge là lên production. Đã merge, phần app đã phát hành trong `pc-client-v0.4.4`. Còn: phát hành agent, thử trên Windows (`docs/unverified-on-windows.md`). Trước khi phát hành agent: điều khoản 1.2 chưa áp dụng, mà bản này làm việc xóa dữ liệu trình duyệt thật sự chạy trên máy có trình duyệt mở sẵn.
 - **Trang Cập nhật hiện tình trạng phiên bản (2026-12-26, Claude), PR 52:** đã merge. Bảng app chỉ đầy dần khi từng máy mở lại app; xem bảng này trước khi đặt bản app tối thiểu.
 - **PC tự dọn sau phiên (2026-12-26, Claude), nhánh `feat/auto-clean`:** xong code agent, server, web, tray; review Opus 2 lượt, đã sửa hết lỗi (lượt 2 chưa được soát lại). Chưa commit. Chờ người dùng quyết: lượt giữ máy đã ghép nối mà chưa lên hình có tự dọn không (hiện là có). Còn: push để có CI Windows, merge (server tự lên production), nghiệm thu bước 8 `docs/pilot-windows-run.md`, chốt ngày áp dụng điều khoản 1.2 (`docs/terms-1.2-draft.md`). **Không gắn tag phát hành agent trước khi điều khoản 1.2 áp dụng.**
