@@ -13,6 +13,19 @@ export interface ReleaseSource {
   verified(component: Component, value: unknown): Release;
 }
 
+// Link /download/* của một component đang trỏ tới đâu. from 'file': RELEASE_CATALOG ghi đè GitHub.
+export interface DownloadStatus { url: string; version: string; tag: string; from: 'github' | 'file' | '' }
+export interface SourceStatus {
+  repo: string;
+  // Lần cuối đọc được danh sách release (Unix mili giây, 0 là chưa đọc được lần nào).
+  checked_at: number;
+  // Lỗi của lần đọc gần nhất; rỗng là đọc được.
+  error: string;
+  // Tag mới hơn bản đang dùng nhưng bị bỏ qua, kèm lý do.
+  skipped: string[];
+  downloads: Record<Component, DownloadStatus>;
+}
+
 export const releasePollMs = 10 * 60_000;
 
 // Nguồn bản phát hành: GitHub Releases của PC_CLOUD_RELEASE_REPO (đọc lại 10 phút/lần), file
@@ -23,6 +36,9 @@ export class ReleaseCatalog implements ReleaseSource, OnModuleInit, OnModuleDest
   private readonly logger = new Logger('ReleaseCatalog');
   private published: Published = {};
   private timer?: NodeJS.Timeout;
+  private checkedAt = 0;
+  private error = '';
+  private skipped: string[] = [];
 
   constructor(private readonly settings: Settings) {
     const { releaseCatalog, releaseRepo } = settings.options;
@@ -59,8 +75,12 @@ export class ReleaseCatalog implements ReleaseSource, OnModuleInit, OnModuleDest
         if (next && next.tag !== this.published[component]?.tag) this.logger.log(`bản phát hành mới: ${next.tag}`);
       }
       this.published = published;
+      this.checkedAt = Date.now();
+      this.error = '';
+      this.skipped = errors;
       for (const error of errors) this.logger.warn(`bỏ qua bản phát hành ${error}`);
     } catch (error) {
+      this.error = (error as Error).message;
       this.logger.warn(`không đọc được GitHub Releases: ${(error as Error).message}`);
     }
   }
@@ -74,6 +94,22 @@ export class ReleaseCatalog implements ReleaseSource, OnModuleInit, OnModuleDest
     } catch {
       return published;
     }
+  }
+
+  // status: cho trang quản trị, để biết link tải có đang theo bản mới nhất không mà không phải xem log.
+  status(): SourceStatus {
+    return {
+      repo: this.settings.options.releaseRepo ?? '', checked_at: this.checkedAt, error: this.error, skipped: this.skipped,
+      downloads: { client: this.downloadStatus('client'), agent: this.downloadStatus('agent') },
+    };
+  }
+
+  private downloadStatus(component: Component): DownloadStatus {
+    const url = this.download(component) ?? '';
+    const published = this.published[component];
+    if (url && url === published?.download) return { url, version: published.release.version, tag: published.tag, from: 'github' };
+    // download() chỉ trả link khác GitHub khi file ghi đè đọc được.
+    return url ? { url, version: this.fromFile(component)?.version ?? '', tag: '', from: 'file' } : { url, version: '', tag: '', from: '' };
   }
 
   lookup(component: Component): Release | undefined {

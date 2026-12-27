@@ -88,6 +88,15 @@ test('release catalog follows the newest signed GitHub release of each component
   await catalog.refresh();
   assert.equal(catalog.lookup('agent')?.version, '0.10.0');
 
+  // Trang quản trị thấy link đang trỏ đâu và tag nào bị bỏ qua.
+  const status = catalog.status();
+  assert.equal(status.repo, repo);
+  assert.ok(status.checked_at > Date.now() - 60_000);
+  assert.equal(status.error, '');
+  assert.deepEqual(status.downloads.agent, { url: assetBase(agent.tag) + 'PCCloudAgentSetup.cmd', version: '0.10.0', tag: agent.tag, from: 'github' });
+  assert.equal(status.downloads.client.tag, 'pc-client-v0.5.0');
+  assert.deepEqual(status.skipped, ['pc-agent-v0.12.0: descriptor khác phiên bản của tag', 'pc-agent-v0.11.0: invalid release signature']);
+
   // Nhiều prerelease main-build đẩy tag pc-* sang trang sau: catalog mới (sau restart) vẫn thấy.
   for (let i = 0; i < 150; i++) github.releases.unshift({ tag_name: `main-build-${i}`, draft: false, prerelease: true, assets: [] });
   const restarted = new ReleaseCatalog(new Settings('api', ':memory:', '', {}, false, {
@@ -103,6 +112,25 @@ test('release catalog follows the newest signed GitHub release of each component
   }));
   await broken.refresh();
   assert.equal(broken.lookup('agent'), undefined);
+  assert.match(broken.status().error, /không hợp lệ/);
+  assert.equal(broken.status().checked_at, 0);
+  assert.deepEqual(broken.status().downloads.agent, { url: '', version: '', tag: '', from: '' });
+
+  // GitHub lỗi sau khi đã đọc được: link giữ nguyên, lỗi hiện ra, đọc lại được thì hết lỗi.
+  let down = false;
+  const flaky = new ReleaseCatalog(new Settings('api', ':memory:', '', {}, false, {
+    updateKey, releaseRepo: repo, releaseFetch: async (url) => down ? { ok: false, status: 403, text: async () => '' } : github.fetch(url),
+  }));
+  await flaky.refresh();
+  const checked = flaky.status().checked_at;
+  down = true;
+  await flaky.refresh();
+  assert.match(flaky.status().error, /403/);
+  assert.equal(flaky.status().checked_at, checked);
+  assert.equal(flaky.status().downloads.agent.version, '0.10.0');
+  down = false;
+  await flaky.refresh();
+  assert.equal(flaky.status().error, '');
 
   assert.throws(() => new ReleaseCatalog(new Settings('api', ':memory:', '', {}, false, { releaseRepo: 'bad repo', updateKey })), /owner\/repo/);
   assert.throws(() => new ReleaseCatalog(new Settings('api', ':memory:', '', {}, false, { releaseRepo: repo })), /PC_CLOUD_UPDATE_KEY/);
@@ -123,7 +151,12 @@ test('RELEASE_CATALOG file overrides GitHub per component', async (t) => {
   await catalog.refresh();
   assert.deepEqual(catalog.lookup('client'), pinned);
   assert.equal(catalog.download('client'), pinned.url);
+  assert.deepEqual(catalog.status().downloads.client, { url: pinned.url, version: '0.2.0', tag: '', from: 'file' });
   assert.equal(catalog.lookup('agent')?.url, agent.binary);
+  // File hỏng: link lùi về GitHub, trang quản trị vẫn mở được.
+  writeFileSync(file, '{hỏng');
+  assert.equal(catalog.status().downloads.client.from, 'github');
+  assert.equal(catalog.status().downloads.client.version, '0.3.0');
 });
 
 test('download links redirect to the newest verified installer', async (t) => {

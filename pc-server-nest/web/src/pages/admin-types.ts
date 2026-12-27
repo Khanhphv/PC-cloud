@@ -31,4 +31,12 @@ export interface CrashReport { id: number; device_id: string; name: string; vers
 export interface CrashPage { source: 'agent' | 'client'; title: string; items: CrashReport[]; next: number | null }
 export interface ReleaseInfo { version: string; minimum: string; catalog_error?: boolean }
 export interface UpdateHost { id: string; hostname: string; version: string; can_update: boolean; online: boolean; target: string; status: string; detail: string }
-export interface UpdateStatus { client: ReleaseInfo; agent: ReleaseInfo; hosts: UpdateHost[] }
+// version null: chưa mở lại app từ khi server ghi phiên bản; '': app không gửi.
+export interface AppDevice { id: string; name: string; version: string | null; last_seen: number }
+export interface DownloadInfo { url: string; version: string; tag: string; from: 'github' | 'file' | '' }
+export interface ReleaseSource { repo: string; checked_at: number; error: string; skipped: string[]; downloads: Record<'client' | 'agent', DownloadInfo> }
+export interface UpdateStatus {
+  client: ReleaseInfo; agent: ReleaseInfo; hosts: UpdateHost[];
+  // items: mới dùng nhất trước, có trần; more: còn máy không trả về.
+  apps: { items: AppDevice[]; more: boolean }; source: ReleaseSource;
+}

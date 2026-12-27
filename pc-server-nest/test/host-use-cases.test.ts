@@ -185,6 +185,46 @@ test('revoking a grant while Headscale issues a key prevents returning that key'
   assert.deepEqual(await issue.execute('host', 'Bearer ' + 'ab'.repeat(32)), { status: 'denied' });
 });
 
+test('enrollment records the app version without ever refusing a device for it', (t) => {
+  const settings = new Settings('api', ':memory:');
+  const database = new Database(settings);
+  t.after(() => database.onApplicationShutdown());
+  const enroll = new EnrollClientDevice(new HostsSqlite(database, settings));
+  const client = '00000000-0000-4000-8000-000000000001';
+  const open = (version?: string, token = 'ab') => enroll.execute({
+    peer: 'p', body: { client_id: client, name: 'Player' }, bodySize: 80, authorization: 'Bearer ' + token.repeat(32), version,
+  });
+  const stored = () => database.connection.prepare('SELECT app_version FROM clients WHERE client_id=?').get(client)?.app_version;
+  assert.equal(open('0.4.2'), 'enrolled');
+  assert.equal(stored(), '0.4.2');
+  assert.equal(open('0.4.3'), 'enrolled');
+  assert.equal(stored(), '0.4.3', 'mở lại sau khi cập nhật');
+  assert.equal(open('9.9.9', 'cd'), 'denied');
+  assert.equal(stored(), '0.4.3', 'token khác không ghi đè được');
+  for (const version of [undefined, 'dev', '1.2.3<script>', 'x'.repeat(5000)]) {
+    assert.equal(open(version), 'enrolled');
+    assert.equal(stored(), '');
+  }
+});
+
+test('SQLite adds the app version column to a production database once', (t) => {
+  const settings = new Settings('api', ':memory:');
+  const database = new Database(settings);
+  t.after(() => database.onApplicationShutdown());
+  const db = database.connection;
+  db.exec(pairingSchemaV1 + 'ALTER TABLE pair_attempts ADD COLUMN moonlight_result TEXT; PRAGMA user_version=2');
+  const digest = deviceTokenHash('Bearer ' + 'ab'.repeat(32))!;
+  // Câu enroll của bản server trước: phải còn chạy được sau khi thêm cột, để quay lại bản cũ được.
+  const previous = () => db.prepare(`INSERT INTO clients(client_id,name,token_hash,created_at,last_seen) VALUES('client','Player',?,0,0)
+    ON CONFLICT(client_id) DO UPDATE SET last_seen=1`).run(digest).changes;
+  assert.equal(previous(), 1);
+  assert.equal(new HostsSqlite(database, settings).enroll('client', 'Player', digest, '0.4.3'), true);
+  new HostsSqlite(database, settings);
+  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 2, 'bản trước chỉ nhận 2');
+  assert.equal(previous(), 1);
+  assert.equal(db.prepare('SELECT app_version FROM clients').get()?.app_version, '0.4.3');
+});
+
 test('SQLite migrates Go pairing schema v1 and keeps enrolled clients and grants', (t) => {
   const settings = new Settings('api', ':memory:');
   const database = new Database(settings);
@@ -206,6 +246,7 @@ test('SQLite migrates Go pairing schema v1 and keeps enrolled clients and grants
   assert.equal(hosts.deviceId(digest), 'client');
   assert.equal(hosts.hostMode('client', 'agent'), 'tailscale');
   assert.equal(db.prepare('SELECT moonlight_result FROM pair_attempts').get()?.moonlight_result, null);
+  assert.equal(db.prepare('SELECT app_version FROM clients').get()?.app_version, null, 'thiết bị cũ: chưa biết phiên bản');
   assert.equal(new HostsSqlite(database, settings).hostMode('client', 'agent'), 'tailscale');
 });
 

@@ -139,5 +139,22 @@ export const schemas: Record<string, Schema> = {
     sunshine: any('Trạng thái Sunshine agent gửi lên (host.status)'), firewall: any('Trạng thái Windows Firewall agent gửi lên'), checked_at: str('Giờ UTC'), detail: any(), hint: str('Hướng dẫn cho người dùng'),
   }),
   PairInput: obj({ pin: str('4 chữ số hiện trên Moonlight', { pattern: '^[0-9]{4}$' }), name: str('Tối đa 255 byte') }, ['name']),
-  UpdateStatus: obj({ client: ref('Release'), agent: ref('Release'), hosts: list(ref('UpdateHost')) }),
+  Download: obj({
+    url: str('Link /download/* đang trỏ tới; rỗng là chưa tải được'), version: str(), tag: str('Tag GitHub; rỗng khi lấy từ RELEASE_CATALOG'),
+    from: choice(['github', 'file', '']),
+  }),
+  UpdateStatus: obj({
+    client: ref('Release'), agent: ref('Release'), hosts: list(ref('UpdateHost')),
+    apps: obj({
+      items: list(obj({
+        id: str(), name: str('Tên máy'), last_seen: sec('Lần mở app gần nhất'),
+        version: nullable(str('null: chưa mở lại app từ khi server ghi phiên bản; rỗng: app không gửi')),
+      })),
+      more: bool('Còn máy cũ hơn không trả về'),
+    }),
+    source: obj({
+      repo: str('Rỗng khi không đọc GitHub'), checked_at: ms('Lần cuối đọc được GitHub Releases'), error: str('Lỗi của lần đọc gần nhất'),
+      skipped: list(str('Tag bị bỏ qua, kèm lý do')), downloads: obj({ client: ref('Download'), agent: ref('Download') }),
+    }),
+  }),
 };

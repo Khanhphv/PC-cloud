@@ -24,6 +24,11 @@ export class HostsSqlite implements ClientDeviceStore, HostAccessStore, HostStat
       } else if (version !== 2) {
         throw new Error('Unsupported SQLite schema version ' + version);
       }
+      // clients.app_version: bản app ở lần mở gần nhất; NULL là chưa mở lại từ khi có cột này. Không tăng
+      // user_version: bản server trước gặp số lạ là không khởi động được, mất đường quay lại.
+      const columns = this.db.prepare('PRAGMA table_info(clients)').all();
+      if (!columns.some((column) => column.name === 'app_version')) this.db.exec('ALTER TABLE clients ADD COLUMN app_version TEXT');
+      this.db.exec('CREATE INDEX IF NOT EXISTS idx_clients_seen ON clients(last_seen)');
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
@@ -31,14 +36,14 @@ export class HostsSqlite implements ClientDeviceStore, HostAccessStore, HostStat
     }
   }
 
-  enroll(id: string, name: string, tokenHash: Buffer): boolean {
+  enroll(id: string, name: string, tokenHash: Buffer, version: string): boolean {
     const { changes } = this.db.prepare(`
-      INSERT INTO clients(client_id,name,token_hash,created_at,last_seen)
-      VALUES(?,?,?,unixepoch(),unixepoch())
-      ON CONFLICT(client_id) DO UPDATE SET last_seen=excluded.last_seen
+      INSERT INTO clients(client_id,name,token_hash,created_at,last_seen,app_version)
+      VALUES(?,?,?,unixepoch(),unixepoch(),?)
+      ON CONFLICT(client_id) DO UPDATE SET last_seen=excluded.last_seen,app_version=excluded.app_version
       WHERE clients.token_hash=excluded.token_hash AND clients.revoked_at IS NULL
       ON CONFLICT(token_hash) DO NOTHING
-    `).run(id, name, tokenHash);
+    `).run(id, name, tokenHash, version);
     return changes === 1;
   }
 

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { releaseVersion } from '../updates/version-policy';
 
 export const deviceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -8,7 +9,8 @@ export function deviceTokenHash(authorization: string | undefined): Buffer | und
 }
 
 export interface ClientDeviceStore {
-  enroll(id: string, name: string, tokenHash: Buffer): boolean;
+  // version: bản app đang chạy, rỗng khi app không gửi hoặc gửi sai dạng.
+  enroll(id: string, name: string, tokenHash: Buffer, version: string): boolean;
 }
 
 export class EnrollClientDevice {
@@ -22,6 +24,7 @@ export class EnrollClientDevice {
     body: { client_id?: unknown; name?: unknown } | undefined;
     bodySize: number;
     authorization: string | undefined;
+    version?: string;
   }) {
     const minute = Math.floor(Date.now() / 60_000);
     if (minute !== this.minute) {
@@ -38,6 +41,8 @@ export class EnrollClientDevice {
     if (!digest || input.bodySize > 2048 ||
         typeof id !== 'string' || !deviceIdPattern.test(id) ||
         typeof name !== 'string' || Buffer.byteLength(name) > 255) return 'invalid';
-    return this.devices.enroll(id, name, digest) ? 'enrolled' : 'denied';
+    // Phiên bản chỉ để quản trị xem: sai dạng thì bỏ qua, không từ chối thiết bị.
+    const version = input.version && releaseVersion.test(input.version) ? input.version : '';
+    return this.devices.enroll(id, name, digest, version) ? 'enrolled' : 'denied';
   }
 }
