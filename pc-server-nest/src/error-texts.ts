@@ -35,6 +35,41 @@ export const errorTexts = {
   pc_offline: ['PC đang offline', 'This PC is offline', '该主机处于离线状态'],
   command_failed: ['Không gửi được lệnh', 'Could not send the command', '命令发送失败'],
 
+  // Lỗi khi giữ máy trong app: app hiện nguyên câu theo X-PC-Lang nó gửi (pc-client/app/backend/pilotapi.cpp).
+  minutes_invalid: ['Thời lượng này không còn. Hãy chọn lại.', 'This duration is no longer offered. Please choose again.', '该时长已不可选，请重新选择。'],
+  balance_low: [
+    'Ví không đủ tiền cho thời lượng này. Nạp thêm hoặc chọn ngắn hơn.',
+    'Your wallet does not have enough for this duration. Top up or choose a shorter one.', '钱包余额不足以支付该时长，请充值或选择更短的时长。',
+  ],
+  price_changed: [
+    'Giá của máy vừa đổi. Hãy xem lại giá rồi chọn lại.', 'The price of this PC just changed. Check it and choose again.', '该主机的价格刚刚变更，请确认价格后重新选择。',
+  ],
+  paid_unavailable: [
+    'Máy này hiện không thuê trả tiền được. Hãy chọn máy khác.', 'This PC cannot be rented right now. Please choose another one.', '该主机目前无法付费租用，请选择其他主机。',
+  ],
+  session_active: ['Bạn đang có một phiên khác.', 'You already have another session.', '你已有另一个会话。'],
+  trial_left: [
+    'Bạn còn lượt miễn phí ở máy này, hãy dùng lượt đó trước.', 'You still have a free trial on this PC. Use it first.', '你在该主机上还有免费试用，请先使用。',
+  ],
+  cleanup_limit: [
+    'Bạn vừa giữ 2 máy mà chưa chơi. Hãy đợi chủ máy dọn xong rồi thuê máy khác.',
+    'You reserved 2 PCs without playing. Wait until their owners finish cleaning up, then rent another one.',
+    '你刚预留了 2 台主机但未使用，请等待机主清理完成后再租用其他主机。',
+  ],
+  trial_waiting: [
+    'Lượt miễn phí tạm chưa dùng được, sẽ mở lại sau.', 'Your free trial is on hold for now and will be available again later.', '免费试用暂时不可用，稍后会恢复。',
+  ],
+  pc_closed: ['Chủ máy vừa tắt cho thuê. Hãy chọn máy khác.', 'The owner just closed this PC for renting. Please choose another one.', '机主刚刚关闭了出租，请选择其他主机。'],
+  pc_cleaning: ['Máy đang chờ dọn sau phiên trước. Hãy chọn máy khác.', 'This PC is waiting for cleanup after the last session. Please choose another one.', '该主机正在等待上次会话后的清理，请选择其他主机。'],
+  other_pc_reserved: ['Bạn đang giữ một máy khác.', 'You are already holding another PC.', '你正在占用另一台主机。'],
+  pc_not_ready: ['Máy vừa mất kết nối. Hãy chọn máy khác hoặc thử lại sau vài phút.', 'This PC just went offline. Choose another one or try again in a few minutes.', '该主机刚刚断开连接，请选择其他主机或几分钟后重试。'],
+  pc_taken: ['Máy vừa có người khác giữ. Hãy chọn máy khác.', 'Someone else just took this PC. Please choose another one.', '该主机刚被其他人占用，请选择其他主机。'],
+  pc_owner_active: [
+    'Chủ máy đang dùng PC này. Hãy chọn máy khác hoặc thử lại sau vài phút.', 'The owner is using this PC. Choose another one or try again in a few minutes.', '机主正在使用该主机，请选择其他主机或几分钟后重试。',
+  ],
+  session_elsewhere: ['Phiên đang ở thiết bị khác.', 'The session is on another device.', '会话正在其他设备上进行。'],
+  session_other_account: ['Phiên này của tài khoản khác.', 'This session belongs to another account.', '该会话属于其他账号。'],
+
   payments_paused: ['Đang tạm ngừng nạp tiền', 'Top-ups are paused for now', '充值功能暂停使用'],
   topup_invalid: ['Số tiền nạp không hợp lệ', 'The top-up amount is not valid', '充值金额无效'],
   qr_failed: [

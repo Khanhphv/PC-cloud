@@ -4,6 +4,8 @@ import { Settings } from '../settings';
 
 export const minTopup = 10_000;
 export const maxTopup = 20_000_000;
+// Các mức gợi ý trong hộp nạp tiền của app và web.
+export const suggestedTopups = [50_000, 100_000, 200_000, 500_000];
 const maxImageBytes = 512 * 1024;
 const maxCached = 200;
 const pngHeader = Buffer.from('89504e470d0a1a0a', 'hex');

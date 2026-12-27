@@ -11,7 +11,7 @@ import { WebAuth } from '../web/web-auth';
 import { BankTransactions } from './bank-transactions';
 import type { PaymentSettings } from './payment-settings';
 import { fromWebhook, validSignature } from './sepay';
-import { maxTopup, minTopup, TopupQr } from './topup-qr';
+import { maxTopup, minTopup, suggestedTopups, TopupQr } from './topup-qr';
 import { Wallet } from './wallet';
 
 // Nạp tiền vào ví. Tắt PC_CLOUD_PAYMENTS thì mọi route ở đây trả 404.
@@ -57,7 +57,7 @@ export class PaymentsController {
   topup(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
     reply(response, () => {
       const { bank, account, accountName } = this.enabled(request);
-      return { bank, account, account_name: accountName, code: this.wallet.code(this.payer(request)), min: minTopup, max: maxTopup };
+      return { bank, account, account_name: accountName, code: this.wallet.code(this.payer(request)), min: minTopup, max: maxTopup, suggested: suggestedTopups };
     });
   }
 
