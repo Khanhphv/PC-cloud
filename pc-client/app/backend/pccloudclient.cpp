@@ -11,7 +11,10 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QTemporaryFile>
+#include <memory>
 #include <utility>
 
 #include <QEventLoop>
@@ -80,6 +83,7 @@ PcCloudClient::PcCloudClient(QObject* parent, QNetworkAccessManager* network)
     : QObject(parent)
 {
     m_Nam = network ? network : new QNetworkAccessManager(this);
+    m_TailscaleFolder = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/tailscale-setup";
 }
 
 // queueLogLine()/shipLogs() (log tập trung, giai đoạn dev — xem CLAUDE.md) định nghĩa ở
@@ -159,71 +163,117 @@ void PcCloudClient::setupTailscale(const QString& agentId, const QString& token,
         finishTailscaleSetup(agentId, tr("Vui lòng cài Tailscale cho kiến trúc Windows này rồi thử lại."));
         return;
     }
-    downloadTailscaleInstaller(agentId, [this, windows, executable, agentId](const QByteArray& data) {
-        auto installer = new QProcess(this);
-        auto file = new QTemporaryFile(QDir::temp().filePath("pc-cloud-tailscale-XXXXXX.msi"), installer);
-        if (!file->open() || file->write(data) != data.size() || !file->flush()) {
-            installer->deleteLater();
-            finishTailscaleSetup(agentId, tr("Không lưu được bộ cài Tailscale."));
-            return;
-        }
-        file->close();
-        connect(installer, &QProcess::errorOccurred, this, [this, installer, agentId](QProcess::ProcessError error) {
-            if (error != QProcess::FailedToStart) return;
-            installer->deleteLater();
-            finishTailscaleSetup(agentId, tr("Không khởi động được Windows Installer."));
-        });
-        connect(installer, &QProcess::finished, this, [this, installer, executable, agentId](int code, QProcess::ExitStatus status) {
-            installer->deleteLater();
-            if (status == QProcess::NormalExit && code == 0 && QFileInfo(executable).isFile()) {
-                if (m_TailscaleInstallOnly) finishTailscaleSetup(agentId, {});
-                else resumeOrJoinHeadscale(agentId, executable);
-                return;
-            }
-            finishTailscaleSetup(agentId, code == 3010 ? tr("Hãy khởi động lại Windows rồi thiết lập Tailscale.")
-                                     : tr("Cài Tailscale chưa hoàn tất (mã %1).").arg(code));
-        });
-        // /passive: chỉ thanh tiến trình, không trình hướng dẫn; Windows vẫn hỏi quyền (UAC) vì
-        // MSI cài cho cả máy (app đã báo trước bằng hộp thoại tiếng Việt).
-        logActivity(tr("Đang cài Tailscale. Hãy bấm Yes khi Windows hỏi quyền."));
-        installer->start(QDir(windows).filePath("System32/msiexec.exe"),
-                         {"/i", QDir::toNativeSeparators(file->fileName()), "/passive", "/norestart"});
+    fetchTailscaleInstaller([this, agentId, executable](const QString& package, const QString& error) {
+        if (error.isEmpty()) runTailscaleInstaller(agentId, executable, package);
+        else finishTailscaleSetup(agentId, error);
     });
 #else
     finishTailscaleSetup(agentId, tr("Bản PC Cloud này chưa hỗ trợ tự kết nối Headscale."));
 #endif
 }
 
-void PcCloudClient::downloadTailscaleInstaller(const QString& agentId, const std::function<void(const QByteArray&)>& install)
+void PcCloudClient::prefetchTailscale()
 {
+    if (!tailscaleSetupAvailable() || QSysInfo::currentCpuArchitecture() != "x86_64") return;
+    if (tailscaleInstalled()) QDir(m_TailscaleFolder).removeRecursively(); // không cần giữ bộ cài nữa
+    else fetchTailscaleInstaller({});
+}
+
+void PcCloudClient::fetchTailscaleInstaller(const std::function<void(const QString&, const QString&)>& ready)
+{
+    if (ready) m_TailscaleWaiting.append(ready);
+    if (m_TailscaleDownloading) return;
+    const auto path = QDir(m_TailscaleFolder).filePath(PC_CLOUD_TAILSCALE_MSI);
+    if (pcCloudFileMatches(path, m_TailscaleSha256)) {
+        tailscaleInstallerReady(path, {});
+        return;
+    }
+    // Không dùng QTemporaryFile: close() của nó không đóng file thật, app vẫn giữ quyền ghi nên msiexec không mở được
+    // (mã 1619). QSaveFile đóng hẳn khi commit().
+    auto file = std::make_shared<QSaveFile>(path);
+    if (!QDir().mkpath(m_TailscaleFolder) || !file->open(QIODevice::WriteOnly)) {
+        tailscaleInstallerReady({}, tr("Không lưu được bộ cài Tailscale."));
+        return;
+    }
+    m_TailscaleDownloading = true;
     logActivity(tr("Đang tải bộ cài Tailscale."));
-    auto request = cloudRequest("https://pkgs.tailscale.com/stable/tailscale-setup-1.106.3-amd64.msi");
+    auto request = cloudRequest("https://pkgs.tailscale.com/stable/" PC_CLOUD_TAILSCALE_MSI);
     request.setTransferTimeout(30000);
     auto reply = m_Nam->get(request);
+    auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
+    const auto save = [reply, file, hash]() {
+        const auto data = reply->readAll();
+        hash->addData(data);
+        return file->write(data) == data.size();
+    };
+    connect(reply, &QNetworkReply::readyRead, this, [reply, save]() {
+        if (!save()) reply->abort();
+    });
     connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 bytes, qint64 total) {
         // Chỉ chặn phản hồi lớn bất thường, nội dung đã có SHA-256 kiểm. Bản 1.106.3 nặng 165 MiB: nâng phiên bản ghim
         // thì xem lại trần này.
         constexpr qint64 limit = 400 * 1024 * 1024;
         if (bytes > limit || total > limit) reply->abort();
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, agentId, install]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, file, hash, save, path]() {
         reply->deleteLater();
+        m_TailscaleDownloading = false;
+        if (file->error() != QFileDevice::NoError) {
+            tailscaleInstallerReady({}, tr("Không lưu được bộ cài Tailscale."));
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError ||
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
             qWarning() << "PcCloud: tải bộ cài Tailscale lỗi:" << reply->error()
                        << "HTTP" << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
                        << "dung lượng" << reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
-            finishTailscaleSetup(agentId, tr("Không tải được bộ cài Tailscale."));
+            tailscaleInstallerReady({}, tr("Không tải được bộ cài Tailscale."));
             return;
         }
-        const QByteArray data = reply->readAll();
-        const auto digest = QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
-        if (digest != "e395695f0dda1d6cbf50331f497c64de67afa2033d5f23bcb80c17e5d84e8f2f") {
-            finishTailscaleSetup(agentId, tr("SHA-256 của bộ cài Tailscale không khớp."));
+        const bool saved = save();
+        if (hash->result().toHex() != m_TailscaleSha256) {
+            tailscaleInstallerReady({}, tr("SHA-256 của bộ cài Tailscale không khớp."));
             return;
         }
-        install(data);
+        if (saved && file->commit()) tailscaleInstallerReady(path, {});
+        else tailscaleInstallerReady({}, tr("Không lưu được bộ cài Tailscale."));
     });
+}
+
+void PcCloudClient::tailscaleInstallerReady(const QString& package, const QString& error)
+{
+    logActivity(error.isEmpty() ? tr("Đã có bộ cài Tailscale.") : error);
+    const auto waiting = std::exchange(m_TailscaleWaiting, {});
+    for (const auto& ready : waiting) ready(package, error);
+}
+
+void PcCloudClient::runTailscaleInstaller(const QString& agentId, const QString& executable, const QString& package)
+{
+    // Tên không khớp "PCCloud-*.log" để không bị dọn chung với log app (main.cpp).
+    const auto log = QDir::toNativeSeparators(QDir::temp().filePath("PCCloudTailscale.log"));
+    auto installer = new QProcess(this);
+    connect(installer, &QProcess::errorOccurred, this, [this, installer, agentId](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return;
+        installer->deleteLater();
+        finishTailscaleSetup(agentId, tr("Không khởi động được Windows Installer."));
+    });
+    connect(installer, &QProcess::finished, this, [this, installer, executable, agentId, log](int code, QProcess::ExitStatus status) {
+        installer->deleteLater();
+        if (status == QProcess::NormalExit && code == 0 && QFileInfo(executable).isFile()) {
+            QDir(m_TailscaleFolder).removeRecursively();
+            if (m_TailscaleInstallOnly) finishTailscaleSetup(agentId, {});
+            else resumeOrJoinHeadscale(agentId, executable);
+            return;
+        }
+        qWarning() << "PcCloud: cài Tailscale lỗi, mã" << code << "log" << log;
+        finishTailscaleSetup(agentId, code == 3010 ? tr("Hãy khởi động lại Windows rồi thiết lập Tailscale.")
+                                 : tr("Cài Tailscale chưa hoàn tất (mã %1).").arg(code));
+    });
+    // /passive: chỉ thanh tiến trình, không trình hướng dẫn; Windows vẫn hỏi quyền (UAC) vì
+    // MSI cài cho cả máy (app đã báo trước bằng hộp thoại tiếng Việt).
+    logActivity(tr("Đang cài Tailscale. Hãy bấm Yes khi Windows hỏi quyền."));
+    installer->start(QDir(qEnvironmentVariable("SystemRoot")).filePath("System32/msiexec.exe"),
+                     {"/i", QDir::toNativeSeparators(package), "/passive", "/norestart", "/l*v", log});
 }
 
 void PcCloudClient::resumeOrJoinHeadscale(const QString& agentId, const QString& executable)

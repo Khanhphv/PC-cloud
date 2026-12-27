@@ -93,11 +93,13 @@ private slots:
     void downloadsThePinnedInstaller()
     {
         PcCloudClient client;
-        QSignalSpy finished(&client, &PcCloudClient::tailscaleSetupFinished);
-        qsizetype size = 0;
-        client.downloadTailscaleInstaller("pc-1", [&size](const QByteArray& data) { size = data.size(); });
-        QTRY_VERIFY_WITH_TIMEOUT(size > 0 || finished.count() > 0, 240000);
-        QVERIFY2(finished.isEmpty(), qPrintable(finished.isEmpty() ? QString() : finished.first().at(1).toString()));
+        bool done = false;
+        QString package, error;
+        client.fetchTailscaleInstaller([&](const QString& path, const QString& message) { done = true; package = path; error = message; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 240000);
+        QCOMPARE(error, QString());
+        QVERIFY(pcCloudFileMatches(package, PC_CLOUD_TAILSCALE_SHA256));
+        QDir(client.m_TailscaleFolder).removeRecursively();
     }
 
     void firstRentalJoinsAndFindsThePc()

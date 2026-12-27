@@ -497,6 +497,7 @@ private slots:
     void rentedHostIsProbedAgainAfterATimeout();
     void tailscaleInstallerDownload_data();
     void tailscaleInstallerDownload();
+    void tailscaleInstallerIsSharedAndKept();
     void headscaleKeyRequest();
 
     void lostEnrollmentResponse()
@@ -1055,13 +1056,51 @@ void TestPcCloudEndpoint::tailscaleInstallerDownload()
     MockNetwork network;
     network.announcedSize = size;
     PcCloudClient client(nullptr, &network);
-    QSignalSpy finished(&client, &PcCloudClient::tailscaleSetupFinished);
-    bool installed = false;
+    QTemporaryDir dir;
+    client.m_TailscaleFolder = dir.path();
+    bool done = false;
+    QString package, message;
     network.responses.insert("/stable/tailscale-setup-1.106.3-amd64.msi", {status, "không phải bộ cài"});
-    client.downloadTailscaleInstaller("host", [&installed](const QByteArray&) { installed = true; });
-    QTRY_COMPARE(finished.size(), 1);
-    QVERIFY2(finished.first().at(1).toString().contains(error), qPrintable(finished.first().at(1).toString()));
-    QVERIFY(!installed);
+    client.fetchTailscaleInstaller([&](const QString& path, const QString& text) { done = true; package = path; message = text; });
+    QTRY_VERIFY(done);
+    QVERIFY2(message.contains(error), qPrintable(message));
+    QVERIFY(package.isEmpty());
+    QVERIFY(QDir(dir.path()).isEmpty()); // không để lại file dở
+}
+
+// Tải sẵn lúc mở app, khách bấm thuê khi chưa tải xong thì chờ đúng lượt đó, lần sau dùng lại file đã có.
+void TestPcCloudEndpoint::tailscaleInstallerIsSharedAndKept()
+{
+    QTemporaryDir dir;
+    const QByteArray content = "bộ cài";
+    MockNetwork network;
+    network.responses.insert("/stable/tailscale-setup-1.106.3-amd64.msi", {200, content});
+    PcCloudClient client(nullptr, &network);
+    client.m_TailscaleFolder = dir.filePath("chưa có");
+    client.m_TailscaleSha256 = QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex();
+    const auto path = QDir(client.m_TailscaleFolder).filePath(PC_CLOUD_TAILSCALE_MSI);
+    QStringList packages;
+    const auto ready = [&packages](const QString& package, const QString& error) { packages << (error.isEmpty() ? package : error); };
+
+    client.fetchTailscaleInstaller({}); // tải sẵn
+    client.fetchTailscaleInstaller(ready);
+    QVERIFY(packages.isEmpty());
+    QTRY_COMPARE(packages, QStringList{path});
+    QCOMPARE(network.urls.size(), 1);
+
+    client.fetchTailscaleInstaller(ready);
+    QCOMPARE(packages, QStringList({path, path}));
+    QCOMPARE(network.urls.size(), 1);
+
+    QFile file(path); // file hỏng thì tải lại
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("hỏng");
+    file.close();
+    client.fetchTailscaleInstaller(ready);
+    QTRY_COMPARE(packages.size(), 3);
+    QCOMPARE(packages.last(), path);
+    QCOMPARE(network.urls.size(), 2);
+    QVERIFY(pcCloudFileMatches(path, client.m_TailscaleSha256));
 }
 
 void TestPcCloudEndpoint::headscaleKeyRequest()

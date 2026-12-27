@@ -238,6 +238,7 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     connect(m_PcCloudPollTimer, &QTimer::timeout, m_PcCloudClient, [this]() { m_PcCloudClient->shipCrash(Path::getLogDir()); });
     m_PcCloudPollTimer->start(10000);
     m_PcCloudClient->enroll();
+    m_PcCloudClient->prefetchTailscale();
 
     // Lỗi relay PIN bị nuốt mất nếu không log — chỉ để debug, không phải nguồn sự thật
     // về pairing (đó vẫn là pairingCompleted/NvPairingManager như cũ).

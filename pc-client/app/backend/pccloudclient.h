@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QMutex>
 #include <functional>
+#include "pccloudtailscale.h"
 
 struct PcCloudHost
 {
@@ -37,6 +38,8 @@ public:
     // allowSwitch: người thuê đã đồng ý chuyển Tailscale từ mạng khác sang mạng PC Cloud.
     // Chỉ tải và cài, chưa vào mạng: khóa mạng chỉ cấp khi đã giữ máy.
     void installTailscale(const QString& agentId);
+    // Máy chưa có Tailscale thì tải sẵn bộ cài ở nền khi mở app, để lúc thuê không phải chờ tải.
+    void prefetchTailscale();
     void setupTailscale(const QString& agentId, const QString& token = {}, const QString& attempt = {}, bool allowSwitch = false);
     bool tailscaleInstalled() const;
 
@@ -65,13 +68,20 @@ signals:
 private:
     friend class TestPcCloudEndpoint;
     friend class TestNetwork; // tests/network
-    // Tải bộ cài đã ghim và kiểm SHA-256 rồi mới gọi install; lỗi thì kết thúc lượt thiết lập.
-    void downloadTailscaleInstaller(const QString& agentId, const std::function<void(const QByteArray&)>& install);
+    friend class TestInstall; // tests/install
+    // Lấy bộ cài đã ghim (file đã tải sẵn, lượt đang tải dở, hoặc tải mới), đã kiểm SHA-256, rồi gọi ready(đường dẫn, lỗi).
+    void fetchTailscaleInstaller(const std::function<void(const QString&, const QString&)>& ready);
+    void tailscaleInstallerReady(const QString& package, const QString& error);
+    void runTailscaleInstaller(const QString& agentId, const QString& executable, const QString& package);
     void resumeOrJoinHeadscale(const QString& agentId, const QString& executable);
     void requestHeadscaleKey(const QString& agentId, const QString& executable);
     void runHeadscaleLogin(const QString& agentId, const QString& executable, const QByteArray& key);
     void confirmHeadscaleOnline(const QString& agentId, const QString& executable, int attempts);
     void finishTailscaleSetup(const QString& agentId, const QString& error);
+    QString m_TailscaleFolder;
+    QByteArray m_TailscaleSha256 = PC_CLOUD_TAILSCALE_SHA256; // test đổi được
+    QList<std::function<void(const QString&, const QString&)>> m_TailscaleWaiting;
+    bool m_TailscaleDownloading = false;
     bool m_TailscaleSetupRunning = false;
     bool m_TailscaleAllowSwitch = false;
     QString m_TailscalePilotToken, m_TailscalePilotAttempt;

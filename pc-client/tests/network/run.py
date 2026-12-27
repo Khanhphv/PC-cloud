@@ -18,7 +18,7 @@ def found(path, pattern):
 
 def versions():
     """IT phải chạy đúng bản đang phát hành, nên đọc từ code thay vì ghim thêm một chỗ nữa."""
-    app = found("pc-client/app/backend/pccloudclient.cpp", r"tailscale-setup-([\d.]+)-amd64\.msi")
+    app = found("pc-client/app/backend/pccloudtailscale.h", r"tailscale-setup-([\d.]+)-amd64\.msi")
     agent = found("pc-agent/internal/hostsetup/hostsetup.go", r'PinnedTailscaleVersion\s*=\s*"([\d.]+)"')
     if app != agent:
         sys.exit(f"LỖI: app cài Tailscale {app} nhưng agent cài {agent}")

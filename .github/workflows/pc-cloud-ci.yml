@@ -198,6 +198,13 @@ jobs:
           set "TESTARGS=-o results.txt,txt"
           nmake /NOLOGO check
           set "RESULT=%ERRORLEVEL%"
+          rem IT: tải và cài Tailscale thật bằng code của app (pc-client/tests/install).
+          mkdir install || exit /b 1
+          pushd install
+          qmake "%GITHUB_WORKSPACE%\pc-client\tests\install\install.pro" || exit /b 1
+          nmake /NOLOGO check
+          if errorlevel 1 set "RESULT=1"
+          popd
           for /r %%f in (results.txt) do @if exist "%%f" findstr /b /c:"FAIL" /c:"   Actual" /c:"   Expected" /c:"   Loc" /c:"Totals" "%%f"
           exit /b %RESULT%
 
