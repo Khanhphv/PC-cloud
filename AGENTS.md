@@ -102,6 +102,7 @@ UT dùng đồ giả nên không thấy lỗi ở chỗ hai phần nối với n
 |---|---|---|
 | Mạng (`pc-client/tests/network/`) | App vào mạng, nối lại, tìm PC qua Tailscale và Headscale thật | `python scripts/check.py it-network` (cần Docker), CI job "IT mạng" |
 | Agent trên Windows (`.github/scripts/test-agent-*.ps1`) | Bộ cài, tự chạy lại, bộ gỡ | CI job `pc-agent` |
+| Cài Tailscale (`pc-client/tests/install/`) | App tải và cài bằng Windows Installer thật | CI job `pc-client` |
 | Server với simulator (`pc-server-nest/test`) | WebSocket agent, API | `python scripts/check.py pc-server-nest` |
 
 Còn thiếu: agent với Sunshine thật trên Windows (cổng đóng, mở, hết hạn), và cả luồng thuê từ giữ máy tới ghép nối.

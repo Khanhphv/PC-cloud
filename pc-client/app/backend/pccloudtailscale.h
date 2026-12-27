@@ -1,9 +1,23 @@
 #pragma once
 
+#include <QCryptographicHash>
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStringList>
 #include <QUrl>
+
+// Bộ cài Tailscale đang ghim; tests/network/run.py đọc tên file ở đây. Nâng phiên bản thì sửa cả SHA-256
+// (https://pkgs.tailscale.com/stable/<file>.sha256) và bản agent cài (hostsetup.go).
+#define PC_CLOUD_TAILSCALE_MSI "tailscale-setup-1.106.3-amd64.msi"
+#define PC_CLOUD_TAILSCALE_SHA256 "e395695f0dda1d6cbf50331f497c64de67afa2033d5f23bcb80c17e5d84e8f2f"
+
+inline bool pcCloudFileMatches(const QString& path, const QByteArray& sha256)
+{
+    QFile file(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    return file.open(QIODevice::ReadOnly) && hash.addData(&file) && hash.result().toHex() == sha256;
+}
 
 inline bool pcCloudTailscaleOriginValid(const QUrl& server)
 {
