@@ -24,8 +24,10 @@ public:
     Q_INVOKABLE void loadWallet(QString token);
     Q_INVOKABLE void loadTopup(QString token);
     Q_INVOKABLE void loadTopupQr(QString token, double amount);
-    // Điều khoản sử dụng (công khai, không token): {version, effective, url, markdown}.
+    // Điều khoản sử dụng (công khai, không token): {version, effective, url, markdown}. Tải được thì lưu lại trên máy.
     Q_INVOKABLE void loadTerms();
+    // Bản đã lưu, kèm fresh: true khi lưu chưa quá 24 giờ. Rỗng: chưa có.
+    Q_INVOKABLE QVariantMap cachedTerms() const;
     // Phiên bản điều khoản đã đồng ý trên máy này (QSettings); rỗng: chưa bao giờ.
     Q_INVOKABLE QString acceptedTerms() const;
     Q_INVOKABLE void rememberTerms(QString version);

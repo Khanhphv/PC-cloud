@@ -8,9 +8,7 @@ import { lastEntry, PageOf, received, topupError } from '../lib/money';
 import { Callout, CopyId, ErrorText, pasteAmount, usePoll } from '../ui';
 import type { WalletEntry } from './Renter';
 
-interface Topup { bank: string; account: string; account_name: string; code: string; min: number; max: number }
-
-const presets = [50_000, 100_000, 200_000, 500_000];
+interface Topup { bank: string; account: string; account_name: string; code: string; min: number; max: number; suggested: number[] }
 
 // Nạp tiền dùng chung API với app (/api/v1/payments): không thuộc /api/web nên gọi fetch riêng.
 async function loadTopup(): Promise<Topup> {
@@ -46,7 +44,7 @@ export function TopupModal({ onClose, onReceived }: { onClose: () => void; onRec
           <form onSubmit={(event) => { event.preventDefault(); if (!error) { setBadQr(false); setChosen(Number(amount)); } }}>
             <Stack gap="sm">
               <Group gap="xs">
-                {presets.map((value) => (
+                {topup.suggested.map((value) => (
                   <Button key={value} size="xs" variant={Number(amount) === value ? 'filled' : 'default'} aria-pressed={Number(amount) === value}
                     onClick={() => setAmount(value)}>{formatVnd(value)}</Button>
                 ))}

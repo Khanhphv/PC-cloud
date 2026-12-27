@@ -2,6 +2,7 @@ import { any, bool, int, list, nullable, num, obj, choice, ref, Schema, str } fr
 
 const ms = (what: string) => int(what + ' (Unix mili giây, 0 là chưa có)');
 const sec = (what: string) => int(what + ' (Unix giây)');
+const sec0 = (what: string) => int(what + ' (giây)');
 const vnd = (what: string) => int(what + ' (đồng)');
 const flag = (what: string) => int(what, { enum: [0, 1] });
 
@@ -44,8 +45,11 @@ export const schemas: Record<string, Schema> = {
   }),
   Offer: obj({
     agent: str(), minutes: int('Số phút lượt thử còn lại, 0 là không có'), name: str(), price: vnd('Giá mỗi giờ'), gpu: str(), ram_mb: int(),
-    connect_mode: str('public hoặc tailscale'), rtt_ms: nullable(int('RTT từ host tới server')), paid: bool('Thuê trả tiền được; chỉ có khi bật thanh toán'),
-  }, ['paid']),
+    connect_mode: str('public hoặc tailscale'), rtt_ms: nullable(int('RTT từ host tới server')), mode: choice(['trial', 'rent', 'none'], 'Khách làm được gì với PC này: dùng lượt thử, thuê trả tiền, hoặc không được'),
+    reason: choice(['', 'own_pc', 'cleanup_limit', 'trial_waiting', 'trial_used', 'no_trial'], 'Vì sao không được, rỗng khi mode khác none'),
+    paid: bool('Thuê trả tiền được; chỉ có khi bật thanh toán'),
+    packages: list(obj({ minutes: int(), hold: vnd('Tiền giữ trước') }), 'Gói thời lượng, rỗng khi paid là false; chỉ có khi bật thanh toán. Bấm thuê được hay không xem mode'),
+  }, ['paid', 'packages']),
   PilotSession: obj({
     status: choice(['empty', 'available', 'arming', 'pending', 'committing', 'active', 'expired', 'cleanup'],
       'empty: không có lượt nào; arming: chờ host cài hạn; pending: chờ hình đầu; active: đang chơi; cleanup: chờ dọn máy'),
@@ -53,8 +57,12 @@ export const schemas: Record<string, Schema> = {
     agent: str(), name: str('Tên PC'), minutes: int(), attempt: str('Mã lần kết nối, 32 ký tự hex; rỗng khi chưa giữ máy'), deadline: ms('Hạn ngắt'),
     rental: ref('Receipt'), host: ref('Host'), offers: list(ref('Offer')),
     trial: choice(['closed', 'available', 'reserved', 'cleanup', 'used'], 'Lượt thử tự động'), wallet: ref('Wallet'),
+    refresh: obj({
+      active: sec0('Danh sách PC khi đang dùng app'), background: sec0('Danh sách PC khi app ở sau cửa sổ khác'), topup_fast: sec0('Số dư lúc mới chờ tiền về'),
+      topup_fast_for: sec0('Hỏi nhanh trong bao lâu'), topup_slow: sec0('Số dư sau khoảng đó'),
+    }), terms_version: str('Phiên bản điều khoản đang áp dụng, để app biết khi nào phải tải lại'),
     other_device: bool('true khi thiết bị khác của cùng tài khoản đang giữ phiên: phải `takeover` trước khi làm gì khác'),
-  }, ['other_device', 'agent', 'name', 'minutes', 'attempt', 'deadline', 'rental', 'host', 'offers', 'trial', 'wallet']),
+  }, ['other_device', 'agent', 'name', 'minutes', 'attempt', 'deadline', 'rental', 'host', 'offers', 'trial', 'wallet', 'refresh', 'terms_version']),
 
   // ---- PC và phiên trên web ----
   Pc: obj({
@@ -65,7 +73,7 @@ export const schemas: Record<string, Schema> = {
     online: bool(), ready: bool(), desktop: bool('Sunshine có mục Desktop'), pilot_lease_gate: bool('Sunshine bản vá tự kiểm tra hạn'),
     auto_clean: bool('Chủ máy cho tự dọn sau phiên'), can_clean: bool('Agent hỗ trợ tự dọn'), clean_error: str('Phần tự dọn còn sót mà chủ máy chưa kiểm tra, tiếng Việt; rỗng là không có'), clean_attempt: str('Lần kết nối để lại phần còn sót đó'),
     state: choice(['offline', 'renting', 'needs_action', 'closed', 'ready']), status: str('Trạng thái bằng tiếng Việt'), advice: str('Việc cần làm, tiếng Việt'),
-    advice_code: choice(['', 'link_account', 'clean_desktop', 'auto_cleaning', 'clean_incomplete', 'install_patched_sunshine', 'agent_offline', 'host_refused', 'other_tailnet', 'check_sunshine', 'in_use'], 'Mã của advice để dịch'),
+    advice_code: choice(['', 'link_account', 'clean_desktop', 'auto_cleaning', 'clean_incomplete', 'install_patched_sunshine', 'agent_offline', 'host_refused', 'other_tailnet', 'check_firewall', 'check_sunshine', 'in_use'], 'Mã của advice để dịch'),
   }),
   Grant: obj({
     discord_id: str(), agent: str(), minutes: int(), name: str('Tên PC'), attempt: nullable(str()), deadline: ms('Hạn ngắt'), wait_until: ms('Hạn chờ hình'), phase,

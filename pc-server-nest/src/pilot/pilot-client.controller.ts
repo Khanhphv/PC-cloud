@@ -10,11 +10,14 @@ import { errorMessage } from '../request-lang';
 import { isSecure } from '../request-security';
 import { Settings } from '../settings';
 import { VersionPolicy } from '../updates/version-policy';
+import { webRoot } from '../web/spa.controller';
+import { termsVersion } from '../web/terms';
 import { AttemptEvents } from './attempt-events';
 import { clientRedirect, DiscordOAuth, verifierPattern } from './discord-oauth';
 import { PilotAccounts } from './pilot-accounts';
 import { PilotHosts } from './pilot-hosts';
 import { PilotSessions, SessionAction } from './pilot-sessions';
+import { refreshHints } from './refresh-hints';
 import { PilotError } from './transaction';
 
 // API pilot của app client PC Cloud, giữ nguyên đường dẫn và mã HTTP của server Go
@@ -68,10 +71,13 @@ export class PilotClientController {
 
   @Get('session')
   session(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Query() query: Record<string, unknown>) {
-    reply(response, () => this.sessions.execute({
-      ...this.login(request), method: 'GET', action: '',
-      agent: text(query.agent), attempt: text(query.attempt), catalog: query.catalog === '1',
-    }));
+    reply(response, () => {
+      const catalog = query.catalog === '1';
+      const session = this.sessions.execute({
+        ...this.login(request), method: 'GET', action: '', agent: text(query.agent), attempt: text(query.attempt), catalog,
+      });
+      return catalog ? { ...session, refresh: refreshHints, terms_version: termsVersion(webRoot()) } : session;
+    });
   }
 
   // Số dư ví của người thuê đang đăng nhập app.
@@ -217,9 +223,10 @@ export function send(response: ServerResponse, status: number, body: unknown) {
   }
 }
 
-// Lỗi lạ (thường là SQLite) không lộ chi tiết ra ngoài.
+// Lỗi lạ (thường là SQLite) không lộ chi tiết ra ngoài. X-PC-Error: mã lỗi để app và web phân biệt, không phải so chữ.
 export function failure(response: ServerResponse, error: unknown) {
   const known = error instanceof PilotError ? error : new PilotError(503, 'database unavailable', 'unavailable');
+  if (known.code && !response.headersSent) response.setHeader('X-PC-Error', known.code);
   send(response, known.status, errorMessage(response.req, known));
 }
 

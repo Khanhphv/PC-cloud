@@ -3,6 +3,7 @@
 #include <QTcpSocket>
 #include "pccloudclient.h"
 #include "pccloudsecret.h"
+#include "termscache.h"
 #include <QRegularExpression>
 #include <QSettings>
 #include <QDateTime>
@@ -28,6 +29,8 @@ static QNetworkReply* authorized(QNetworkAccessManager& network, QNetworkAccessM
     QNetworkRequest req(url);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     req.setRawHeader("Authorization", "Bearer " + token.toLatin1());
+    // Lỗi có mã thì server trả câu tiếng Việt cho khách đọc, mã ở header X-PC-Error.
+    req.setRawHeader("X-PC-Lang", "vi");
     req.setTransferTimeout(timeoutMs);
     return operation == QNetworkAccessManager::GetOperation ? network.get(req) : network.post(req, QByteArray());
 }
@@ -82,9 +85,9 @@ void PilotApi::request(QString action, QString token, QString attempt, QString a
         const int status = httpStatus(reply);
         const auto body = reply->readAll();
         auto state = parseSession(body).toVariantMap();
-        // Lỗi trả chữ thường: giao diện dựa vào đó để nói đúng lý do.
+        // Lỗi trả chữ thường kèm mã (server cũ không có mã): giao diện dựa vào đó để nói đúng lý do.
         if (status >= 400)
-            state = {{"error", QString::fromUtf8(body).trimmed()}};
+            state = {{"error", QString::fromUtf8(body).trimmed()}, {"code", QString::fromLatin1(reply->rawHeader("X-PC-Error"))}};
         emit completed(action, state, status);
         reply->deleteLater();
     });
@@ -232,9 +235,16 @@ void PilotApi::loadTerms()
         const int status = httpStatus(reply);
         const bool ok = status == 200 && terms["version"].isString() && !terms["version"].toString().isEmpty() &&
                 terms["markdown"].isString() && !terms["markdown"].toString().isEmpty();
+        if (ok)
+            TermsCache::save(PcCloudClient::serverUrl(), terms);
         emit termsLoaded(ok ? terms.toVariantMap() : QVariantMap(), ok ? 200 : status == 200 ? 0 : status);
         reply->deleteLater();
     });
+}
+
+QVariantMap PilotApi::cachedTerms() const
+{
+    return TermsCache::load(PcCloudClient::serverUrl(), QDateTime::currentMSecsSinceEpoch());
 }
 
 static const char* termsKey = "pccloud/termsAccepted";

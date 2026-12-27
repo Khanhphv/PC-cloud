@@ -166,8 +166,6 @@ func (v *View) applySession(st *State, now time.Time) {
 			case CodeAutoCleaning:
 				v.Passing = true
 				v.Detail = "Đang tự dọn · PC sẽ tự mở lại cho thuê"
-			case CodeCleanFailed:
-				v.Detail = "Chờ dọn · PC không tự dọn được, kiểm tra desktop rồi xác nhận trên web"
 			default:
 				v.Detail = "Chờ dọn · kiểm tra desktop rồi xác nhận trên web"
 			}

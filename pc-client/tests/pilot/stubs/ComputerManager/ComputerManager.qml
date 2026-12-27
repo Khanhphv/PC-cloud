@@ -12,6 +12,7 @@ QtObject {
     property string pendingEnd: ""
     property string savedLogin: ""
     property string termsAccepted: ""
+    property var keptTerms: ({})
     property bool cloudTailscaleSetupAvailable: true
     signal cloudTailscaleSwitchNeeded(string agent)
     signal cloudTailscaleSetupFinished(string agent, string error)
@@ -19,7 +20,7 @@ QtObject {
     property var crashAnswers: []
     function crashPending() { return crashed }
     function answerCrash(send) { crashAnswers = crashAnswers.concat([send]); crashed = false }
-    function reset() { tailscaleInstalled = true; crashed = false; crashAnswers = []; setups = 0; installs = 0; probes = []; pendingEnd = ""; savedLogin = ""; termsAccepted = "" }
+    function reset() { tailscaleInstalled = true; crashed = false; crashAnswers = []; setups = 0; installs = 0; probes = []; pendingEnd = ""; savedLogin = ""; termsAccepted = ""; keptTerms = {} }
     property bool tailscaleInstalled: true
     function cloudTailscaleInstalled() { return tailscaleInstalled }
     function installPilotTailscale(agent) { installs++ }

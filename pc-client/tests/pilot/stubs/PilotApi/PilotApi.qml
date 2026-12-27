@@ -29,6 +29,7 @@ QtObject {
     // Đếm riêng, không vào extras: app tải điều khoản ngay khi mở nên test cũ đọc extras[0] vẫn đúng.
     property int termsLoads: 0
     function loadTerms() { termsLoads++ }
+    function cachedTerms() { return ComputerManager.keptTerms }
     function acceptedTerms() { return ComputerManager.termsAccepted }
     function rememberTerms(version) { ComputerManager.termsAccepted = version }
     function pendingEnds() { return ComputerManager.pendingEnd ? ComputerManager.pendingEnd.split(",") : [] }

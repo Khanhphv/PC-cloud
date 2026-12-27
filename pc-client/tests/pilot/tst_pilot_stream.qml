@@ -463,12 +463,72 @@ Item {
         }
 
         function test_emptyListRefreshesItself() {
+            page.windowState = "active"
             page.reload()
-            answer("", {status: "empty", offers: [], trial: "closed"}, 200)
+            // Chu kỳ lấy từ server; 5 giây là mức thấp nhất app chấp nhận.
+            answer("", {status: "empty", offers: [], trial: "closed", refresh: {active: 5}}, 200)
             compare(page.catalog, "empty")
             var sent = api.requests.length
-            tryVerify(function() { return api.requests.length > sent }, 17000)
+            tryVerify(function() { return api.requests.length > sent }, 7000)
             compare(api.last().action, "")
+        }
+
+        // Ở cửa sổ khác thì hỏi thưa, thu nhỏ thì ngừng, quay lại mà dữ liệu đã cũ thì hỏi ngay.
+        function test_listFollowsTheWindow() {
+            var timer = findChild(page, "listTimer"), sent = api.requests.length
+            page.windowState = "active"
+            compare([timer.running, timer.interval], [true, 15000])
+            page.windowState = "background"
+            compare([timer.running, timer.interval], [true, 60000])
+            page.windowState = "hidden"
+            verify(!timer.running)
+            page.windowState = "active"
+            verify(timer.running)
+            compare(api.requests.length, sent, "vừa hỏi xong thì không hỏi lại")
+            page.windowState = "hidden"
+            page.askedAt = Date.now() - 16000
+            page.windowState = "background"
+            compare(api.requests.length, sent, "16 giây chưa cũ với app ở nền")
+            page.windowState = "active"
+            compare(api.requests.length, sent + 1)
+            compare(api.last().action, "")
+            // Đang giữ máy: việc của danh sách không chen vào.
+            click("play0")
+            sent = api.requests.length
+            page.askedAt = 0
+            page.windowState = "background"
+            page.windowState = "active"
+            compare(api.requests.length, sent)
+        }
+
+        // Màn phiên và việc gửi lại yêu cầu kết thúc không theo cửa sổ: thu nhỏ vẫn chạy.
+        function test_minimizedStillSendsTheEnd() {
+            openSession()
+            page.windowState = "hidden"
+            page.endRequested()
+            answer("end", {}, 0)
+            compare(page.catalog, "error")
+            verify(!findChild(page, "retryTimer").running)
+            var sent = api.requests.length
+            tryVerify(function() { return api.requests.length > sent }, 11500)
+            compare(api.last().action, "end")
+        }
+
+        function test_backFromBreakRetriesAtOnce() {
+            page.windowState = "active"
+            page.reload()
+            answer("", {}, 0)
+            page.reload()
+            answer("", {}, 0)
+            var timer = findChild(page, "retryTimer")
+            compare([timer.running, timer.interval], [true, 60000], "lần hỏng thứ hai thì đợi lâu hơn")
+            page.windowState = "hidden"
+            verify(!timer.running)
+            page.askedAt = Date.now() - 31000
+            var sent = api.requests.length
+            page.windowState = "active"
+            compare(api.requests.length, sent + 1)
+            compare(page.catalog, "loading")
         }
 
         function test_networkErrorKeepsDetail() {
@@ -481,7 +541,8 @@ Item {
         }
 
         // ---- Thuê trả tiền ----
-        readonly property var paidOffers: [{agent: "a", name: "Máy A", minutes: 0, price: 12000, paid: true, gpu: "RTX 5070", ram_mb: 32768, rtt_ms: 18}]
+        function packages(price) { return [30, 60, 90, 120].map(function(m) { return {minutes: m, hold: price * m / 60} }) }
+        readonly property var paidOffers: [{agent: "a", name: "Máy A", minutes: 0, price: 12000, paid: true, mode: "rent", reason: "", packages: packages(12000), gpu: "RTX 5070", ram_mb: 32768, rtt_ms: 18}]
         function money(available, held) { return {balance: available + (held || 0), held: held || 0, available: available} }
         function rental(extra) {
             return Object.assign({agent: "a", status: "held", price: 12000, minutes: 60, hold: 12000, charged: 0, refunded: 0,
@@ -533,7 +594,7 @@ Item {
             verify(!inDialog("rentDialog", "confirmRent").enabled, "thiếu tiền thì không giữ máy")
             // Giá đổi trong lúc hộp đang mở: tính lại theo giá mới.
             page.lookupRequested()
-            answer("", {status: "empty", offers: [Object.assign({}, paidOffers[0], {price: 10000})], trial: "used", wallet: money(20000)}, 200)
+            answer("", {status: "empty", offers: [Object.assign({}, paidOffers[0], {price: 10000, packages: packages(10000)})], trial: "used", wallet: money(20000)}, 200)
             compare(dialog.cost, 20000)
             verify(dialog.ready)
             inDialog("rentDialog", "confirmRent").clicked()
@@ -549,6 +610,32 @@ Item {
             verify(page.notice.indexOf("không trừ tiền") > 0, page.notice)
             compare(findChild(page, "offersNotice").text, page.notice, "thuê trả tiền thì máy chờ dọn không liên quan tới khách")
         }
+        // App hiện đúng gói và số tiền server gửi, không tự tính theo giá.
+        function test_rentShowsOnlyServerPackages() {
+            page.reload()
+            var odd = Object.assign({}, paidOffers[0], {packages: [{minutes: 45, hold: 7777}, {minutes: 300, hold: 50000}]})
+            answer("", {status: "empty", offers: [odd], trial: "used", wallet: money(20000)}, 200)
+            page.openRent("a")
+            var dialog = findChild(page, "rentDialog")
+            tryVerify(function() { return dialog.opened })
+            compare([dialog.minutes, dialog.cost, dialog.ready], [45, 7777, true], "không có gói 1 giờ thì chọn gói đầu")
+            inDialog("rentDialog", "rent300").clicked()
+            compare(dialog.missing, 30000)
+            // Gói đang chọn biến mất, hoặc server nói không thuê được nữa: không cho bấm thuê.
+            inDialog("rentDialog", "rent45").clicked()
+            page.lookupRequested()
+            answer("", {status: "empty", offers: [Object.assign({}, odd, {packages: [{minutes: 300, hold: 50000}]})], trial: "used", wallet: money(90000)}, 200)
+            verify(!dialog.ready)
+            var sent = api.requests.length
+            page.rentOffer("a", 45)
+            compare(api.requests.length, sent)
+            page.lookupRequested()
+            answer("", {status: "empty", offers: [Object.assign({}, odd, {mode: "none", reason: "cleanup_limit"})], trial: "used", wallet: money(90000)}, 200)
+            verify(!dialog.ready)
+            verify(!findChild(page, "play0").enabled)
+            dialog.close()
+        }
+
         // Lượt miễn phí chờ máy trước nhưng có ví: nói rõ vẫn thuê được máy khác.
         function test_heldFreeTurnStillRents() {
             page.reload()
@@ -566,23 +653,28 @@ Item {
 
         function test_rentRefusalsExplainWhy_data() {
             return [
-                {tag: "thiếu tiền", status: 402, error: "insufficient balance", text: "Ví không đủ tiền", left: 5000},
-                {tag: "giá đổi", status: 409, error: "price changed", text: "Giá của máy vừa đổi"},
-                {tag: "chủ máy đang dùng", status: 409, error: "host in use", text: "Chủ máy đang dùng"},
-                {tag: "giữ rồi bỏ", status: 409, error: "too many PCs awaiting cleanup", text: "giữ 2 máy"}
+                {tag: "thiếu tiền", status: 402, code: "balance_low", error: "Ví không đủ tiền (câu của server)", text: "câu của server", left: 5000},
+                {tag: "thiếu tiền, server cũ", status: 402, code: "", error: "insufficient balance", text: "Ví không đủ tiền cho", left: 5000},
+                {tag: "giá đổi", status: 409, code: "price_changed", error: "Giá của máy vừa đổi.", text: "Giá của máy vừa đổi"},
+                {tag: "lý do mới", status: 409, code: "chưa_từng_thấy", error: "Lý do <b>mới</b>", text: "Lý do bmới/b"},
+                {tag: "gói vừa bị bỏ", status: 400, code: "minutes_invalid", error: "Thời lượng này không còn.", text: "Thời lượng này không còn"},
+                {tag: "không mã", status: 409, code: "", error: "something new", text: ""}
             ]
         }
         function test_rentRefusalsExplainWhy(data) {
             paidList(20000)
             page.rentOffer("a", 60)
-            answer("reserve", {error: data.error}, data.status)
+            answer("reserve", {error: data.error, code: data.code}, data.status)
+            if (!data.code && data.status === 409)
+                compare(page.notice, "PC hoặc phiên vừa thay đổi. Đang làm mới danh sách.", "chữ tiếng Anh không lọt ra màn")
             answer("", {status: "empty", offers: paidOffers, trial: "used", wallet: money(data.left || 20000)}, 200)
             compare(page.view, "offers")
-            verify(findChild(page, "offersNotice").text.indexOf(data.text) >= 0, page.notice)
+            var shown = findChild(page, "offersNotice").text
+            verify(data.text ? shown.indexOf(data.text) >= 0 : shown === "", shown)
             verify(findChild(page, "play0").enabled)
             // Nạp đủ rồi thì lời báo thiếu tiền hết đúng.
             api.walletLoaded(money(50000))
-            compare(page.notice === "", data.status === 402)
+            compare(page.notice === "", data.status === 402 || !data.code)
         }
 
         function test_topupShowsArrivedMoney() {
@@ -593,7 +685,7 @@ Item {
             tryVerify(function() { return dialog.opened })
             compare(api.count("topup"), 1)
             verify(!inDialog("topupDialog", "showQr").enabled)
-            api.topupLoaded({bank: "MB", account: "0123", account_name: "PC CLOUD", code: "PCCABCDEFGH", min: 10000, max: 20000000}, 200)
+            api.topupLoaded({bank: "MB", account: "0123", account_name: "PC CLOUD", code: "PCCABCDEFGH", min: 10000, max: 20000000, suggested: [30000, 70000]}, 200)
             compare(dialog.amount, 10000, "thiếu 7.000 đ nhưng mức nạp tối thiểu là 10.000 đ")
             verify(dialog.valid)
             inDialog("topupDialog", "topupAmount").text = "7000"
@@ -613,6 +705,32 @@ Item {
             verify(inDialog("topupDialog", "topupReceived").visible)
             api.walletLoaded(money(55000))
             compare(dialog.received, 50000)
+            dialog.close()
+        }
+
+        // Khách hay mở web ngân hàng: app ở nền vẫn hỏi số dư, thu nhỏ thì ngừng, quay lại thì hỏi ngay.
+        function test_topupPollingFollowsTheWindow() {
+            page.windowState = "active"
+            paidList(5000)
+            page.openTopup(0)
+            var dialog = findChild(page, "topupDialog"), timer = findChild(dialog, "walletTimer")
+            tryVerify(function() { return dialog.opened })
+            api.topupLoaded({bank: "MB", account: "0123", account_name: "PC CLOUD", code: "PCCABCDEFGH", min: 10000, max: 20000000}, 200)
+            verify(!timer.running, "chưa tạo mã thì chưa chờ tiền")
+            dialog.chosen = 50000
+            compare([timer.running, timer.interval], [true, 5000])
+            page.windowState = "background"
+            compare([timer.running, timer.interval], [true, 5000])
+            page.windowState = "hidden"
+            verify(!timer.running)
+            var asked = api.count("wallet")
+            page.windowState = "active"
+            compare(api.count("wallet"), asked + 1)
+            dialog.eager = false
+            compare(timer.interval, 15000)
+            dialog.chosen = 0
+            dialog.chosen = 70000
+            compare(timer.interval, 5000, "tạo mã mới thì hỏi nhanh lại")
             dialog.close()
         }
 
@@ -1246,6 +1364,113 @@ Item {
             compare(page.view, "welcome")
             tryVerify(function() { return !dialog.opened })
             verify(page.notice.indexOf("hết hạn") >= 0, "giữ câu báo hết hạn đăng nhập")
+        }
+
+        // Bản lưu trên máy: còn mới thì không tải, server báo phiên bản khác mới tải, và không hỏi đồng ý bản cũ.
+        function test_termsKeptOnThisMachine() {
+            ComputerManager.reset()
+            ComputerManager.termsAccepted = "1.0"
+            ComputerManager.keptTerms = {version: "1.0", markdown: "cũ", fresh: true}
+            page = createTemporaryObject(fixture, root)
+            api = ComputerManager.api
+            compare(api.termsLoads, 0)
+            compare(page.terms.markdown, "cũ")
+            page.credential = "token"
+            var list = {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available", terms_version: "1.0"}
+            page.login()
+            answer("", list, 200)
+            compare(api.termsLoads, 0, "cùng phiên bản thì không tải")
+            api.discordFinished("token2", "")
+            answer("", list, 200)
+            compare(api.termsLoads, 0, "đăng nhập lại cũng không tải")
+            var dialog = findChild(page, "termsDialog")
+            var next = Object.assign({}, list, {terms_version: "1.1"})
+            page.reload()
+            answer("", next, 200)
+            compare(api.termsLoads, 1)
+            page.reload()
+            answer("", next, 200)
+            compare(api.termsLoads, 1, "đang tải thì không gọi thêm")
+            api.termsLoaded({}, 0)
+            verify(!page.needsTerms, "tải hỏng thì không chặn")
+            page.reload()
+            answer("", next, 200)
+            compare(api.termsLoads, 2, "lần đọc sau thử lại")
+            api.termsLoaded({version: "1.1", markdown: "mới"}, 200)
+            tryVerify(function() { return dialog.opened })
+            inDialog("termsDialog", "termsAccept").clicked()
+            compare(ComputerManager.termsAccepted, "1.1")
+            tryVerify(function() { return !dialog.opened })
+            // Server báo một đằng, trang điều khoản trả một nẻo: tải đúng một lần rồi thôi.
+            var odd = Object.assign({}, list, {terms_version: "9"})
+            page.reload()
+            answer("", odd, 200)
+            api.termsLoaded({version: "1.1", markdown: "mới"}, 200)
+            page.reload()
+            answer("", odd, 200)
+            compare(api.termsLoads, 3)
+        }
+
+        // Bản lưu quá 24 giờ: vẫn đọc được ngay trong lúc tải bản mới; bản lưu cũ chưa đồng ý thì đợi bản mới rồi mới hỏi.
+        // Bản lưu cũ hơn bản đã đồng ý (lần ghi trước hỏng): tải xong bản đã đồng ý thì không hỏi lại.
+        function test_oldKeptTermsDoNotAskAgain() {
+            ComputerManager.reset()
+            ComputerManager.termsAccepted = "1.1"
+            ComputerManager.keptTerms = {version: "1.0", markdown: "cũ", fresh: true}
+            page = createTemporaryObject(fixture, root)
+            api = ComputerManager.api
+            page.credential = "token"
+            page.login()
+            answer("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available", terms_version: "1.1"}, 200)
+            api.termsLoaded({version: "1.1", markdown: "mới"}, 200)
+            verify(!page.needsTerms)
+            verify(!findChild(page, "termsDialog").visible)
+        }
+
+        // Điều khoản đổi đúng lúc app đang tải bản cũ: lần đọc danh sách sau phải tải lại, không hỏi đồng ý bản cũ.
+        function test_termsChangingWhileLoading() {
+            ComputerManager.reset()
+            page = createTemporaryObject(fixture, root)
+            api = ComputerManager.api
+            page.credential = "token"
+            var list = {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available", terms_version: "1.1"}
+            page.login()
+            answer("", list, 200)
+            compare(api.termsLoads, 1)
+            api.termsLoaded({version: "1.0", markdown: "cũ"}, 200)
+            verify(!page.needsTerms)
+            page.reload()
+            answer("", list, 200)
+            compare(api.termsLoads, 2)
+        }
+
+        // Trạng thái lấy từ cửa sổ thật, không gán tay.
+        function test_windowStateComesFromTheWindow() {
+            var w = page.Window.window
+            verify(page.windowState !== "hidden")
+            w.showMinimized()
+            tryCompare(page, "windowState", "hidden")
+            w.showNormal()
+            tryVerify(function() { return page.windowState !== "hidden" })
+            w.hide()
+            tryCompare(page, "windowState", "hidden")
+            w.show()
+            tryVerify(function() { return page.windowState !== "hidden" })
+        }
+
+        function test_staleKeptTermsWaitForTheNewOnes() {
+            ComputerManager.reset()
+            ComputerManager.keptTerms = {version: "1.0", markdown: "cũ", fresh: false}
+            page = createTemporaryObject(fixture, root)
+            api = ComputerManager.api
+            compare(api.termsLoads, 1)
+            compare(page.terms.version, "1.0")
+            page.credential = "token"
+            page.login()
+            answer("", {status: "available", agent: "a", name: "Máy A", minutes: 30, offers: offers, trial: "available", terms_version: "1.1"}, 200)
+            verify(!page.needsTerms, "không bắt đồng ý bản sắp thay")
+            api.termsLoaded({version: "1.1", markdown: "mới"}, 200)
+            verify(page.needsTerms)
         }
 
         function test_termsCanBeReadFromWelcomeWithoutAccepting() {

@@ -72,6 +72,15 @@ const chrome: Record<Lang, { tag: string; name: string; title: string; home: str
 const switcher = (current: Lang) => (Object.keys(chrome) as Lang[]).map((lang) => lang === current ? `<b>${chrome[lang].name}</b>`
   : `<a href="?lang=${lang}" lang="${chrome[lang].tag}">${chrome[lang].name}</a>`).join('');
 
+// Phiên bản đang áp dụng, gửi kèm danh sách PC để app chỉ tải lại điều khoản khi đổi. Đọc file một lần cho mỗi thư mục;
+// chưa có file thì lần sau thử lại (build web có thể xong muộn).
+const versions = new Map<string, string | undefined>();
+
+export function termsVersion(root: string): string | undefined {
+  if (!versions.has(root) && existsSync(join(root, sources.vi.file))) versions.set(root, readTerms(root, 'vi')?.version);
+  return versions.get(root);
+}
+
 // Trang HTML tĩnh cùng kiểu với connect-page.ts. Nội dung là file của mình nên không cần sanitizer.
 // `marked` chỉ phát hành ESM, còn server build CommonJS: nạp bằng import() động (Node16 giữ nguyên import()).
 // choice: ngôn ngữ người đọc đã chọn; link Đăng nhập mang theo vì web quản lý ở host khác, không chung cookie.

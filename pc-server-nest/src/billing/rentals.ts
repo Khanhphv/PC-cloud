@@ -25,7 +25,13 @@ interface Rental {
   alive_ms: number; resumed_ms: number; used_until: number; holding: number; enc_base: number; status: string; used_minutes: number; charged: number; refunded: number;
 }
 
+// Các gói thời lượng app cho chọn. quote() nhận mọi bội số 30 phút, để app cũ (danh sách ghi cứng) vẫn thuê được.
+const packageMinutes = [30, 60, 90, 120, 180, 240, 360, 480];
+
 export const rentalCost = (price: number, minutes: number) => Math.ceil(price * minutes / 60);
+
+// Gói kèm số tiền giữ trước: app hiện đúng số này, không tự tính.
+export const rentalPackages = (price: number) => packageMinutes.map((minutes) => ({ minutes, hold: rentalCost(price, minutes) }));
 
 // Thuê trả tiền (docs/payments-plan.md § Thuê trả tiền). Tiền giữ là dòng 'held' ở đây, không nằm trong
 // sổ cái; chỉ khi chốt mới ghi sổ. Các hàm ghi đều gọi trong transaction của nơi gọi.
@@ -62,12 +68,12 @@ export class Rentals {
 
   // Kiểm tra trước khi giữ máy. price là giá app đang hiện cho khách.
   quote(discord: string, agent: string, minutes: number, price: number, now = Date.now()): Quote {
-    if (!Number.isInteger(minutes) || minutes < 30 || minutes > 480 || minutes % 30) throw new PilotError(400, 'invalid minutes');
+    if (!Number.isInteger(minutes) || minutes < 30 || minutes > 480 || minutes % 30) throw new PilotError(400, 'invalid minutes', 'minutes_invalid');
     const offer = this.offer(discord, agent, now);
-    if (!offer) throw new PilotError(409, 'PC not available for paid rental');
-    if (offer.price !== price) throw new PilotError(409, 'price changed');
+    if (!offer) throw new PilotError(409, 'PC not available for paid rental', 'paid_unavailable');
+    if (offer.price !== price) throw new PilotError(409, 'price changed', 'price_changed');
     const hold = rentalCost(price, minutes);
-    if (this.wallet(discord).available < hold) throw new PilotError(402, 'insufficient balance');
+    if (this.wallet(discord).available < hold) throw new PilotError(402, 'insufficient balance', 'balance_low');
     return { agent, discord, minutes, hold, ...offer };
   }
 

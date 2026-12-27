@@ -426,7 +426,7 @@ test('renter session runs reserve, pair, first frame, deadline, stop and owner c
 
   const catalog = await renter('/session?catalog=1');
   assert.equal(catalog.status, 200);
-  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000, gpu: '', ram_mb: 16384, connect_mode: 'tailscale', rtt_ms: null }]);
+  assert.deepEqual(catalog.body.offers, [{ agent: 'host-1', minutes: 30, name: 'Máy A', price: 15000, gpu: '', ram_mb: 16384, connect_mode: 'tailscale', rtt_ms: null, mode: 'trial', reason: '' }]);
   assert.equal(catalog.body.trial, 'closed', 'tắt đăng ký tự do: app không hiện lượt thử tự động');
   assert.equal(catalog.body.status, 'available');
   assert.equal((await admin('/admin/grants', 'POST', { discord: '300', agent: 'host-1', request: 'request-again-00000' })).status, 409);

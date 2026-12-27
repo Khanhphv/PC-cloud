@@ -458,7 +458,7 @@ func TestSessionShownFromPhase(t *testing.T) {
 	}
 }
 
-// Tự dọn thì không giục chủ máy; dọn không được thì phải báo.
+// Tự dọn thì không giục chủ máy; chủ máy phải tự dọn (tắt tự dọn) thì phải báo.
 func TestAutoCleanShownInTray(t *testing.T) {
 	now := time.Unix(1000, 0)
 	tr := Tracker{notified: ViewRented}
@@ -475,12 +475,41 @@ func TestAutoCleanShownInTray(t *testing.T) {
 	if n := tr.Notify(v); n.Title != "" {
 		t.Fatalf("đang tự dọn mà vẫn giục: %+v", n)
 	}
-	v = present(CodeCleanFailed)
-	if v.Passing || !strings.Contains(v.Detail, "không tự dọn được") {
-		t.Fatalf("dọn lỗi: %+v", v)
+	v = present("clean_desktop")
+	if v.Passing || !strings.Contains(v.Detail, "xác nhận trên web") {
+		t.Fatalf("chờ chủ máy dọn: %+v", v)
 	}
 	if n := tr.Notify(v); !n.Warning {
-		t.Fatalf("dọn lỗi phải báo chủ máy: %+v", n)
+		t.Fatalf("chờ dọn phải báo chủ máy: %+v", n)
+	}
+}
+
+// Máy vẫn "Sẵn sàng" nhưng server có lời nhắc (chủ máy đang dùng nên tạm ẩn, lần tự dọn trước còn sót):
+// tray phải hiện, và không bật thông báo mỗi lần chủ máy chạm chuột.
+func TestReadyAdviceShownWithoutNotification(t *testing.T) {
+	now := time.Unix(1000, 0)
+	var tr Tracker
+	present := func(host *proto.HostStatus, advice, code string) (State, View) {
+		st := Compose(Inputs{Conn: ConnConnected, Pilot: true, Host: host,
+			Server: &ServerStatus{Status: "Sẵn sàng", Account: "chủ", Advice: advice, AdviceCode: code}})
+		st.Updated = now.Unix()
+		return st, tr.Present(&st, now)
+	}
+	_, v := present(healthyHost(), "", "")
+	tr.Notify(v)
+	st, v := present(healthyHost(), "Đang có người dùng PC nên tạm ẩn với khách thuê.", "in_use")
+	if st.Level != LevelReady || !strings.Contains(v.Detail, "tạm ẩn với khách thuê") {
+		t.Fatalf("lời nhắc của server bị mất: %+v %+v", st, v)
+	}
+	if n := tr.Notify(v); n.Title != "" {
+		t.Fatalf("chỉ là lời nhắc, không bật thông báo: %+v", n)
+	}
+	// Agent tự thấy lỗi thì lỗi đó vẫn đứng trước.
+	broken := healthyHost()
+	broken.Sunshine.Running = false
+	st, _ = present(broken, "Đang có người dùng PC nên tạm ẩn với khách thuê.", "in_use")
+	if st.Level != LevelAttention || strings.Contains(st.Advice, "tạm ẩn") {
+		t.Fatalf("lỗi trên máy phải đứng trước: %+v", st)
 	}
 }
 

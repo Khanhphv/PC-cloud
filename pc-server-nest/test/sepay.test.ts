@@ -263,7 +263,7 @@ test('renters see their own top-up details and QR from the app and the web', asy
   const app = bearer('300');
   const web = cookie('300');
   const info = await (await fetch(url + '/topup', { headers: app })).json();
-  assert.deepEqual(info, { bank: 'MBBank', account, account_name: 'CONG TY TEST', code: wallet.code('300'), min: 10_000, max: 20_000_000 });
+  assert.deepEqual(info, { bank: 'MBBank', account, account_name: 'CONG TY TEST', code: wallet.code('300'), min: 10_000, max: 20_000_000, suggested: [50_000, 100_000, 200_000, 500_000] });
   assert.deepEqual(await (await fetch(url + '/topup', { headers: web })).json(), info);
   assert.notEqual((await (await fetch(url + '/topup', { headers: bearer('301') })).json()).code, info.code);
 

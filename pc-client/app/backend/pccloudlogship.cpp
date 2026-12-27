@@ -89,7 +89,7 @@ void PcCloudClient::shipLogs()
         const bool nonRetryable = status == 400 || status == 413;
         if (!ok && !nonRetryable) {
             // Gửi lại ở lượt sau — không logActivity() ở đây để tránh vòng log-gửi-log lặp lại
-            // khi server đang lỗi (giống lý do refreshHosts() không log khi gọi thành công).
+            // khi server đang lỗi (log của việc gửi log).
             QMutexLocker locker(&s_LogQueueMutex);
             for (int i = lines.size() - 1; i >= 0; --i) {
                 s_LogQueue.prepend(lines.at(i));

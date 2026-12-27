@@ -109,7 +109,7 @@ export const clientPaths: Routes = {
     tag: renting, summary: 'Trạng thái phiên hiện tại', auth: 'renterToken',
     note: 'Với phiên trả tiền, gửi `attempt` mà không có `catalog` là hỏi đúng phiên đó, kể cả khi đã xong (có `rental` làm biên nhận). Các trường hợp khác trả phiên đang chạy trước, rồi tới lượt chưa dùng. ' +
       'Không có lượt nào thì trả `empty` nếu có `catalog=1`, không thì 403.',
-    query: { ...sessionQuery, catalog: choice(['1'], 'Kèm danh sách PC, lượt thử và số dư ví') }, ok: ref('PilotSession'),
+    query: { ...sessionQuery, catalog: choice(['1'], 'Kèm danh sách PC, lượt thử, số dư ví, chu kỳ làm mới và phiên bản điều khoản') }, ok: ref('PilotSession'),
     errors: { 403: 'Không có lượt nào, hoặc cần HTTPS', 409: 'Đang giữ một PC khác với `agent`' },
   },
   'POST /api/v1/pilot/session/alive': {
@@ -120,7 +120,7 @@ export const clientPaths: Routes = {
   },
   'POST /api/v1/pilot/session/{action}': {
     tag: renting, summary: 'Giữ máy, báo hình đầu, kết nối lại, chuyển thiết bị, hủy hoặc kết thúc', auth: 'renterToken',
-    note: '`reserve` cần `agent`; thêm `minutes` và `price` là thuê trả tiền và **giữ tiền trong ví**. Các thao tác khác cần `attempt`. `cancel` chỉ dùng được trước khi có hình. ' +
+    note: '`reserve` cần `agent`; thêm `minutes` và `price` là thuê trả tiền và **giữ tiền trong ví**. Các thao tác khác cần `attempt`. Lỗi có mã thì trả mã ở header `X-PC-Error`; gửi `X-PC-Lang` thì câu lỗi theo ngôn ngữ đó. `cancel` chỉ dùng được trước khi có hình. ' +
       '`frame` bắt đầu tính giờ; `end` chốt tiền theo số phút đã dùng (ít nhất 1 phút) và trả phần còn lại. ' +
       'Mỗi phiên chỉ một thiết bị giữ: thiết bị khác của cùng tài khoản bị 409 `session on another device` cho tới khi gọi `takeover`.',
     path: { action: choice(['reserve', 'cancel', 'frame', 'resume', 'takeover', 'end']) },
@@ -142,7 +142,7 @@ export const clientPaths: Routes = {
   // ---- Nạp tiền (src/billing) ----
   'GET /api/v1/payments/topup': {
     tag: 'Nạp tiền', summary: 'Thông tin chuyển khoản nạp ví', auth: ['webSession', 'renterToken'], note: 'Có header Authorization thì dùng token app, không thì dùng phiên web của người thuê.',
-    ok: obj({ bank: str(), account: str('Số tài khoản'), account_name: str(), code: str('Mã nạp cố định, ghi trong nội dung chuyển khoản'), min: int(), max: int() }),
+    ok: obj({ bank: str(), account: str('Số tài khoản'), account_name: str(), code: str('Mã nạp cố định, ghi trong nội dung chuyển khoản'), min: int(), max: int(), suggested: list(int(), 'Các mức gợi ý') }),
     errors: { 403: notRenter, 404: 'Server tắt thanh toán' },
   },
   'GET /api/v1/payments/topup/qr': {

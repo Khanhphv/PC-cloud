@@ -16,7 +16,7 @@ DEFINES += PC_CLOUD_HEADSCALE_URL=\\\"https://headscale.example.test:8443\\\"
 HEADERS += ../app/backend/pccloudcrash.h ../app/backend/crashwriter.h
 SOURCES += ../app/backend/pccloudcrash.cpp ../app/backend/crashwriter.cpp
 
-HEADERS += ../app/backend/pilotapi.h ../app/backend/pilotheartbeat.h
+HEADERS += ../app/backend/termscache.h ../app/backend/pilotapi.h ../app/backend/pilotheartbeat.h
 SOURCES += ../app/backend/pilotapi.cpp
 
 HEADERS += ../app/backend/updatecommand.h

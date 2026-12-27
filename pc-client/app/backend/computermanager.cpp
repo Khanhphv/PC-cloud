@@ -213,10 +213,9 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     // requests would not be aborted and block termination.
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, &ComputerManager::handleAboutToQuit);
 
-    // Nguồn host pc-cloud (MVP giai đoạn 1): poll độc lập, luôn chạy trong vòng đời app,
-    // không phụ thuộc startPolling()/stopPollingAsync() hay enableMdns.
+    // Đăng ký thiết bị và gửi log/crash: chạy suốt vòng đời app, không phụ thuộc startPolling()/stopPollingAsync().
+    // PC đang thuê do loadPilotHost() đưa vào, không lấy danh sách host theo thiết bị nữa.
     m_PcCloudClient = new PcCloudClient(this);
-    connect(m_PcCloudClient, &PcCloudClient::activityLogChanged, this, &ComputerManager::cloudLogChanged);
     connect(m_PcCloudClient, &PcCloudClient::tailscaleSetupFinished, this,
             [this](const QString& agentId, const QString& error) {
         if (error.isEmpty()) {
@@ -226,20 +225,6 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     });
     connect(m_PcCloudClient, &PcCloudClient::tailscaleSwitchNeeded,
             this, &ComputerManager::cloudTailscaleSwitchNeeded);
-    connect(m_PcCloudClient, &PcCloudClient::hostsReady,
-            this, &ComputerManager::handlePcCloudHostsReady);
-
-    connect(m_PcCloudClient, &PcCloudClient::catalogReady, this, [this](const QVariantList& hosts) {
-        m_CloudCatalog = hosts;
-        m_CatalogLoaded = true;
-        emit cloudCatalogChanged();
-    });
-    connect(m_PcCloudClient, &PcCloudClient::resolveFailed, this, &ComputerManager::cloudResolveEnded);
-    connect(m_PcCloudClient, &PcCloudClient::hostResolved, this, [this](const PcCloudHost& h) {
-        emit cloudResolveEnded({});
-        handlePcCloudHostsReady({h});
-        emit cloudHostSelected(h.agentId);
-    });
     connect(this, &ComputerManager::pairingCompleted, this, [this](NvComputer* computer, const QString& error) {
         if (m_ActivePairs.remove(computer->agentId)) {
             m_PcCloudClient->reportPairResult(computer->agentId, error.isEmpty());
@@ -247,12 +232,12 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     });
     m_PcCloudPollTimer = new QTimer(this);
     connect(m_PcCloudPollTimer, &QTimer::timeout,
-            m_PcCloudClient, &PcCloudClient::refreshHosts);
+            m_PcCloudClient, &PcCloudClient::enroll);
     connect(m_PcCloudPollTimer, &QTimer::timeout,
             m_PcCloudClient, &PcCloudClient::shipLogs);
     connect(m_PcCloudPollTimer, &QTimer::timeout, m_PcCloudClient, [this]() { m_PcCloudClient->shipCrash(Path::getLogDir()); });
     m_PcCloudPollTimer->start(10000);
-    m_PcCloudClient->refreshHosts();
+    m_PcCloudClient->enroll();
 
     // Lỗi relay PIN bị nuốt mất nếu không log — chỉ để debug, không phải nguồn sự thật
     // về pairing (đó vẫn là pairingCompleted/NvPairingManager như cũ).
@@ -260,7 +245,6 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
         if (!ok) {
             qWarning() << "pc-cloud: relay PIN tới" << agentId << "lỗi:" << error;
             cancelCloudPair(agentId);
-            emit cloudRelayFailed(agentId, error);
         }
     });
 }
@@ -273,11 +257,6 @@ bool ComputerManager::crashPending() const
 void ComputerManager::answerCrash(bool send)
 {
     PcCloudCrash::answer(Path::getLogDir(), send);
-}
-
-QStringList ComputerManager::cloudLog() const
-{
-    return m_PcCloudClient->activityLog();
 }
 
 ComputerManager::~ComputerManager()
@@ -869,16 +848,6 @@ void ComputerManager::stopPollingAsync()
     }
 }
 
-void ComputerManager::resolvePcCloudHost(QString address)
-{
-    if (!QHostAddress(address).isNull()) {
-        m_PcCloudClient->resolveHost(address, -1);
-        return;
-    }
-    const QUrl url("moonlight://" + address);
-    m_PcCloudClient->resolveHost(url.isValid() ? url.host() : QString(), url.port());
-}
-
 void ComputerManager::addNewHostManually(QString address)
 {
     QUrl url = QUrl::fromUserInput("moonlight://" + address);
@@ -1202,8 +1171,7 @@ void ComputerManager::handlePcCloudHostsReady(QVector<PcCloudHost> hosts)
             }
 
             if (changed) {
-                // Báo cho ComputerModel/QML biết agentId đã có, nếu chưa thì nút pair
-                // vẫn rơi về luồng PIN cũ (xem PcView.qml).
+                // Báo cho ComputerModel biết agentId đã có, để PilotStreamView tìm ra PC này.
                 handleComputerStateChanged(matchedComputer);
             }
 

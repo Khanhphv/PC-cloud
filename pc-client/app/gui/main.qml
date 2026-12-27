@@ -322,33 +322,6 @@ ApplicationWindow {
             }
 
             NavigableToolButton {
-                id: addPcButton
-                visible: stackView.currentItem instanceof PcView
-
-                iconSource:  "qrc:/res/ic_add_to_queue_white_48px.svg"
-
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Add PC manually") + (newPcShortcut.nativeText ? (" ("+newPcShortcut.nativeText+")") : "")
-
-                Shortcut {
-                    id: newPcShortcut
-                    enabled: addPcButton.visible
-                    sequence: StandardKey.New
-                    onActivated: addPcButton.clicked()
-                }
-
-                onClicked: {
-                    addPcDialog.open()
-                }
-
-                Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
-                }
-            }
-
-            NavigableToolButton {
                 id: updateButton
                 iconSource: "qrc:/res/update.svg"
                 visible: AutoUpdateChecker.supported &&
@@ -520,83 +493,6 @@ ApplicationWindow {
             // StreamSegue assumes its dialog will be re-created each time we
             // start streaming, so fake it by wiping out the text each time.
             text = ""
-        }
-    }
-
-    Connections {
-        target: ComputerManager
-        function onCloudResolveEnded(error) {
-            cloudResolveDialog.close()
-            if (error) {
-                cloudResolveError.text = error
-                cloudResolveError.open()
-            }
-        }
-    }
-
-    NavigableMessageDialog {
-        id: cloudResolveDialog
-        showSpinner: true
-        text: qsTr("Đang chuẩn bị kết nối…")
-        standardButtons: Dialog.Cancel
-        onRejected: ComputerManager.cancelPcCloudResolve()
-    }
-
-    NavigableMessageDialog {
-        id: cloudResolveError
-        standardButtons: Dialog.Retry | Dialog.Cancel
-        onAccepted: addPcDialog.open()
-    }
-
-    NavigableDialog {
-        id: addPcDialog
-        property string label: qsTr("Enter the IP address of your host PC:")
-
-        standardButtons: Dialog.Ok | Dialog.Cancel
-
-        onOpened: {
-            // Force keyboard focus on the textbox so keyboard navigation works
-            editText.forceActiveFocus()
-        }
-
-        onClosed: {
-            editText.clear()
-        }
-
-        onAccepted: {
-            if (editText.text) {
-                if (manualHost.checked) {
-                    ComputerManager.addNewHostManually(editText.text.trim())
-                } else {
-                    cloudResolveDialog.open()
-                    ComputerManager.resolvePcCloudHost(editText.text.trim())
-                }
-            }
-        }
-
-        ColumnLayout {
-            Label {
-                text: addPcDialog.label
-                font.bold: true
-            }
-
-            CheckBox {
-                id: manualHost
-                text: qsTr("Thêm host thủ công")
-            }
-            TextField {
-                id: editText
-                Layout.fillWidth: true
-                focus: true
-
-                Keys.onReturnPressed: {
-                    addPcDialog.accept()
-                }
-
-                Keys.onEnterPressed: {
-                    addPcDialog.accept()
-                }
-            }
         }
     }
 }

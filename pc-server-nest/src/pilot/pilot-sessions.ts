@@ -2,11 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { AgentSocket } from '../agent-socket';
-import { Quote, Rentals } from '../billing/rentals';
+import { Quote, rentalPackages, Rentals } from '../billing/rentals';
 import { Database } from '../database';
 import { Settings } from '../settings';
 import { AttemptEvents } from './attempt-events';
-import { openPaidGrant } from './paid-reserve';
+import { openPaidGrant, tooManyAwaitingCleanup } from './paid-reserve';
 import { PilotHosts } from './pilot-hosts';
 import { confirmOverdue, endSessions, reopenTrial } from './pilot-leases';
 import { PilotError, transaction } from './transaction';
@@ -18,6 +18,10 @@ export type SessionAction = '' | 'reserve' | 'cancel' | 'frame' | 'resume' | 'ta
 // reserved = đang giữ máy chờ hình; cleanup = chờ chủ máy dọn trước khi chuyển PC khác;
 // used = đã lên hình (hoặc bị ngắt), hết lượt.
 export type TrialStatus = 'closed' | 'available' | 'reserved' | 'cleanup' | 'used';
+
+// Khách làm được gì với một PC trong danh sách: dùng lượt thử, thuê trả tiền, hoặc không được kèm lý do.
+export type OfferMode = 'trial' | 'rent' | 'none';
+export type OfferReason = '' | 'own_pc' | 'cleanup_limit' | 'trial_waiting' | 'trial_used' | 'no_trial';
 
 // Phiên còn sống: đang giữ máy, chờ hình hoặc đang chơi.
 const liveStatuses = ['arming', 'pending', 'committing', 'active'];
@@ -99,10 +103,10 @@ export class PilotSessions {
   // Gọi trong transaction của step(); reserve lỗi sau đó thì rollback luôn lượt vừa nhận.
   private claimTrial(renter: string, agent: string, now: number): boolean {
     const trial = this.trial(renter, now);
-    if (trial.status === 'cleanup') throw new PilotError(409, 'trial awaiting cleanup');
+    if (trial.status === 'cleanup') throw new PilotError(409, 'trial awaiting cleanup', 'trial_waiting');
     if (trial.status !== 'available') return false;
     const pc = this.db.prepare('SELECT minutes FROM pilot_pcs WHERE agent=? AND owner IS NOT NULL AND enabled=1').get(agent);
-    if (!pc) throw new PilotError(409, 'PC closed for rental');
+    if (!pc) throw new PilotError(409, 'PC closed for rental', 'pc_closed');
     // Chuyển PC: bỏ lượt chưa dùng ở PC cũ để không thành 2 lượt. Giữ dòng pilot_sessions làm lịch sử.
     if (trial.agent && trial.trialRenter) {
       this.db.prepare('DELETE FROM pilot_grants WHERE renter=? AND agent=?').run(trial.trialRenter, trial.agent);
@@ -122,30 +126,42 @@ export class PilotSessions {
   // PC đang mở cho thuê, sẵn sàng và không có người ngồi tại máy; minutes = lượt thử còn lại của người thuê (0 nếu đã dùng/chưa cấp).
   // Còn lượt thử tự động thì PC chưa cấp hiện thời lượng mặc định của PC.
   offers(renter: string, now = Date.now()) {
-    const trial = this.trial(renter, now).status === 'available';
+    const turn = this.trial(renter, now).status;
+    const trial = turn === 'available';
     const discord = this.discord(renter);
+    const limited = this.rentals.enabled && !!discord && tooManyAwaitingCleanup(this.db, discord);
     const rows = this.db.prepare(`SELECT a.agent_id,
         CASE WHEN EXISTS(SELECT 1 FROM pilot_sessions used WHERE used.renter=g.renter AND used.agent=g.agent AND used.deadline>0)
           THEN 0 ELSE coalesce(g.minutes,0) END AS minutes,
         g.renter IS NULL AS ungranted, p.minutes AS pc_minutes,
-        coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name, p.price, coalesce(a.connect_mode,'') AS connect_mode, coalesce(a.gpu_name,'') AS gpu, coalesce(a.ram_mb,0) AS ram_mb,
+        coalesce(nullif(p.name,''),a.hostname,a.agent_id) AS name, p.price, p.owner, coalesce(a.connect_mode,'') AS connect_mode, coalesce(a.gpu_name,'') AS gpu, coalesce(a.ram_mb,0) AS ram_mb,
         (SELECT m.rtt_avg_ms FROM metrics m WHERE m.agent_id=a.agent_id ORDER BY m.ts DESC LIMIT 1) AS rtt
       FROM agents a JOIN pilot_pcs p ON p.agent=a.agent_id LEFT JOIN pilot_grants g ON g.renter=? AND g.agent=a.agent_id
       WHERE p.enabled=1 AND p.owner IS NOT NULL
         AND NOT EXISTS(SELECT 1 FROM pilot_leases l WHERE l.agent=a.agent_id)
         AND NOT EXISTS(SELECT 1 FROM pilot_sessions s WHERE s.agent=a.agent_id AND (s.deadline>? OR (s.deadline=0 AND s.wait_until>?)))
       ORDER BY a.agent_id`).all(renter, now, now);
-    return rows.filter((row) => this.isReady(String(row.agent_id)) && !this.hosts.inUse(String(row.agent_id))).map((row) => ({
-      agent: String(row.agent_id), minutes: trial && Number(row.ungranted) ? Number(row.pc_minutes) : Number(row.minutes),
-      name: plainName(row.name), price: Number(row.price), gpu: plainName(row.gpu),
-      ram_mb: Number(row.ram_mb),
-      // tailscale: app cài Tailscale trước khi giữ máy, để thời gian cài không ăn vào hạn chờ hình.
-      connect_mode: String(row.connect_mode),
-      // RTT host → server: thẻ PC của app ước tính độ trễ theo số này (chưa đo khách ↔ host).
-      rtt_ms: row.rtt == null ? null : Math.round(Number(row.rtt)),
-      // Thuê trả tiền được không. Tắt thanh toán thì không có field này.
-      ...(this.rentals.enabled ? { paid: !!discord && !!this.rentals.offer(discord, String(row.agent_id), now) } : {}),
-    }));
+    return rows.filter((row) => this.isReady(String(row.agent_id)) && !this.hosts.inUse(String(row.agent_id))).map((row) => {
+      const minutes = trial && Number(row.ungranted) ? Number(row.pc_minutes) : Number(row.minutes);
+      const price = Number(row.price);
+      const paid = !!discord && !!this.rentals.offer(discord, String(row.agent_id), now);
+      // Còn lượt thử ở máy này thì dùng trước: openPaidGrant cũng từ chối thuê trả tiền khi còn lượt.
+      const mode: OfferMode = minutes > 0 ? 'trial' : paid && !limited ? 'rent' : 'none';
+      const reason: OfferReason = mode !== 'none' ? '' : paid ? 'cleanup_limit'
+        : this.rentals.enabled && row.owner === discord ? 'own_pc'
+        : turn === 'cleanup' || turn === 'reserved' ? 'trial_waiting' : turn === 'used' ? 'trial_used' : 'no_trial';
+      return {
+        agent: String(row.agent_id), minutes, name: plainName(row.name), price, gpu: plainName(row.gpu),
+        ram_mb: Number(row.ram_mb),
+        // tailscale: app cài Tailscale trước khi giữ máy, để thời gian cài không ăn vào hạn chờ hình.
+        connect_mode: String(row.connect_mode),
+        // RTT host → server: thẻ PC của app ước tính độ trễ theo số này (chưa đo khách ↔ host).
+        rtt_ms: row.rtt == null ? null : Math.round(Number(row.rtt)),
+        mode, reason,
+        // Thuê trả tiền được không, và các gói. Tắt thanh toán thì không có field này.
+        ...(this.rentals.enabled ? { paid, packages: paid ? rentalPackages(price) : [] } : {}),
+      };
+    });
   }
 
   // Phần chỉ có khi mở màn chọn máy: danh sách PC, lượt thử, số dư ví.
@@ -211,7 +227,7 @@ export class PilotSessions {
     if (action === 'end' && this.db.prepare(`SELECT 1 FROM pilot_sessions WHERE attempt=?1 AND renter<>?2
         AND NOT EXISTS(SELECT 1 FROM rentals WHERE attempt=?1)
         UNION ALL SELECT 1 FROM rentals WHERE attempt=?1 AND renter IS NOT ?3`).get(queryAttempt, renter, this.discord(renter) ?? null)) {
-      throw new PilotError(403, 'session of another account');
+      throw new PilotError(403, 'session of another account', 'session_other_account');
     }
     const finished = this.finished(input, now);
     if (finished) return { leaseChanged: '', response: finished };
@@ -265,7 +281,7 @@ export class PilotSessions {
     const lease = { attempt: String(leaseRow?.attempt ?? ''), phase: String(leaseRow?.phase ?? ''), until: Number(leaseRow?.until_ms ?? 0) };
     if (lease.attempt) {
       if (action && (lease.attempt !== s.attempt || lease.phase === 'cleanup' || lease.phase === 'dirty')) {
-        throw new PilotError(409, 'host awaiting cleanup');
+        throw new PilotError(409, 'host awaiting cleanup', 'pc_cleaning');
       }
       if (lease.attempt === s.attempt) {
         if ((lease.phase === 'arming' || lease.phase === 'armed') && now >= lease.until - (action === 'frame' ? frameMarginMs : 0)) {
@@ -278,11 +294,11 @@ export class PilotSessions {
         }
       }
     }
-    if (target && target !== agent) throw new PilotError(409, 'another PC is reserved');
+    if (target && target !== agent) throw new PilotError(409, 'another PC is reserved', 'other_pc_reserved');
 
     const live = liveStatuses.includes(s.status);
     const elsewhere = live && !!session?.elsewhere;
-    if (elsewhere && action && action !== 'takeover') throw new PilotError(409, 'session on another device');
+    if (elsewhere && action && action !== 'takeover') throw new PilotError(409, 'session on another device', 'session_elsewhere');
     // Thiết bị đang tiếp tục phiên là thiết bị giữ phiên. Host chỉ ngắt thiết bị cũ khi thiết bị này ghép nối xong.
     const claim = () => {
       if (session?.mine) return;
@@ -303,13 +319,13 @@ export class PilotSessions {
       case 'reserve':
         if (s.status === 'expired') throw new PilotError(410, 'trial expired');
         if (s.status === 'available') {
-          if (!this.isReady(agent)) throw new PilotError(409, 'host no longer ready');
+          if (!this.isReady(agent)) throw new PilotError(409, 'host no longer ready', 'pc_not_ready');
           if (!this.db.prepare('SELECT 1 FROM pilot_pcs WHERE agent=? AND owner IS NOT NULL AND enabled=1').get(agent)) {
-            throw new PilotError(409, 'PC closed for rental');
+            throw new PilotError(409, 'PC closed for rental', 'pc_closed');
           }
           if (this.db.prepare('SELECT 1 FROM pilot_sessions WHERE agent=? AND renter<>? AND (deadline>? OR (deadline=0 AND wait_until>?))')
-            .get(agent, renter, now, now)) throw new PilotError(409, 'host busy');
-          if (this.hosts.inUse(agent)) throw new PilotError(409, 'host in use');
+            .get(agent, renter, now, now)) throw new PilotError(409, 'host busy', 'pc_taken');
+          if (this.hosts.inUse(agent)) throw new PilotError(409, 'host in use', 'pc_owner_active');
           s.attempt = randomBytes(16).toString('hex');
           s.minutes = minutes;
           s.status = 'arming';
@@ -396,7 +412,7 @@ export class PilotSessions {
 
   // Nhịp chơi và Giữ máy chỉ nhận từ thiết bị đang giữ phiên: nhịp muộn của thiết bị cũ không được tính tiền.
   requireDevice(renter: string, device: Buffer, attempt: string) {
-    if (this.heldElsewhere(renter, device, attempt)) throw new PilotError(409, 'session on another device');
+    if (this.heldElsewhere(renter, device, attempt)) throw new PilotError(409, 'session on another device', 'session_elsewhere');
   }
 
   private heldElsewhere(renter: string, device: Buffer, attempt: string): boolean {

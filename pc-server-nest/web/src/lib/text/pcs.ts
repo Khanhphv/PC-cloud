@@ -64,6 +64,11 @@ export const pcText = {
     'Tailscale on this PC is signed in to another network, so renters cannot connect. Log out of Tailscale (right-click its tray icon) and the PC joins the PC Cloud network within about 5 minutes.',
     '此主机的 Tailscale 登录了其他网络，租客无法连接。请退出 Tailscale（右键点击托盘图标），主机会在约 5 分钟内自动加入 PC Cloud 网络。',
   ],
+  'advice.check_firewall': [
+    'Windows Firewall trên PC đang tắt hoặc đang chặn Sunshine nên PC tạm ẩn với khách. Bật Windows Firewall cho cả ba mạng Domain, Private và Public, và gỡ rule chặn Sunshine nếu có.',
+    'Windows Firewall is off or blocking Sunshine on this PC, so it is hidden from renters. Turn it on for the Domain, Private and Public networks, and remove any rule that blocks Sunshine.',
+    '此主机的 Windows 防火墙已关闭或正在拦截 Sunshine，因此暂时对租客隐藏。请为域、专用和公用三种网络开启 Windows 防火墙，并删除拦截 Sunshine 的规则。',
+  ],
   'advice.check_sunshine': [
     'Kiểm tra Sunshine, mục Desktop và đường kết nối mạng.',
     'Check Sunshine, its Desktop entry and the network connection.',

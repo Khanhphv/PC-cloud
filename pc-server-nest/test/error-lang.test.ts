@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -9,7 +10,7 @@ import { PilotError } from '../src/pilot/transaction';
 import { errorMessage, requestLang } from '../src/request-lang';
 import { connectCSP, connectPage } from '../src/web/connect-page';
 import { texts } from '../web/src/lib/i18n';
-import { server } from './rental-server';
+import { price, renterId, server } from './rental-server';
 
 const vietnamese = /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i;
 const request = (headers: Record<string, string>, url = '/api/web/host/pcs') => ({ headers, url }) as unknown as IncomingMessage;
@@ -87,7 +88,44 @@ test('chữ gốc và mã trạng thái của mọi lỗi có mã được giữ
     'web_login_failed 401 Discord login failed',
     'web_login_limited error.status Đăng nhập quá nhiều lần. Đợi 1 phút rồi thử lại.',
     'web_login_off 503 Discord web login unavailable',
+    // Giữ máy trong app (app 0.5.x cũ so nguyên văn các câu này).
+    'balance_low 402 insufficient balance',
+    'cleanup_limit 409 too many PCs awaiting cleanup',
+    'minutes_invalid 400 invalid minutes',
+    'other_pc_reserved 409 another PC is reserved',
+    'paid_unavailable 409 PC not available for paid rental',
+    'pc_cleaning 409 host awaiting cleanup',
+    'pc_closed 409 PC closed for rental',
+    'pc_not_ready 409 host no longer ready',
+    'pc_owner_active 409 host in use',
+    'pc_taken 409 host busy',
+    'price_changed 409 price changed',
+    'session_active 409 another session is active',
+    'session_elsewhere 409 session on another device',
+    'session_other_account 403 session of another account',
+    'trial_left 409 free trial still available on this PC',
+    'trial_waiting 409 trial awaiting cleanup',
   ].sort());
+});
+
+// App dựa vào mã trong header này; câu trong body theo X-PC-Lang app gửi, app cũ không gửi thì vẫn chữ cũ.
+test('lỗi thuê máy trả mã ở X-PC-Error, câu theo X-PC-Lang', async (t) => {
+  const s = await server(t);
+  const token = randomBytes(32);
+  s.db().prepare('INSERT INTO pilot_logins VALUES(?,?,?,unixepoch()+9999)').run(createHash('sha256').update(token).digest(), renterId, 'renter-' + renterId);
+  const reserve = async (query: string, headers: Record<string, string> = {}) => {
+    const response = await fetch(`${await s.app().getUrl()}/api/v1/pilot/session/reserve?agent=host-1&${query}`, {
+      method: 'POST', headers: { 'X-PC-Cloud-Proxy': 'proxy', Authorization: 'Bearer ' + token.toString('hex'), ...headers },
+    });
+    return [response.status, response.headers.get('x-pc-error'), (await response.text()).trim()];
+  };
+  assert.deepEqual(await reserve('minutes=60&price=1'), [409, 'price_changed', 'price changed']);
+  assert.deepEqual(await reserve('minutes=60&price=1', { 'X-PC-Lang': 'vi' }), [409, 'price_changed', errorTexts.price_changed[0]]);
+  assert.deepEqual(await reserve('minutes=60&price=1', { 'X-PC-Lang': 'zh' }), [409, 'price_changed', errorTexts.price_changed[2]]);
+  s.db().prepare('UPDATE pilot_pcs SET price=1000000').run();
+  assert.deepEqual(await reserve('minutes=60&price=1000000'), [402, 'balance_low', 'insufficient balance']);
+  s.db().prepare('UPDATE pilot_pcs SET price=?').run(price);
+  assert.deepEqual((await reserve(`minutes=60&price=${price}`)).slice(0, 2), [200, null], 'không lỗi thì không có mã');
 });
 
 test('trang mở thẳng (/pilot/*, /download/*) chưa chọn ngôn ngữ thì báo lỗi tiếng Anh', () => {

@@ -5,9 +5,7 @@
 #include <QSysInfo>
 #include <QTimer>
 #include <QUrlQuery>
-#include <QHostAddress>
 #include "autoupdatechecker.h"
-#include "pccloudendpoint.h"
 #include "pccloudtailscale.h"
 #include <QCryptographicHash>
 #include <QDir>
@@ -20,7 +18,6 @@
 
 #include <QNetworkReply>
 #include <QJsonDocument>
-#include <QJsonArray>
 #include <QJsonObject>
 #include <QUrl>
 #include <QSettings>
@@ -397,10 +394,6 @@ void PcCloudClient::finishTailscaleSetup(const QString& agentId, const QString& 
     m_TailscalePilotAttempt.clear();
     logActivity(!error.isEmpty() ? error : installed ? tr("Đã cài Tailscale.") : tr("Đã kết nối mạng PC Cloud."));
     emit tailscaleSetupFinished(agentId, error);
-    if (error.isEmpty() && !installed) {
-        emit hostsReady(m_ReadyHosts);
-        refreshHosts();
-    }
 }
 
 static QString replyStatus(QNetworkReply* reply)
@@ -410,64 +403,32 @@ static QString replyStatus(QNetworkReply* reply)
                             : QObject::tr("Lỗi mạng (%1)").arg(int(reply->error()));
 }
 
-void PcCloudClient::refreshHosts()
+// Đăng ký thiết bị để gửi được log và báo cáo crash. Gọi lại mỗi 10 giây tới khi được, xong rồi thì không gọi nữa.
+void PcCloudClient::enroll()
 {
-    // Tránh poll chồng nhau nếu pc-server trả lời chậm hơn chu kỳ timer.
-    if (m_RefreshInFlight) {
+    if (m_Enrolled || m_EnrollInFlight) {
         return;
     }
-    m_RefreshInFlight = true;
-
-    if (!m_Enrolled) {
-        QSettings settings;
-        const auto identity = pcCloudIdentity(settings);
-        if (QUrl(serverUrl()).scheme() != QStringLiteral("https") ||
-            identity.value("token").toString().size() != 64) {
-            logActivity(tr("Không thể đăng ký. Kiểm tra cấu hình HTTPS và danh tính thiết bị."));
-            m_RefreshInFlight = false;
-            return;
-        }
-        auto request = cloudRequest(serverUrl() + "/api/v1/clients/enroll");
-        request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-        request.setRawHeader("Authorization", "Bearer " + identity.value("token").toString().toLatin1());
-        QJsonObject body{{"client_id", identity.value("client_id")}, {"name", QSysInfo::machineHostName()}};
-        logActivity(tr("POST /api/v1/clients/enroll · Đang đăng ký"));
-        auto reply = m_Nam->post(request, QJsonDocument(body).toJson());
-        connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-            logActivity("POST /api/v1/clients/enroll · " + replyStatus(reply));
-            m_Enrolled = reply->error() == QNetworkReply::NoError &&
-                         reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 204;
-            m_RefreshInFlight = false;
-            reply->deleteLater();
-            if (m_Enrolled) {
-                refreshHosts();
-            }
-        });
+    QSettings settings;
+    const auto identity = pcCloudIdentity(settings);
+    if (QUrl(serverUrl()).scheme() != QStringLiteral("https") ||
+        identity.value("token").toString().size() != 64) {
+        logActivity(tr("Không thể đăng ký. Kiểm tra cấu hình HTTPS và danh tính thiết bị."));
         return;
     }
-
-    if (m_EventReply && m_EventsHealthy) {
-        checkPendingHost();
-        m_RefreshInFlight = false;
-        return;
-    }
-    auto reply = m_Nam->get(deviceRequest("/api/v1/hosts"));
+    m_EnrollInFlight = true;
+    auto request = cloudRequest(serverUrl() + "/api/v1/clients/enroll");
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setRawHeader("Authorization", "Bearer " + identity.value("token").toString().toLatin1());
+    QJsonObject body{{"client_id", identity.value("client_id")}, {"name", QSysInfo::machineHostName()}};
+    logActivity(tr("POST /api/v1/clients/enroll · Đang đăng ký"));
+    auto reply = m_Nam->post(request, QJsonDocument(body).toJson());
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        logActivity("POST /api/v1/clients/enroll · " + replyStatus(reply));
+        m_Enrolled = reply->error() == QNetworkReply::NoError &&
+                     reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 204;
+        m_EnrollInFlight = false;
         reply->deleteLater();
-        m_RefreshInFlight = false;
-        // Chỉ log khi lỗi — vòng fallback poll này chạy mỗi 10s khi SSE không hoạt động, log mỗi
-        // lần thành công sẽ phình to PCCloud-*.log vô ích (publishHosts() đã tự log khi đổi dữ liệu).
-        if (reply->error() != QNetworkReply::NoError) {
-            logActivity("GET /api/v1/hosts · " + replyStatus(reply));
-        }
-        if (reply->error() == QNetworkReply::NoError) {
-            if (!m_EventsHealthy) {
-                publishHosts(reply->readAll());
-            }
-            if (!m_EventReply) {
-                subscribe();
-            }
-        }
     });
 }
 
@@ -480,106 +441,24 @@ QNetworkRequest PcCloudClient::deviceRequest(const QString& path)
     return request;
 }
 
-void PcCloudClient::publishHosts(const QByteArray& data)
-{
-    const auto doc = QJsonDocument::fromJson(data);
-    if (!doc.isArray()) {
-        logActivity(tr("Danh sách host không hợp lệ."));
-        return;
-    }
-    QVector<PcCloudHost> hosts;
-    QVariantList catalog;
-    int onlineCount = 0;
-    for (const auto& entry : doc.array()) {
-        const auto obj = entry.toObject();
-        auto entryMap = obj.toVariantMap();
-        const bool ready = obj.value("ready").toBool();
-        const bool online = obj.value("online").toBool(ready);
-        QString availability = QStringLiteral("offline");
-        if (online) {
-            ++onlineCount;
-            availability = ready ? QStringLiteral("ready") : QStringLiteral("pending");
-        }
-        entryMap.insert(QStringLiteral("availability"), availability);
-        catalog.append(entryMap);
-        if (online && ready) {
-            hosts.append(PcCloudHost{obj.value("agent_id").toString(), obj.value("hostname").toString(),
-                                     obj.value("address").toString(), parsePcCloudPort(obj.value("port")), obj.value("uuid").toString()});
-        }
-    }
-    const QString summary = tr("%1 online · %2 offline · %3 sẵn sàng").arg(onlineCount).arg(catalog.size() - onlineCount).arg(hosts.size());
-    // Khi fallback poll 10s (SSE không hoạt động) gọi liên tục với kết quả không đổi, tránh log lặp
-    // lại dòng giống nhau mỗi lần — chỉ log khi nội dung thực sự thay đổi.
-    if (summary != m_LastHostSummary) {
-        m_LastHostSummary = summary;
-        logActivity(summary);
-    }
-    m_ReadyHosts = hosts;
-    emit catalogReady(catalog);
-    emit hostsReady(hosts);
-    checkPendingHost();
-}
-
-void PcCloudClient::subscribe()
-{
-    auto request = deviceRequest("/api/v1/hosts/events");
-    request.setTransferTimeout(15000);
-    auto reply = m_Nam->get(request);
-    m_EventReply = reply;
-    connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
-        while (reply->canReadLine()) {
-            const auto line = reply->readLine();
-            if (line.startsWith("data: ")) {
-                if (!m_EventsHealthy) logActivity(tr("Đang nhận cập nhật trực tiếp."));
-                m_EventsHealthy = true;
-                publishHosts(line.mid(6));
-            }
-        }
-    });
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        logActivity(tr("Luồng cập nhật đã đóng · %1").arg(replyStatus(reply)));
-        m_EventReply = nullptr;
-        m_EventsHealthy = false;
-        reply->deleteLater();
-    });
-}
-
 void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const QString& pin, const QString& name, const QString& attempt)
 {
-    if ((!m_Enrolled && m_PilotToken.isEmpty()) || QUrl(serverUrl()).scheme() != QStringLiteral("https")) {
-        logActivity(tr("Pair %1 thất bại: thiết bị chưa đăng ký qua HTTPS (enrolled=%2).").arg(agentId, m_Enrolled ? "true" : "false"));
-        emit pairRelayed(agentId, false, tr("Thiết bị chưa đăng ký qua HTTPS."));
+    if (m_PilotToken.isEmpty() || QUrl(serverUrl()).scheme() != QStringLiteral("https")) {
+        logActivity(tr("Pair %1 thất bại: chưa giữ máy hoặc server không phải HTTPS.").arg(agentId));
+        emit pairRelayed(agentId, false, tr("Chưa giữ máy này trên PC Cloud."));
         return;
     }
-    auto request = deviceRequest("/api/v1/hosts/" + QString::fromLatin1(QUrl::toPercentEncoding(agentId)) + "/pair");
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setTransferTimeout(30000);
-    const bool pilot = !m_PilotToken.isEmpty();
-    if (pilot) {
-        request.setUrl(QUrl(serverUrl() + "/api/v1/pilot/pair"));
-        request.setRawHeader("Authorization", "Bearer " + m_PilotToken.toLatin1());
-    }
-    QJsonObject body;
-    if (pilot) body["attempt"] = m_PilotAttempt;
-    for (const auto& host : std::as_const(m_ReadyHosts)) {
-        if (host.agentId == agentId && host.uuid == uuid && !uuid.isEmpty()) {
-            body["uuid"] = uuid;
-            body["address"] = host.address;
-            body["port"] = host.port;
-            break;
-        }
-    }
-    if (pilot && pilotHost.agentId == agentId && pilotHost.uuid == uuid)
-        body["uuid"] = uuid;
-    if (!body.contains("uuid")) {
-        logActivity(tr("Pair %1 thất bại: không còn khớp host trong danh sách sẵn sàng (uuid %2).").arg(agentId, uuid));
+    if (pilotHost.agentId != agentId || pilotHost.uuid != uuid || uuid.isEmpty()) {
+        logActivity(tr("Pair %1 thất bại: không khớp PC đang giữ (uuid %2).").arg(agentId, uuid));
         emit pairRelayed(agentId, false, tr("Thông tin host đã thay đổi."));
         return;
     }
+    auto request = cloudRequest(serverUrl() + "/api/v1/pilot/pair");
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setRawHeader("Authorization", "Bearer " + m_PilotToken.toLatin1());
+    request.setTransferTimeout(30000);
     m_Attempts.insert(agentId, attempt);
-    body["attempt_id"] = attempt;
-    body["pin"] = pin;
-    body["name"] = name;
+    const QJsonObject body{{"attempt", m_PilotAttempt}, {"uuid", uuid}, {"attempt_id", attempt}, {"pin", pin}, {"name", name}};
 
     logActivity(tr("POST pair relay %1 (attempt %2) · Đang gửi PIN tới host").arg(agentId, attempt));
     QNetworkReply* reply = m_Nam->post(request, QJsonDocument(body).toJson());
@@ -598,80 +477,10 @@ void PcCloudClient::pairHost(const QString& agentId, const QString& uuid, const 
     });
 }
 
-void PcCloudClient::cancelResolve()
-{
-    ++m_ResolveGeneration;
-    m_PendingIP.clear();
-    m_ResolveInFlight = false;
-}
-
-void PcCloudClient::resolveHost(QString ip, int port)
-{
-    cancelResolve();
-    const QHostAddress address(ip);
-    if (address.isNull()) {
-        emit resolveFailed(tr("Địa chỉ IP không hợp lệ."));
-        return;
-    }
-    m_PendingIP = address.toString();
-    m_PendingPort = port;
-    const auto generation = m_ResolveGeneration;
-    logActivity(tr("Đang chờ host sẵn sàng tại %1:%2").arg(m_PendingIP).arg(port));
-    QTimer::singleShot(30000, this, [this, generation]() {
-        if (m_ResolveGeneration == generation) {
-            logActivity(tr("Hết 30s chờ host %1 sẵn sàng (chưa thấy online+ready qua pc-server).").arg(m_PendingIP));
-            cancelResolve();
-            emit resolveFailed(tr("Hết thời gian chờ host sẵn sàng. Hãy thử lại."));
-        }
-    });
-    checkPendingHost();
-}
-
-void PcCloudClient::checkPendingHost()
-{
-    if (m_PendingIP.isEmpty() || !m_Enrolled || m_ResolveInFlight) return;
-    m_ResolveInFlight = true;
-    QUrlQuery query;
-    query.addQueryItem("ip", m_PendingIP);
-    if (m_PendingPort > 0) query.addQueryItem("port", QString::number(m_PendingPort));
-    const auto generation = m_ResolveGeneration;
-    auto reply = m_Nam->get(deviceRequest("/api/v1/hosts/resolve?" + query.toString(QUrl::FullyEncoded)));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
-        reply->deleteLater();
-        if (generation != m_ResolveGeneration) return;
-        m_ResolveInFlight = false;
-        if (reply->error() != QNetworkReply::NoError) {
-            logActivity(tr("GET /api/v1/hosts/resolve · %1").arg(replyStatus(reply)));
-            return;
-        }
-        const auto doc = QJsonDocument::fromJson(reply->readAll());
-        if (!doc.isArray()) return;
-        const auto hosts = doc.array();
-        if (hosts.size() != 1) {
-            cancelResolve();
-            emit resolveFailed(hosts.isEmpty() ? tr("Không tìm thấy host được cấp quyền tại địa chỉ này.")
-                                               : tr("Nhiều host dùng IP này. Hãy chọn host trong danh sách hoặc nhập thêm port."));
-            return;
-        }
-        const auto obj = hosts.first().toObject();
-        if (!obj.value("ready").toBool()) return;
-        cancelResolve();
-        emit hostResolved(PcCloudHost{obj.value("agent_id").toString(), obj.value("hostname").toString(),
-                                      obj.value("address").toString(), parsePcCloudPort(obj.value("port")), obj.value("uuid").toString()});
-    });
-}
-
 bool PcCloudClient::ready(const QString& agent, const QString& uuid, const QString& address, quint16 port) const
 {
-    if (!m_PilotToken.isEmpty() && pilotHost.agentId == agent && pilotHost.uuid == uuid && !uuid.isEmpty() &&
-        pilotHost.address == address && pilotHost.port == port) {
-        return true;
-    }
-    for (const auto& host : m_ReadyHosts) {
-        if (host.agentId == agent && host.uuid == uuid && !uuid.isEmpty() &&
-            host.address == address && host.port == port) return true;
-    }
-    return false;
+    return !m_PilotToken.isEmpty() && pilotHost.agentId == agent && pilotHost.uuid == uuid && !uuid.isEmpty() &&
+           pilotHost.address == address && pilotHost.port == port;
 }
 
 void PcCloudClient::reportPairResult(const QString& agent, bool paired)

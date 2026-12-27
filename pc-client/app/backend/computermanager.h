@@ -215,9 +215,6 @@ class ComputerManager : public QObject
 {
     Q_OBJECT
 
-    Q_PROPERTY(QStringList cloudLog READ cloudLog NOTIFY cloudLogChanged)
-    Q_PROPERTY(QVariantList cloudCatalog READ cloudCatalog NOTIFY cloudCatalogChanged)
-    Q_PROPERTY(bool cloudCatalogLoaded READ cloudCatalogLoaded NOTIFY cloudCatalogChanged)
     Q_PROPERTY(bool cloudTailscaleSetupAvailable READ cloudTailscaleSetupAvailable CONSTANT)
     friend class DeferredHostDeletionTask;
     friend class PendingAddTask;
@@ -233,21 +230,15 @@ public:
 
     Q_INVOKABLE void stopPollingAsync();
 
-    Q_INVOKABLE void resolvePcCloudHost(QString address);
-    Q_INVOKABLE void cancelPcCloudResolve() { m_PcCloudClient->cancelResolve(); }
     Q_INVOKABLE void addNewHostManually(QString address);
 
     void addNewHost(NvAddress address, bool mdns, QString name = QString(), NvAddress mdnsIpv6Address = NvAddress(), bool silent = false, const QString& agentId = {}, const QString& expectedUuid = {});
 
-    QStringList cloudLog() const;
-    QVariantList cloudCatalog() const { return m_CloudCatalog; }
-    bool cloudCatalogLoaded() const { return m_CatalogLoaded; }
     bool cloudTailscaleSetupAvailable() const { return m_PcCloudClient->tailscaleSetupAvailable(); }
     Q_INVOKABLE void setupPilotTailscale(const QString& agent, const QString& token, const QString& attempt, bool allowSwitch = false)
     { m_PcCloudClient->setupTailscale(agent, token, attempt, allowSwitch); }
     Q_INVOKABLE void installPilotTailscale(const QString& agent) { m_PcCloudClient->installTailscale(agent); }
     Q_INVOKABLE bool cloudTailscaleInstalled() const { return m_PcCloudClient->tailscaleInstalled(); }
-    Q_INVOKABLE void setupCloudTailscale(const QString& agentId) { m_PcCloudClient->setupTailscale(agentId); }
     Q_INVOKABLE bool crashPending() const;
     Q_INVOKABLE void answerCrash(bool send);
     Q_INVOKABLE void cancelCloudPair(const QString& agent);
@@ -281,13 +272,8 @@ signals:
 
     void computerAddCompleted(QVariant success, QVariant detectedPortBlocking);
 
-    void cloudRelayFailed(QString agent, QString error);
-    void cloudHostSelected(QString agent);
-    void cloudCatalogChanged();
-    void cloudLogChanged();
     void cloudTailscaleSetupFinished(QString agentId, QString error);
     void cloudTailscaleSwitchNeeded(QString agentId);
-    void cloudResolveEnded(QString error);
 
     void quitAppCompleted(QVariant error);
 
@@ -323,8 +309,6 @@ private:
     QMutex m_DelayedFlushMutex; // Lock ordering: Must never be acquired while holding NvComputer lock
     QWaitCondition m_DelayedFlushCondition;
     bool m_NeedsDelayedFlush;
-    QVariantList m_CloudCatalog;
-    bool m_CatalogLoaded = false;
     bool m_LanDiscoveryAllowed = true;
     PcCloudClient* m_PcCloudClient;
     QTimer* m_PcCloudPollTimer;

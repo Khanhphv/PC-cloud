@@ -151,11 +151,14 @@ TestCase {
         compare(page.ramText(0), "")
         compare(page.priceText(0), "Miễn phí")
         verify(page.priceText(15000).indexOf("đ/giờ") > 0)
-        compare(page.trialText(30, "available"), "Lượt thử 30 phút")
-        compare(page.trialText(0, ""), "Đã dùng hết lượt thử")
-        compare(page.trialText(0, "used"), "Đã dùng hết lượt thử")
-        compare(page.trialText(0, "cleanup"), "Lượt thử chờ dọn máy trước")
-        compare(page.trialText(0, "closed"), "Không có lượt ở máy này")
+        compare(page.offerText({minutes: 30, mode: "trial", reason: ""}), "Lượt thử 30 phút")
+        compare(page.offerText({minutes: 0, mode: "rent", reason: ""}), "Tính theo phút đã dùng")
+        compare(page.offerText({minutes: 0, mode: "none", reason: "trial_used"}), "Đã dùng hết lượt thử")
+        compare(page.offerText({minutes: 0, mode: "none", reason: "trial_waiting"}), "Lượt thử chờ dọn máy trước")
+        compare(page.offerText({minutes: 0, mode: "none", reason: "no_trial"}), "Không có lượt ở máy này")
+        compare(page.offerText({minutes: 0, mode: "none", reason: "own_pc"}), "PC của bạn")
+        compare(page.offerText({minutes: 0, mode: "none", reason: "cleanup_limit"}), "Chờ dọn 2 máy vừa giữ")
+        compare(page.offerText({minutes: 0, mode: "none", reason: "lý do mới"}), "Chưa chơi được máy này", "app cũ gặp lý do mới")
         compare(page.clockText(125), "2:05")
         compare(page.clockText(9), "0:09")
         compare(page.clockText(3725), "1:02:05")
@@ -168,8 +171,9 @@ TestCase {
     }
 
     function test_rentalMoneyText() {
-        compare(page.rentalCost(12000, 90), 18000)
-        compare(page.rentalCost(10000, 50), 8334, "lẻ thì làm tròn lên như server")
+        compare(page.packageOf({packages: [{minutes: 30, hold: 5001}]}, 30).hold, 5001, "tiền giữ lấy nguyên số server gửi")
+        compare(page.packageOf({packages: [{minutes: 30, hold: 5001}]}, 60), null)
+        compare(page.packageOf(null, 60), null)
         compare(page.durationText(30), "30 phút")
         compare(page.durationText(60), "1 giờ")
         compare(page.durationText(90), "1 giờ 30 phút")
@@ -180,8 +184,6 @@ TestCase {
         compare(page.parseAmount("1,5"), 0)
         compare(page.parseAmount("-5000"), 0)
         compare(page.parseAmount(""), 0)
-        compare(page.trialText(0, "used", true), "Tính theo phút đã dùng")
-        compare(page.trialText(10, "available", true), "Lượt thử 10 phút")
         var settled = {status: "settled", hold: 12000, charged: 4200, used_minutes: 21, end_reason: "end"}
         compare(page.endedText(settled), "Đã trừ 4.200 đ cho 21 phút. 7.800 đ chưa dùng đã về ví.")
         compare(page.endedText({status: "settled", hold: 12000, charged: 12000, used_minutes: 60, end_reason: "expired"}), "Đã trừ 12.000 đ cho 60 phút.")
@@ -189,6 +191,38 @@ TestCase {
         compare(page.endedText({status: "held"}), "Đang chốt tiền…")
         compare(page.endedText(null), "Đang chốt tiền…")
         verify(page.endedText(Object.assign({}, settled, {end_reason: "lost"})).indexOf("chỉ tính tới lúc bạn rời máy") > 0)
+    }
+
+    // Chu kỳ server gửi: dùng khi hợp lý, sai hoặc thiếu thì về mặc định, quá đà thì kẹp lại.
+    function test_refreshHints() {
+        compare([page.listPeriod("active"), page.listPeriod("background")], [15, 60], "server cũ không gửi")
+        verify(page.applyRemote({status: "empty", offers: [], refresh: {active: 20, background: 90}}, 1000))
+        compare([page.listPeriod("active"), page.listPeriod("background")], [20, 90])
+        verify(page.applyRemote({status: "empty", offers: []}, 1000))
+        compare(page.listPeriod("active"), 20, "trả lời không kèm chu kỳ thì giữ số cũ")
+        page.hints = {active: 0.01, background: 1e9}
+        compare([page.listPeriod("active"), page.listPeriod("background")], [5, 1800])
+        page.hints = {active: "abc", background: -1}
+        compare([page.listPeriod("active"), page.listPeriod("background")], [15, 60])
+    }
+
+    function test_retryBacksOff() {
+        var delays = []
+        for (var i = 0; i < 4; i++) {
+            page.finishLoad("error")
+            delays.push(page.retryDelay)
+            page.reload()
+        }
+        compare(delays, [30, 60, 120, 120])
+        page.finishLoad("error")
+        page.retry()
+        page.finishLoad("error")
+        compare(page.retryDelay, 30, "khách bấm Thử lại thì đếm lại từ đầu")
+        page.reload()
+        page.finishLoad()
+        page.reload()
+        page.finishLoad("error")
+        compare(page.retryDelay, 30, "nối lại được rồi thì đếm lại từ đầu")
     }
 
     function test_sortOffers() {

@@ -2,6 +2,7 @@
 #include "pccloudendpoint.h"
 #include "pilotdesktop.h"
 #include "pilotapi.h"
+#include "termscache.h"
 #include "discordlogin.h"
 #include "pccloudtailscale.h"
 
@@ -28,6 +29,7 @@ QString AutoUpdateChecker::version() { return QStringLiteral("1.0.0"); }
 class MockReply : public QNetworkReply
 {
 public:
+    using QNetworkReply::setRawHeader;
     MockReply(const QNetworkRequest& req, QObject* parent, int status, QByteArray data) : QNetworkReply(parent), m_Data(std::move(data))
     {
         setRequest(req);
@@ -64,6 +66,7 @@ public:
     QList<Operation> operations;
     QHash<QString, QPair<int, QByteArray>> responses;
     qint64 announcedSize = 0;
+    QByteArray errorCode, lang; // X-PC-Error trả về, X-PC-Lang app gửi lên
 protected:
     QNetworkReply* createRequest(Operation operation, const QNetworkRequest& request, QIODevice* body) override
     {
@@ -74,6 +77,8 @@ protected:
         const auto response = responses.value(request.url().path());
         auto reply = new MockReply(request, this, response.first, response.second);
         reply->announcedSize = announcedSize;
+        lang = request.rawHeader("X-PC-Lang");
+        if (!errorCode.isEmpty()) reply->setRawHeader("X-PC-Error", errorCode);
         return reply;
     }
 };
@@ -156,6 +161,15 @@ private slots:
         QTRY_COMPARE(completed.size(), 1);
         QCOMPARE(network.urls.last().query(), "agent=host&minutes=90&price=12000000");
         QCOMPARE(completed.last().at(1).toMap().value("error").toString(), "price changed");
+        QCOMPARE(completed.last().at(1).toMap().value("code").toString(), "");
+        // Lỗi có mã: câu cho khách đọc theo ngôn ngữ app gửi lên, mã ở header.
+        QCOMPARE(network.lang, "vi");
+        network.errorCode = "price_changed";
+        network.responses.insert(path + "/reserve", {409, "Giá của máy vừa đổi.\n"});
+        completed.clear();
+        api.request("reserve", token, "", "host", 90, 12000000);
+        QTRY_COMPARE(completed.size(), 1);
+        QCOMPARE(completed.last().at(1).toMap(), (QVariantMap{{"error", "Giá của máy vừa đổi."}, {"code", "price_changed"}}));
     }
 
     // Đồng hồ máy khách sai: hạn đổi sang giờ máy khách, để đếm ngược và lúc tự ngắt vẫn đúng.
@@ -495,14 +509,14 @@ private slots:
         MockNetwork network;
         {
             PcCloudClient client(nullptr, &network);
-            client.refreshHosts();
-            client.refreshHosts();
+            client.enroll();
+            client.enroll();
             QCOMPARE(network.urls.size(), 1);
             QCoreApplication::processEvents();
-            client.refreshHosts();
+            client.enroll();
         }
         PcCloudClient restarted(nullptr, &network);
-        restarted.refreshHosts();
+        restarted.enroll();
         QCOMPARE(network.urls.size(), 3);
         for (qsizetype i = 0; i < network.urls.size(); ++i) {
             QCOMPARE(network.urls[i].scheme(), QString("https"));
@@ -513,7 +527,9 @@ private slots:
         }
     }
 
-    void catalogAvailability()
+    // Đăng ký xong thì thôi: app không còn đọc danh sách host theo thiết bị hay giữ luồng SSE (server phải tính lại 3 giây
+    // một lần cho mỗi app).
+    void enrollsOnceAndNeverListsHosts()
     {
         QTemporaryDir dir;
         QCoreApplication::setOrganizationName("PcCloudTests");
@@ -521,58 +537,21 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         MockNetwork network;
         network.responses.insert("/api/v1/clients/enroll", {204, {}});
-        network.responses.insert("/api/v1/hosts", {200,
-            R"([{"online":false,"ready":false},{"online":true,"ready":false},{"online":true,"ready":true,"connect_mode":"tailscale"}])"});
         PcCloudClient client(nullptr, &network);
-        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
-        client.refreshHosts();
-        QTRY_COMPARE(catalog.size(), 1);
-        const auto hosts = catalog.first().first().toList();
-        QCOMPARE(hosts.size(), 3);
+        client.enroll();
+        QTRY_VERIFY(client.m_Enrolled);
+        client.enroll();
+        client.finishTailscaleSetup("a", {});
+        QTest::qWait(20);
+        QCOMPARE(network.urls.size(), 1);
+        QCOMPARE(network.urls.first().path(), QString("/api/v1/clients/enroll"));
         const auto log = client.property("activityLog").toStringList().join('\n');
         QVERIFY(log.contains("POST /api/v1/clients/enroll"));
-        QVERIFY(log.contains("2 online"));
-        QVERIFY(log.contains("1 offline"));
         QVERIFY(!log.contains(network.tokens.first()));
-        QCOMPARE(hosts[0].toMap().value("availability").toString(), QString("offline"));
-        QCOMPARE(hosts[1].toMap().value("availability").toString(), QString("pending"));
-        QCOMPARE(hosts[2].toMap().value("availability").toString(), QString("ready"));
-        QCOMPARE(hosts[2].toMap().value("connect_mode").toString(), QString("tailscale"));
     }
 
-    void catalogAndCancellation()
-    {
-        QTemporaryDir dir;
-        QSettings::setDefaultFormat(QSettings::IniFormat);
-        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
-        QCoreApplication::setOrganizationName("PcCloudTests");
-        MockNetwork network;
-        const QByteArray hosts = R"([{"agent_id":"a","uuid":"u","address":"10.0.0.1","port":47989,"ready":true}])";
-        network.responses.insert("/api/v1/clients/enroll", {204, {}});
-        network.responses.insert("/api/v1/hosts", {200, hosts});
-        network.responses.insert("/api/v1/hosts/resolve", {200, hosts});
-        PcCloudClient client(nullptr, &network);
-        QSignalSpy catalog(&client, &PcCloudClient::hostsReady);
-        QSignalSpy resolved(&client, &PcCloudClient::hostResolved);
-        QSignalSpy failed(&client, &PcCloudClient::resolveFailed);
-        client.refreshHosts();
-        QTRY_COMPARE(catalog.size(), 1);
-        QVERIFY(client.ready("a","u","10.0.0.1",47989));
-        QVERIFY(!client.ready("a","old","10.0.0.1",47989));
-        QVERIFY(!client.ready("a","u","10.0.0.2",47989));
-        client.resolveHost("10.0.0.1", 47989);
-        client.cancelResolve();
-        QCoreApplication::processEvents();
-        QCOMPARE(resolved.size(), 0);
-        client.resolveHost("10.0.0.1", 47989);
-        QTRY_COMPARE(resolved.size(), 1);
-        network.responses.insert("/api/v1/hosts/resolve", {200, "[{},{}]"});
-        client.resolveHost("10.0.0.1", -1);
-        QTRY_COMPARE(failed.size(), 1);
-        QCOMPARE(resolved.size(), 1);
-    }
-
-    void pairRelayUsesHandshakeAttempt()
+    // Ghép nối chỉ dùng PC đang giữ, không cần thiết bị đã đăng ký hay có trong danh sách nào.
+    void pairRelayUsesHeldPc()
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -580,26 +559,76 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         QCoreApplication::setOrganizationName("PcCloudTests");
         MockNetwork network;
-        network.responses.insert("/api/v1/clients/enroll", {204, {}});
-        network.responses.insert("/api/v1/hosts", {200,
-            R"([{"agent_id":"a","uuid":"u","address":"10.0.0.1","port":47989,"ready":true}])"});
-        network.responses.insert("/api/v1/hosts/a/pair", {204, {}});
+        network.responses.insert("/api/v1/pilot/pair", {204, {}});
         PcCloudClient client(nullptr, &network);
-        QSignalSpy hosts(&client, &PcCloudClient::hostsReady);
         QSignalSpy paired(&client, &PcCloudClient::pairRelayed);
-        client.refreshHosts();
-        QTRY_COMPARE(hosts.size(), 1);
-
         const QString attempt = QStringLiteral("12345678-1234-4123-8123-123456789012");
+        client.pilotHost = {"a", "PC A", "10.0.0.1", 47989, "u"};
+        QVERIFY2(!client.ready("a", "u", "10.0.0.1", 47989), "chưa giữ máy");
+        client.pairHost("a", "u", "0123", "Client PC", attempt);
+        QCOMPARE(paired.size(), 1);
+        QVERIFY(!paired.takeFirst().at(1).toBool());
+
+        const QString token(64, 'c');
+        client.setPilotPair(token, "held");
+        QVERIFY(client.ready("a", "u", "10.0.0.1", 47989));
+        QVERIFY(!client.ready("a", "old", "10.0.0.1", 47989));
+        QVERIFY(!client.ready("a", "u", "10.0.0.2", 47989));
+        client.pairHost("a", "old", "0123", "Client PC", attempt);
+        QCOMPARE(paired.size(), 1);
+        QVERIFY2(!paired.takeFirst().at(1).toBool(), "PC khác với PC đang giữ thì không gửi PIN");
+        QCOMPARE(network.urls.size(), 0);
+
         client.pairHost("a", "u", "0123", "Client PC", attempt);
         QTRY_COMPARE(paired.size(), 1);
         QVERIFY(paired.first().at(1).toBool());
+        QCOMPARE(network.urls.last(), QUrl("https://example.test/api/v1/pilot/pair"));
+        QCOMPARE(network.tokens.last(), "Bearer " + token.toLatin1());
+        const auto body = QJsonDocument::fromJson(network.bodies.last()).object();
+        QCOMPARE(body, (QJsonObject{{"attempt", "held"}, {"uuid", "u"}, {"attempt_id", attempt}, {"pin", "0123"}, {"name", "Client PC"}}));
+    }
 
-        const int request = network.urls.indexOf(QUrl("https://example.test/api/v1/hosts/a/pair"));
-        QVERIFY(request >= 0);
-        const auto body = QJsonDocument::fromJson(network.bodies[request]).object();
-        QCOMPARE(body.value("attempt_id").toString(), attempt);
-        QCOMPARE(body.value("name").toString(), QStringLiteral("Client PC"));
+    void termsCacheKeepsOneDay()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QFile::remove(TermsCache::path());
+        const QString server = "https://example.test";
+        const qint64 now = 1800000000000, hour = 3600000;
+        QVERIFY(TermsCache::load(server, now).isEmpty());
+        TermsCache::save(server, {{"version", "1.2"}, {"markdown", "# Điều khoản"}}, now);
+        auto kept = TermsCache::load(server, now + 23 * hour);
+        QCOMPARE(kept["version"].toString(), "1.2");
+        QCOMPARE(kept["markdown"].toString(), "# Điều khoản");
+        QVERIFY(kept["fresh"].toBool());
+        kept = TermsCache::load(server, now + 24 * hour);
+        QVERIFY2(kept["version"].toString() == "1.2" && !kept["fresh"].toBool(), "cũ vẫn đọc được trong lúc tải lại");
+        QVERIFY2(!TermsCache::load(server, now - hour)["fresh"].toBool(), "đồng hồ máy lùi lại");
+        QVERIFY2(TermsCache::load("https://dev.example", now).isEmpty(), "của server khác");
+        writeFile(TermsCache::path(), "{hỏng");
+        QVERIFY(TermsCache::load(server, now).isEmpty());
+    }
+
+    // Tải được mới lưu; trả lời rác không đè lên bản đang có.
+    void termsAreSavedWhenLoaded()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QFile::remove(TermsCache::path());
+        MockNetwork network;
+        PilotApi api(nullptr, &network);
+        QSignalSpy loaded(&api, &PilotApi::termsLoaded);
+        network.responses.insert("/api/public/terms", {200, R"({"version":"1.3","markdown":"x"})"});
+        api.loadTerms();
+        QTRY_COMPARE(loaded.size(), 1);
+        QCOMPARE(loaded.first().at(1).toInt(), 200);
+        QVERIFY(api.cachedTerms()["fresh"].toBool());
+        for (const auto& bad : {QPair<int, QByteArray>{200, "<html>"}, {503, "terms unavailable"}, {0, {}}}) {
+            loaded.clear();
+            network.responses.insert("/api/public/terms", bad);
+            api.loadTerms();
+            QTRY_COMPARE(loaded.size(), 1);
+            QCOMPARE(api.cachedTerms()["version"].toString(), "1.3");
+        }
+        QFile::remove(TermsCache::path());
     }
 
     void identitySurvivesRetryAndRestart()
@@ -617,29 +646,6 @@ private slots:
         }
         QSettings reopened(path, QSettings::IniFormat);
         QCOMPARE(pcCloudIdentity(reopened), original);
-    }
-
-    void port_data()
-    {
-        QTest::addColumn<QJsonValue>("value");
-        QTest::addColumn<quint16>("expected");
-
-        QTest::newRow("lowest") << QJsonValue(1) << quint16(1);
-        QTest::newRow("sunshine") << QJsonValue(47989) << quint16(47989);
-        QTest::newRow("highest") << QJsonValue(65535) << quint16(65535);
-        QTest::newRow("overflow") << QJsonValue(65536) << quint16(0);
-        QTest::newRow("negative") << QJsonValue(-1) << quint16(0);
-        QTest::newRow("zero") << QJsonValue(0) << quint16(0);
-        QTest::newRow("fractional") << QJsonValue(47989.5) << quint16(0);
-        QTest::newRow("string") << QJsonValue(QStringLiteral("47989")) << quint16(0);
-        QTest::newRow("missing") << QJsonValue(QJsonValue::Undefined) << quint16(0);
-    }
-
-    void port()
-    {
-        QFETCH(QJsonValue, value);
-        QFETCH(quint16, expected);
-        QCOMPARE(parsePcCloudPort(value), expected);
     }
 
 #ifdef Q_OS_WIN32
@@ -792,14 +798,12 @@ private slots:
         writeFile(path, "1.2.3\nloi\n\n#00 a\n");
         MockNetwork network;
         network.responses.insert("/api/v1/clients/enroll", {204, {}});
-        network.responses.insert("/api/v1/hosts", {200, "[]"});
         network.responses.insert("/api/v1/clients/crashes", {503, {}});
         PcCloudClient client(nullptr, &network);
         client.shipCrash(dir.path());
         QCOMPARE(network.urls.size(), 0);
-        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
-        client.refreshHosts();
-        QTRY_COMPARE(catalog.size(), 1);
+        client.enroll();
+        QTRY_VERIFY(client.m_Enrolled);
 
         client.shipCrash(dir.path());
         QCOMPARE(network.urls.last().path(), QString("/api/v1/clients/crashes"));
@@ -831,11 +835,9 @@ private slots:
         // Dọn lại hàng đợi (static, dùng chung cả process test) để không ảnh hưởng test khác:
         // enroll xong rồi gửi lại dòng vừa queue ở trên.
         network.responses.insert("/api/v1/clients/enroll", {204, {}});
-        network.responses.insert("/api/v1/hosts", {200, "[]"});
         network.responses.insert("/api/v1/clients/logs", {204, {}});
-        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
-        client.refreshHosts();
-        QTRY_COMPARE(catalog.size(), 1);
+        client.enroll();
+        QTRY_VERIFY(client.m_Enrolled);
         client.shipLogs();
         QTRY_VERIFY(network.bodies.last().contains(marker.toUtf8()));
     }
@@ -850,12 +852,10 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         MockNetwork network;
         network.responses.insert("/api/v1/clients/enroll", {204, {}});
-        network.responses.insert("/api/v1/hosts", {200, "[]"});
         network.responses.insert("/api/v1/clients/logs", {204, {}});
         PcCloudClient client(nullptr, &network);
-        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
-        client.refreshHosts();
-        QTRY_COMPARE(catalog.size(), 1); // chờ enroll + lấy host xong, không còn request nào đang chờ
+        client.enroll();
+        QTRY_VERIFY(client.m_Enrolled);
 
         const QString marker = "marker-" + QUuid::createUuid().toString();
         PcCloudClient::queueLogLine(marker);
@@ -879,12 +879,10 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         MockNetwork network;
         network.responses.insert("/api/v1/clients/enroll", {204, {}});
-        network.responses.insert("/api/v1/hosts", {200, "[]"});
         network.responses.insert("/api/v1/clients/logs", {503, {}});
         PcCloudClient client(nullptr, &network);
-        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
-        client.refreshHosts();
-        QTRY_COMPARE(catalog.size(), 1);
+        client.enroll();
+        QTRY_VERIFY(client.m_Enrolled);
 
         const QString marker = "marker-" + QUuid::createUuid().toString();
         PcCloudClient::queueLogLine(marker);
@@ -915,12 +913,10 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         MockNetwork network;
         network.responses.insert("/api/v1/clients/enroll", {204, {}});
-        network.responses.insert("/api/v1/hosts", {200, "[]"});
         network.responses.insert("/api/v1/clients/logs", {204, {}});
         PcCloudClient client(nullptr, &network);
-        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
-        client.refreshHosts();
-        QTRY_COMPARE(catalog.size(), 1);
+        client.enroll();
+        QTRY_VERIFY(client.m_Enrolled);
 
         for (int i = 0; i < 700; ++i) {
             PcCloudClient::queueLogLine(QString("line-%1").arg(i));
@@ -951,12 +947,10 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         MockNetwork network;
         network.responses.insert("/api/v1/clients/enroll", {204, {}});
-        network.responses.insert("/api/v1/hosts", {200, "[]"});
         network.responses.insert("/api/v1/clients/logs", {413, {}});
         PcCloudClient client(nullptr, &network);
-        QSignalSpy catalog(&client, &PcCloudClient::catalogReady);
-        client.refreshHosts();
-        QTRY_COMPARE(catalog.size(), 1);
+        client.enroll();
+        QTRY_VERIFY(client.m_Enrolled);
 
         const QString marker = "marker-" + QUuid::createUuid().toString();
         PcCloudClient::queueLogLine(marker);
