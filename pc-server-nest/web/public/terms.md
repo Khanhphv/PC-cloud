@@ -15,7 +15,7 @@
 
 # Điều khoản sử dụng PC Cloud
 
-**Phiên bản:** 1.1 · **Áp dụng từ:** 2026-12-31 · **Giai đoạn:** thử nghiệm (pilot)
+**Phiên bản:** 1.2 · **Áp dụng từ:** 2027-01-03 · **Giai đoạn:** thử nghiệm (pilot)
 
 PC Cloud là nền tảng cho thuê máy tính chơi game từ xa: **người thuê** điều khiển một PC Windows có GPU NVIDIA của **chủ máy** qua Internet, hình ảnh được stream thẳng từ PC đó về thiết bị của người thuê. PC Cloud chỉ đứng giữa để kết nối, giữ chỗ, tính giờ và thu hộ tiền; không sở hữu PC cho thuê và không nằm trên đường truyền hình ảnh.
 
@@ -68,14 +68,14 @@ Trong phiên bạn điều khiển **màn hình Windows thật** của một ng�
 - Can thiệp vào agent, Sunshine, Tailscale, app PC Cloud hay tín hiệu nhịp của app để kéo dài phiên hoặc tránh bị tính tiền. Hệ thống phát hiện được và đánh dấu phiên; lặp lại sẽ bị thu hồi quyền thuê và không hoàn tiền phiên đó.
 - Chia sẻ phiên cho người khác điều khiển.
 
-Bạn tự chịu trách nhiệm với tài khoản game, dữ liệu, giao dịch bạn thực hiện trên PC thuê. **Đăng xuất mọi tài khoản và không để lại dữ liệu cá nhân trước khi kết thúc**: chủ máy và người thuê sau có thể nhìn thấy những gì bạn để lại. PC Cloud chưa tự khóa hay xóa dữ liệu sau phiên.
+Bạn tự chịu trách nhiệm với tài khoản game, dữ liệu, giao dịch bạn thực hiện trên PC thuê. **Đăng xuất mọi tài khoản và không để lại dữ liệu cá nhân trước khi kết thúc**: chủ máy và người thuê sau có thể nhìn thấy những gì bạn để lại. Khi phiên kết thúc, PC có thể tự đóng ứng dụng, xóa file mới trong các thư mục thường dùng và xóa dữ liệu launcher, trình duyệt; những gì bị xóa không lấy lại được. Việc dọn này không bảo đảm xóa hết mọi thứ bạn để lại, và người thuê sau có thể thấy phần còn sót; hãy tự đăng xuất trước khi kết thúc.
 
 ## 4. Dành cho chủ máy
 
 ### 4.1 PC đủ điều kiện
 - PC Windows 10/11 x64, GPU NVIDIA, mạng ổn định, **dành riêng cho việc cho thuê** trong lúc bật cho thuê. Bạn cho phép agent cài và cấu hình Sunshine (bản PC Cloud), Tailscale và rule Windows Firewall cần thiết, chạy nền với quyền cao và tự cập nhật bản ký số do PC Cloud phát hành.
 - Dùng **tài khoản Windows riêng**, không để file, mật khẩu đã lưu, ví điện tử hay tài khoản cá nhân trên đó. Người thuê điều khiển trọn màn hình Windows đang mở và xem được mọi thứ tài khoản đó mở được.
-- Sau mỗi phiên, bạn **xác nhận đã dọn desktop sạch** (đăng xuất tài khoản người thuê để lại, xóa dữ liệu lạ) trước khi PC được cho thuê tiếp. PC chưa xác nhận thì không hiện trong danh sách.
+- Sau mỗi phiên, PC **tự dọn rồi mở lại cho thuê**; mục này bật sẵn và bạn tắt được cho từng PC trên web. Khi dọn, agent đóng ứng dụng đang mở; xóa file xuất hiện trong phiên ở Desktop, Downloads, Documents, Pictures, Videos, Music và Thùng rác; gỡ mục tự khởi động mới; và **xóa toàn bộ dữ liệu của launcher, trình duyệt có thay đổi trong phiên, kể cả tài khoản, bookmark và mật khẩu đã lưu của chính bạn**. File do ứng dụng của bạn tải về trong phiên cũng bị xóa. Dữ liệu đã xóa không lấy lại được. Việc dọn không gỡ được phần mềm độc hại, file ở thư mục hoặc ổ khác, và tài khoản thêm vào Windows. **PC vẫn được mở lại khi chưa dọn sạch**; web cho bạn biết phần còn sót. Nếu bạn đã tắt tự dọn thì bạn phải **xác nhận đã dọn desktop sạch** trước khi PC được cho thuê tiếp.
 
 ### 4.2 Cho thuê, giá, tắt cho thuê
 - Bạn tự đặt giá theo giờ (số nguyên đồng) và thời lượng lượt thử của từng PC. PC mới mặc định **tắt** cho thuê cho tới khi bạn bật.
@@ -154,5 +154,6 @@ Chúng tôi có thể sửa Điều khoản này. Bản mới hiện trên web v
 
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
+| 1.2 | 2027-01-03 | Mục 3.4, 4.1: PC tự dọn sau phiên, bật sẵn, chủ máy tắt được |
 | 1.1 | 2026-12-31 | Mục 6: thêm báo cáo lỗi khi app hoặc agent bị tắt đột ngột |
 | 1.0 | 2026-12-23 | Bản đầu cho giai đoạn pilot có thanh toán |

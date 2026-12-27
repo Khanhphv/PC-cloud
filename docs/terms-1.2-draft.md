@@ -1,5 +1,7 @@
 # Bản nháp Điều khoản 1.2: PC tự dọn sau phiên
 
+Đã chép vào `terms*.md` ở nhánh `docs/terms-1.2` (2026-12-27), ghi áp dụng từ 2027-01-03. Merge chậm hơn thì sửa lại ngày.
+
 Chưa áp dụng. App bắt người dùng đồng ý lại ngay khi bản mới lên server, nên **chỉ chép vào `pc-server-nest/web/public/terms*.md` bằng một PR riêng, merge đúng ngày áp dụng**, sau khi báo trước ít nhất 7 ngày. Không áp dụng trước bản 1.1 (2026-12-31).
 
 **Chỉ gắn tag phát hành agent có tự dọn sau khi bản 1.2 đã áp dụng.** Agent đó là thứ làm tính năng thật sự bật.
