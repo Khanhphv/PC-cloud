@@ -10,6 +10,9 @@ interface UpdateJob {
   immediate: number;
 }
 
+export const appDays = 30;
+export const appLimit = 500;
+
 @Injectable()
 export class UpdatesSqlite {
   constructor(private readonly db: Database) {}
@@ -90,5 +93,14 @@ export class UpdatesSqlite {
         coalesce(u.status,'') AS status,coalesce(u.detail,'') AS detail
       FROM agents a LEFT JOIN agent_updates u ON a.agent_id=u.agent_id ORDER BY a.hostname
     `).all();
+  }
+
+  // Thiết bị đã mở app trong appDays ngày qua, mới dùng nhất trước. Ai cũng đăng ký thiết bị được và trang
+  // tải lại 10 giây/lần, nên có trần; more: còn máy chưa trả về. version null: chưa mở lại từ khi server
+  // biết ghi phiên bản.
+  apps() {
+    const rows = this.db.connection.prepare(`SELECT client_id AS id,name,app_version AS version,last_seen FROM clients
+      WHERE revoked_at IS NULL AND last_seen>=unixepoch()-?*86400 ORDER BY last_seen DESC LIMIT ?`).all(appDays, appLimit + 1);
+    return { items: rows.slice(0, appLimit), more: rows.length > appLimit };
   }
 }

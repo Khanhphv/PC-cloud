@@ -57,7 +57,7 @@ code { font-family: var(--mantine-font-family-monospace); font-size: .93em; }
 .section-heading { flex: 1 1 260px; min-width: 0; }
 .section-body { margin-top: 14px; }
 .table-card { overflow: hidden; }
-.table-head { display: grid; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--divider); }
+.table-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--divider); }
 .count { font-family: var(--mantine-font-family); font-size: 13px; font-weight: 500; color: var(--text-2); }
 .sort { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: inherit; }
 .sort span { color: var(--text-2); font-weight: 400; }

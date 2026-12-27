@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test, TestContext } from 'node:test';
 import { RecentLogs, recentLogLimit } from '../src/operations/recent-logs';
 import { Telemetry } from '../src/telemetry';
+import { appLimit } from '../src/updates/updates-sqlite';
 import { ownerId, renterId, server } from './rental-server';
 
 const adminId = '100000000000000000';
@@ -141,6 +142,50 @@ test('update policy and queue work from the admin web session', async (t) => {
   assert.equal((await s.admin('/admin/updates/agents/khong-co', 'POST', { immediate: false })).status, 404);
   assert.equal((await s.admin('/admin/updates/agents/host-1', 'POST', { immediate: false })).status, 409, 'không có gói mới hơn');
   assert.equal((await s.admin('/admin/updates/agents/host-1', 'POST', {})).status, 409, 'immediate mặc định false');
+});
+
+test('the update page lists the app version of every recently used device', async (t) => {
+  const s = await tools(t);
+  const url = await s.app().getUrl();
+  // Bản tối thiểu cao hơn: app cũ vẫn đăng ký được và phải hiện ra để quản trị biết.
+  s.db().prepare("INSERT INTO update_policy VALUES('client','9.0.0')").run();
+  const enroll = async (n: number, version?: string) => assert.equal((await fetch(url + '/api/v1/clients/enroll', {
+    method: 'POST', body: JSON.stringify({ client_id: '00000000-0000-4000-8000-00000000000' + n, name: 'PC ' + n }),
+    headers: {
+      ...secure, 'Content-Type': 'application/json', Authorization: 'Bearer ' + String(n).repeat(64),
+      ...(version ? { 'X-PC-Cloud-Version': version } : {}),
+    },
+  })).status, 204);
+  await enroll(1, '0.4.2');
+  await enroll(2, '0.4.3');
+  await enroll(3, '0.4.3');
+  await enroll(4);
+  await enroll(5, '0.4.0');
+  await enroll(6, '0.4.0');
+  await enroll(7, '0.4.1');
+  const patch = (n: number, set: string) => s.db().prepare(`UPDATE clients SET ${set} WHERE name=?`).run('PC ' + n);
+  patch(5, 'last_seen=unixepoch()-31*86400');
+  patch(6, 'revoked_at=unixepoch()');
+  patch(7, 'app_version=NULL,last_seen=last_seen-60');
+  const { apps, source } = (await s.admin('/admin/updates')).body;
+  assert.deepEqual(Object.fromEntries(apps.items.map((app: { name: string; version: string | null }) => [app.name, app.version])),
+    { 'PC 1': '0.4.2', 'PC 2': '0.4.3', 'PC 3': '0.4.3', 'PC 4': '', 'PC 7': null });
+  assert.equal(apps.more, false);
+  assert.deepEqual([apps.items[4].name, apps.items[4].version], ['PC 7', null], 'mới dùng nhất ở trên');
+  assert.deepEqual(source, {
+    repo: '', checked_at: 0, error: '', skipped: [],
+    downloads: { client: { url: '', version: '', tag: '', from: '' }, agent: { url: '', version: '', tag: '', from: '' } },
+  });
+  // Ai cũng đăng ký thiết bị được: danh sách có trần, giữ máy dùng gần nhất.
+  s.db().prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?)
+    INSERT INTO clients(client_id,name,token_hash,created_at,last_seen,app_version)
+    SELECT 'gia-'||i,'Giả',randomblob(32),0,unixepoch()-1000,'1.0.'||i FROM n`).run(appLimit + 50);
+  const flooded = (await s.admin('/admin/updates')).body.apps;
+  assert.equal(flooded.items.length, appLimit);
+  assert.equal(flooded.more, true);
+  assert.match(flooded.items[0].name, /^PC /);
+  // Không lộ ra API công khai.
+  assert.deepEqual(Object.keys(await (await fetch(url + '/api/public/updates/client')).json()).sort(), ['minimum', 'sha256', 'signature', 'url', 'version']);
 });
 
 test('old server-rendered tool URLs redirect into the SPA', async (t) => {

@@ -25,12 +25,13 @@ export class HostsController {
     @Res({ passthrough: true }) response: ServerResponse,
     @Body() body: { client_id?: unknown; name?: unknown } | undefined,
     @Headers('authorization') authorization?: string,
+    @Headers('x-pc-cloud-version') version?: string,
   ) {
     this.requireTLS(request);
     const peer = peerKey(peerAddress(request, this.settings.proxySecret));
     let result;
     try {
-      result = this.enrollDevice.execute({ peer, body, bodySize: request.rawBody?.length ?? 0, authorization });
+      result = this.enrollDevice.execute({ peer, body, bodySize: request.rawBody?.length ?? 0, authorization, version });
     } catch {
       throw new ServiceUnavailableException('database unavailable');
     }

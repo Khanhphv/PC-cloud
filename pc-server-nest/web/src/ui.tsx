@@ -167,7 +167,7 @@ function SectionHeader({ title, description, actions }: { title: ReactNode; desc
         <Title order={2} fz={20} lh={1.3}>{title}</Title>
         {description && <Text c="dimmed" fz={13} mt={4}>{description}</Text>}
       </div>
-      {actions && <Group gap="xs">{actions}</Group>}
+      {actions && <Group gap="xs" maw="100%">{actions}</Group>}
     </Group>
   );
 }

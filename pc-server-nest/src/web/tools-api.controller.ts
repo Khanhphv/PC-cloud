@@ -85,6 +85,7 @@ export class ToolsApiController {
       return {
         client: this.updates.release('client'), agent: this.updates.release('agent'),
         hosts: this.updates.list().map((row) => ({ ...row, can_update: !!row.can_update, online: this.sockets.isOnline(String(row.id)) })),
+        apps: this.updates.apps(), source: this.updates.source(),
       };
     });
   }

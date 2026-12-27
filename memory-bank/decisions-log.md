@@ -4,6 +4,7 @@
 
 ## 2026-12-26
 
+- **Trang Cập nhật hiện phiên bản app, host và link tải (Claude, nhánh `feat/admin-version-status`):** phiên bản app lưu ở `clients.app_version` lúc app gọi `clients/enroll` (mỗi lần mở app, bản đã phát hành cũng gửi). Không lấy từ API phiên thuê vì `pilotapi.cpp` không gửi `X-PC-Cloud-Version`, nên bảng chỉ có tên máy, chưa gắn với Discord. Không tăng `user_version` khi thêm cột: bản server trước gặp số lạ là không khởi động được.
 - **PC tự dọn sau phiên thuê, bỏ bước chủ máy bấm xác nhận (người dùng chốt dọn tại chỗ, bật sẵn, tắt được; Claude làm, nhánh `feat/auto-clean`):** dọn lỗi hoặc không chắc thì vẫn chờ xác nhận tay. Quyết định và giới hạn: `docs/design-decisions.md`. **Thứ tự bắt buộc:** merge server và web → báo chủ máy → nghiệm thu bước 8 của `docs/pilot-windows-run.md` → áp dụng điều khoản 1.2 (`docs/terms-1.2-draft.md`) → mới gắn tag phát hành agent. Review Opus tìm ra 3 lỗi xóa nhầm file của chủ máy (file bị bỏ vào Thùng rác hoặc kéo sang thư mục khác, thư mục OneDrive, khách đổi vị trí Desktop), đã sửa kèm test. Chưa thử trên Windows thật.
 
 ## 2026-12-27

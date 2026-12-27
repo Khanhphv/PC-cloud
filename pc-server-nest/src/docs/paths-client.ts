@@ -23,6 +23,7 @@ export const clientPaths: Routes = {
   // ---- Thiết bị và máy (src/hosts) ----
   'POST /api/v1/clients/enroll': {
     tag: devices, summary: 'Đăng ký thiết bị', auth: 'clientToken', failure: 'json',
+    headers: { 'X-PC-Cloud-Version': str('Phiên bản app, lưu lại cho trang quản trị. Thiếu hoặc sai dạng vẫn đăng ký được') },
     note: 'App tự sinh token 32 byte và gửi trong header Authorization; server chỉ lưu bản băm. Gọi lại với cùng mã và token là an toàn, tên đăng ký lần đầu giữ nguyên. Tối đa 30 lần mỗi phút từ một IP.',
     body: obj({ client_id: uuid4('UUID v4 của thiết bị, chữ thường'), name: str('Tên máy, tối đa 255 byte') }, ['name']),
     replies: { 204: empty() },

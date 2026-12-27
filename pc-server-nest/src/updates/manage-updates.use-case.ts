@@ -93,6 +93,10 @@ export class ManageUpdates {
 
   list() { return this.store.list(); }
 
+  apps() { return this.store.apps(); }
+
+  source() { return this.catalog.status(); }
+
   // Hai thao tác quản trị dùng chung cho API token (script) và API web (SPA): đổi chính sách rồi đẩy
   // lệnh cho agent đang online; xếp lịch cập nhật 1 agent rồi đẩy ngay nếu nó online.
   // online(id): agent có đang kết nối không; send(id): gửi lệnh tới agent đó.
