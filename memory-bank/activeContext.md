@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (`AGENTS.md` § Memory bank, quy tắc 5). Lịch sử: `decisions-log.md`; bản cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-27 (Claude: đã phát hành `pc-client-v0.4.4` từ `main` 0aa3bc1; agent mới nhất là `pc-agent-v0.5.9`, bản 0.5.10 chờ điều khoản 1.2).
+Cập nhật lần cuối: 2026-12-27 (Claude: nhánh `feat/server-driven-client` xong code, chờ người dùng cho push; app mới nhất `pc-client-v0.4.4`, agent mới nhất `pc-agent-v0.5.9`).
 
 ## Trọng tâm hiện tại
 
@@ -36,7 +36,7 @@ Cập nhật lần cuối: 2026-12-27 (Claude: đã phát hành `pc-client-v0.4.
 5. ~~Cài lại bộ `deploy/ec2` trên EC2, merge `chore/drop-updates-js-compat`~~ xong 2026-12-23. Còn: node Tailscale cũ join lại; hết node/agent cũ thì bỏ cổng 8443 (`pc-server/headscale/README.md`). Lưu ý SSH: Security Group chỉ mở cho IP FPT nhà `118.70.67.109`; bật VPN hoặc đổi mạng là timeout, kiểm `curl ifconfig.me` trước khi nghi SG.
 6. **Điều khoản sử dụng (đã merge `main` c76ace5, PR 29):** nội dung bản 1.0 ở `pc-server-nest/web/public/terms.md` (chuyển từ `docs/terms.md`, giờ chỉ là file trỏ); server `/terms` + `GET /api/public/terms` (`src/web/terms*.ts`, dep mới `marked`), link ở landing/login/nạp tiền/trang kích hoạt PC; app client `PilotTerms.qml` bắt đồng ý khi `version` đổi; tray mục "Điều khoản sử dụng"; Caddy allowlist `/terms` (tự nạp khi merge, xem mục 7). Review Opus xong, đã sửa hết lỗi code (N2 status 0 = đang tải, N3 dialog đè phiên, T1 tải lại sau offline, T2 closeDialogs, form-action, cuộn bằng phím, lọc scheme link) và 7 chỗ nội dung lệch; test Node 156, Qt 75+37, Go pass. 4 chỗ `[ngoặc vuông]` (pháp nhân, email hỗ trợ, link Discord, kỳ trả chủ máy) đã **tạm bỏ** khỏi `terms.md` vì chưa có thông tin (danh sách ở comment đầu file), không còn chặn merge; link mã nguồn đã điền repo GitHub công khai; có thông tin thì bổ sung và tăng phiên bản. Tiếp: kiểm `/terms` 200 trên production. Chốt pháp lý ví trả trước (Nghị định 52/2024) và license GPL-3.0 của `pc-client` trước khi bật `PC_CLOUD_OPEN_SIGNUP` cho người lạ — mục 5.7 và 7 của terms viết theo giả định chưa hỏi luật sư.
 7. **`Caddyfile` tự deploy (nhánh `chore/autodeploy-caddyfile`, **đã merge `main` `edda028` và cài lại bộ `deploy/ec2` trên EC2 2026-12-23 16:22 UTC**; 2 lượt review Opus, đã sửa hết):** `sync-caddyfile.sh` + gọi từ `autodeploy.sh` + CI job validate, test deploy 166 pass; chi tiết `decisions-log.md`. Trên EC2: `check` báo đúng bản `main`, inode host = container, 3 URL `/health`, `/derp/probe`, `/` đều 200, timer vẫn bật. **Chưa thấy một lần nạp thật** (Caddyfile EC2 đang trùng `main`); lần đầu sẽ là khi merge `feat/terms`: xem `journalctl -u pc-server-autodeploy` có "Đã nạp Caddyfile mới". Từ đó `feat/terms` (allowlist `/terms`) merge là Caddy tự nạp, không cần `caddy reload` tay — nhưng mỗi lần nạp cắt WebSocket agent/DERP relay, merge lúc ít phiên.
-8. Rà UI `pc-client` dưới FluentWinUI3 (Settings, PcView, dialog).
+8. Rà UI `pc-client` dưới FluentWinUI3 (Settings, dialog).
 
 ## Đang làm: đa ngôn ngữ (Anh, Việt, Trung giản thể)
 
@@ -44,9 +44,10 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **App lấy dữ liệu từ server và cache (2026-12-27, Claude), nhánh `feat/server-driven-client`:** xong code server, app, tray, web; test Node, Go, Qt và IT mạng pass. Còn: push + CI Windows (build app đầy đủ), merge (server tự lên production), rồi mới phát hành app và agent; thử trên Windows (`docs/unverified-on-windows.md`). Sau khi phát hành app thì không quay server về trước bản này (`pc-server-nest/deploy/ec2/README.md`).
 - **Điều khoản 1.2 (2026-12-27, Claude), nhánh `docs/terms-1.2`:** xong nội dung ba ngôn ngữ, Node 241 test pass. Còn: báo trước 7 ngày trên Discord, merge đúng ngày áp dụng 2027-01-03 (báo muộn hơn thì lùi ngày), rồi mới gắn tag `pc-agent-v0.5.10`.
 - **Máy chưa có Tailscale không thuê được, PC không tự dọn khi Edge chạy, PC kẹt sau phiên vì dọn lỗi (2026-12-27, Claude), nhánh `fix/renter-connect`, PR 51:** xong code. PR có đổi server: merge là lên production. Đã merge, phần app đã phát hành trong `pc-client-v0.4.4`. Còn: phát hành agent, thử trên Windows (`docs/unverified-on-windows.md`). Trước khi phát hành agent: điều khoản 1.2 chưa áp dụng, mà bản này làm việc xóa dữ liệu trình duyệt thật sự chạy trên máy có trình duyệt mở sẵn.
-- **Trang Cập nhật hiện tình trạng phiên bản (2026-12-26, Claude), nhánh `feat/admin-version-status`, PR 52:** xong code, Node 238 test pass, review Opus xong và đã sửa hết, đã xem trên trình duyệt. Đã rebase lên `main` 2c10ff2. Còn: CI, merge (tự lên production). Bảng app chỉ đầy dần khi từng máy mở lại app; xem bảng này trước khi đặt bản app tối thiểu.
+- **Trang Cập nhật hiện tình trạng phiên bản (2026-12-26, Claude), PR 52:** đã merge. Bảng app chỉ đầy dần khi từng máy mở lại app; xem bảng này trước khi đặt bản app tối thiểu.
 - **PC tự dọn sau phiên (2026-12-26, Claude), nhánh `feat/auto-clean`:** xong code agent, server, web, tray; review Opus 2 lượt, đã sửa hết lỗi (lượt 2 chưa được soát lại). Chưa commit. Chờ người dùng quyết: lượt giữ máy đã ghép nối mà chưa lên hình có tự dọn không (hiện là có). Còn: push để có CI Windows, merge (server tự lên production), nghiệm thu bước 8 `docs/pilot-windows-run.md`, chốt ngày áp dụng điều khoản 1.2 (`docs/terms-1.2-draft.md`). **Không gắn tag phát hành agent trước khi điều khoản 1.2 áp dụng.**
 - **Headscale production đã lên 0.29.9 (2026-12-25, Claude), nhánh `chore/headscale-0.29.9`:** sửa lỗi máy khác bản Tailscale không nối được nhau. Còn: thuê lại DESKTOP-EEKK86E từ LAPTOP-24T7PE48 để xác nhận.
 - **App không tìm thấy PC vừa thuê (2026-12-25, Claude), nhánh `fix/client-host-discovery`:** PR 45 đã merge, Qt Test và IT mạng (PR 46) pass. Đã phát hành trong `pc-client-v0.4.4`. Còn: thuê lại DESKTOP-EEKK86E bằng bản này.

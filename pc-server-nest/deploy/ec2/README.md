@@ -68,6 +68,8 @@ Nếu `main` có thay đổi `Caddyfile` chưa muốn lên (vd nhánh vừa merg
 | Caddy đang hỏng HTTPS do chính `Caddyfile` trên `main` | Bước đồng bộ tự hoãn ("đang lỗi sẵn"), sửa `main` không tự cứu được: quay về bản trước như dòng trên, rồi mới merge bản sửa |
 | Bản đang chạy | `cat ~/pc-cloud-deploy/current/state/current-image`; `docker ps --filter name=pc-server-nest` |
 
+**Không quay về bản trước `feat/server-driven-client` khi đã phát hành app lấy gói giá từ server** (app sau `pc-client-v0.4.4`): server cũ không gửi `packages` nên app đó không thuê trả tiền được, chỉ còn lượt miễn phí. Kết thúc phiên, ghép nối và chơi tiếp vẫn chạy.
+
 Không `systemctl stop pc-server-autodeploy.service` khi đang deploy: service nhận SIGTERM sẽ quay lại bản cũ (cho tối đa 5 phút), nhưng reboot hay `kill -9` giữa chừng có thể để container dừng — khi đó chạy lại `deploy.sh` hoặc `docker start pc-server-nest`. Deploy tay khi timer đang chạy thì `deploy.sh` thoát mã 1 ("đang chạy"), chạy lại sau.
 
 Đang bật timer mà deploy tay một bản khác `:main` thì lần chạy sau timer sẽ đưa về `:main` — luôn dừng timer trước. Muốn chặn hẳn một commit đã merge lên production: revert trên `main`.
