@@ -25,12 +25,17 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv): Settings {
       releaseRepo: env.PC_CLOUD_RELEASE_REPO ?? 'Khanhphv/PC-cloud',
       openSignup: env.PC_CLOUD_OPEN_SIGNUP === '1',
       autoClean: env.PC_CLOUD_AUTO_CLEAN !== '0',
+      tailnetSwitch: env.PC_CLOUD_TAILNET_SWITCH !== '0',
       maxPcsPerOwner: env.PC_CLOUD_MAX_PCS_PER_OWNER ? Number(env.PC_CLOUD_MAX_PCS_PER_OWNER) : undefined,
       payments: paymentsFromEnv(env),
       discord: {
         clientId: env.DISCORD_CLIENT_ID,
         secret: env.DISCORD_CLIENT_SECRET,
         webRedirect: env.DISCORD_WEB_REDIRECT_URI,
+        botToken: env.DISCORD_BOT_TOKEN?.trim(),
+        adminChannel: env.DISCORD_ADMIN_CHANNEL_ID?.trim(),
+        guild: env.DISCORD_GUILD_ID?.trim(),
+        invite: env.DISCORD_INVITE_URL?.trim(),
       },
     },
   );

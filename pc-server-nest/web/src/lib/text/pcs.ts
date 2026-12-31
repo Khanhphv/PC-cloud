@@ -119,6 +119,22 @@ export const pcText = {
   'host.summary': [
     '{pcs}. Sửa giá và bật tắt cho thuê ngay tại đây.', '{pcs}. Change prices and turn renting on or off right here.', '共 {pcs}。可在此直接修改价格、开启或关闭出租。',
   ],
+  'host.discordJoinTitle': ['Vào server Discord của PC Cloud', 'Join the PC Cloud Discord server', '加入 PC Cloud 的 Discord 服务器'],
+  'host.discordJoinText': [
+    'Bạn chưa ở trong server nên PC Cloud không nhắn được cho bạn khi PC cần xử lý.',
+    'You are not in the server yet, so PC Cloud cannot message you when a PC needs attention.',
+    '你尚未加入服务器，因此主机需要处理时 PC Cloud 无法私信通知你。',
+  ],
+  'host.discordJoin': ['Vào server', 'Join the server', '加入服务器'],
+  'host.discordBlockedTitle': ['PC Cloud chưa nhắn được cho bạn trên Discord', 'PC Cloud could not message you on Discord', 'PC Cloud 无法在 Discord 上私信你'],
+  'host.discordBlockedText': [
+    'Trong Discord, mở quyền riêng tư của server PC Cloud và cho phép tin nhắn trực tiếp từ thành viên server, rồi gửi thử.',
+    'In Discord, open the privacy settings of the PC Cloud server and allow direct messages from server members, then send a test.',
+    '请在 Discord 中打开 PC Cloud 服务器的隐私设置，允许服务器成员向你发送私信，然后发送测试消息。',
+  ],
+  'host.discordTest': ['Gửi thử', 'Send a test', '发送测试'],
+  'host.discordSent': ['Đã gửi. Hãy xem tin nhắn riêng trên Discord.', 'Sent. Check your direct messages on Discord.', '已发送，请查看 Discord 私信。'],
+  'host.discordNotSent': ['Vẫn chưa nhắn được. Hãy kiểm tra lại cài đặt Discord.', 'Still could not message you. Check your Discord settings.', '仍无法私信你，请检查 Discord 设置。'],
   'host.newInstaller': ['Tải bộ cài cho PC mới', 'Download the installer for a new PC', '下载安装程序以添加主机'],
   'host.saved': ['Đã lưu', 'Saved', '已保存'],
   'host.refreshSent': ['Đã yêu cầu kiểm tra Sunshine trên', 'Asked for a Sunshine check on', '已请求检查 Sunshine：'],

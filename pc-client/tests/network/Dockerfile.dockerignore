@@ -4,6 +4,9 @@
 !pc-client/moonlight-common-c
 !pc-client/qmdnsengine
 !pc-client/tests/network
+!pc-agent/go.mod
+!pc-agent/go.sum
+!pc-agent/internal
 !pc-server/headscale/config/config.yaml
 !pc-server-nest/package.json
 !pc-server-nest/package-lock.json

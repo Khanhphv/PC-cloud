@@ -5,6 +5,7 @@ import { describePilotHost, HostRecord, LiveHost, refusing } from '../hosts/host
 import { Settings } from '../settings';
 import { AttemptEvents, EventSource } from './attempt-events';
 import { sha256 } from './pilot-accounts';
+import { forgetOwnerState } from './owner-state';
 import { PilotError, transaction } from './transaction';
 
 export type LiveLookup = (agent: string) => LiveHost | undefined;
@@ -14,7 +15,7 @@ const rentingPhases = new Set(['arming', 'armed', 'committing', 'running']);
 
 // Có thao tác chuột/bàn phím tại PC trong khoảng này là đang có người ngồi máy: không cho thuê, vì khách sẽ vào
 // chung desktop với người đó (docs/design-decisions.md).
-const inUseSeconds = 60;
+export const inUseSeconds = 60;
 // Agent gửi số đo 15 giây một lần. Số đo cũ hơn mức này thì coi như không biết.
 const idleFreshSeconds = 60;
 // Thao tác cuối của khách có thể đến ngay sát lúc host ngắt (cùng mức với cleanIdleSlack của agent).
@@ -123,18 +124,24 @@ export class PilotHosts {
   // Không đo được (-1), chưa có hoặc số đo cũ thì không chặn. Thao tác cuối của khách vừa ra cũng không tính, không thì
   // PC bị ẩn thêm 1 phút sau mỗi phiên.
   inUse(agent: string, now = Math.floor(Date.now() / 1000)): boolean {
-    // Theo thứ tự nhận chứ không theo ts: đồng hồ PC có thể nhảy lùi. Chỉ dò các dòng mới nhất (60 giây của hơn 1000
-    // PC); dấu + ép SQLite đi theo id thay vì sắp xếp mọi số đo của PC đó.
-    const row = this.db.prepare(`SELECT idle_sec, recv_at FROM metrics
-      WHERE id>(SELECT max(id) FROM metrics)-5000 AND +agent_id=? ORDER BY id DESC LIMIT 1`).get(agent);
-    const idle = Number(row?.idle_sec ?? -1);
-    const received = Number(row?.recv_at);
-    if (!(idle >= 0 && idle < inUseSeconds && now - received <= idleFreshSeconds)) return false;
+    const measured = this.measuredIdle(agent, now);
+    if (!measured || measured.idle < 0 || measured.idle >= inUseSeconds) return false;
+    const { idle, received } = measured;
     // 'dirty': lúc host xác nhận đã ngắt khách. Host mất mạng thì xác nhận tới muộn, còn khách đã bị ngắt đúng hạn.
     const left = this.db.prepare(`SELECT e.at_ms, coalesce((SELECT CASE WHEN s.deadline>0 THEN s.deadline ELSE s.wait_until END
       FROM pilot_sessions s WHERE s.attempt=e.attempt),e.at_ms) AS until
       FROM attempt_events e WHERE e.agent=? AND e.kind='dirty' ORDER BY e.id DESC LIMIT 1`).get(agent);
     return !left || received - idle > Math.min(Number(left.at_ms), Number(left.until)) / 1000 + renterInputSlackSeconds;
+  }
+
+  // Số giây từ lần chạm chuột, phím cuối theo số đo còn mới; -1 là PC không đo được. undefined: chưa có số đo mới.
+  measuredIdle(agent: string, now = Math.floor(Date.now() / 1000)): { idle: number; received: number } | undefined {
+    // Theo thứ tự nhận chứ không theo ts: đồng hồ PC có thể nhảy lùi. Chỉ dò các dòng mới nhất (60 giây của hơn 1000
+    // PC); dấu + ép SQLite đi theo id thay vì sắp xếp mọi số đo của PC đó.
+    const row = this.db.prepare(`SELECT idle_sec, recv_at FROM metrics
+      WHERE id>(SELECT max(id) FROM metrics)-5000 AND +agent_id=? ORDER BY id DESC LIMIT 1`).get(agent);
+    const received = Number(row?.recv_at);
+    return now - received <= idleFreshSeconds ? { idle: Number(row?.idle_sec ?? -1), received } : undefined;
   }
 
   // Agent đăng ký bằng khóa cài đặt bền vững (install) + sha256 của claim tray (POST /api/v1/agents/enroll).
@@ -193,6 +200,7 @@ export class PilotHosts {
       if (!row) throw new PilotError(owner ? 403 : 404, 'PC unavailable', 'pc_unavailable');
       this.db.prepare('UPDATE pilot_pcs SET owner=NULL,enabled=0,claim=randomblob(32) WHERE agent=?').run(agent);
       this.db.prepare('DELETE FROM pilot_tray_login WHERE claim=?').run(row.claim as Uint8Array);
+      forgetOwnerState(this.db, agent);
     });
   }
 

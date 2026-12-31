@@ -60,6 +60,13 @@ export const webPaths: Routes = {
   'POST /api/web/host/join': {
     tag: owner, summary: 'Tự nhận vai trò chủ máy', auth: 'webSession', ok: okReply, errors: { 403: 'Không phải tài khoản Discord, đã bị thu hồi quyền chủ máy, cần HTTPS hoặc khác origin' },
   },
+  'GET /api/web/host/discord': {
+    tag: owner, summary: 'Bot Discord có nhắn riêng được cho tôi không', auth: 'webSession',
+    ok: obj({ state: choice(['ok', 'outside', 'blocked'], 'outside: chưa vào server Discord; blocked: lần nhắn gần nhất bị từ chối'), invite: str('Link mời, rỗng khi server không bắt buộc') }),
+  },
+  'POST /api/web/host/discord/test': {
+    tag: owner, summary: 'Nhờ bot gửi thử một tin nhắn riêng', auth: 'webSession', ok: obj({ sent: bool() }), errors: { 403: 'Cần HTTPS hoặc khác origin', 429: 'Quá 5 lần mỗi phút', 503: 'Discord đang lỗi hoặc server chưa đặt bot' },
+  },
   'GET /api/web/host/pcs': { tag: owner, summary: 'PC của tôi', auth: 'webSession', ok: list(ref('Pc')) },
   'PUT /api/web/host/pcs/{agent}': {
     tag: owner, summary: 'Đổi tên, giá, lượt thử và mở cho thuê', auth: 'webSession',

@@ -5,9 +5,9 @@ export LC_ALL=C.UTF-8
 set -euo pipefail
 cd /it
 mkdir -p logs /var/run/tailscale /var/lib/headscale
-echo "127.0.0.1 headscale.test server.test" >> /etc/hosts
+echo "127.0.0.1 headscale.test server.test khac.test" >> /etc/hosts
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=pc-cloud-it -keyout tls.key -out tls.crt \
-  -addext "subjectAltName=DNS:headscale.test,DNS:server.test" 2>/dev/null
+  -addext "subjectAltName=DNS:headscale.test,DNS:server.test,DNS:khac.test" 2>/dev/null
 cp tls.crt /usr/local/share/ca-certificates/pc-cloud-it.crt
 update-ca-certificates >/dev/null 2>&1
 
@@ -44,6 +44,9 @@ wait_for "tailscaled của khách" test -S /var/run/tailscale/tailscaled.sock
 tailscale --socket=$HOST_SOCKET up --login-server=https://headscale.test:8443 --auth-key="$host_key" --hostname=PC-1 --timeout=20s
 HOST_IP=$(tailscale --socket=$HOST_SOCKET ip -4)
 export HOST_IP
+
+agent_key=$(headscale preauthkeys create --user "$host_user" -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')
+bash agent-switch.sh "$agent_key"
 
 export QT_QPA_PLATFORM=offscreen
 if ! timeout 420 ./tst_network "$@"; then

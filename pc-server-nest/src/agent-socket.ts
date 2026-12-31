@@ -14,6 +14,7 @@ import { isSecure, peerAddress } from './request-security';
 import { agentIdPattern, AgentTokens } from './hosts/agent-tokens';
 import { PilotHosts } from './pilot/pilot-hosts';
 import { PilotLeases } from './pilot/pilot-leases';
+import { TailnetSwitch } from './pilot/tailnet-switch';
 
 function validOrigin(request: IncomingMessage): boolean {
   const { origin, host } = request.headers;
@@ -36,6 +37,9 @@ interface Connection extends LiveHost {
 
 // Agent bản cũ dọn tối đa 5 phút; quá mức này là bị treo.
 const cleanAnswerMs = 6 * 60_000;
+// Agent kiểm tra 5 phút một lần, nên mức này là hai lượt liên tiếp: router khởi động lại hay một lần dò cổng trượt chưa đủ
+// để đổi mạng của PC đang cho thuê tốt qua IP public.
+const foreignLastingMs = 4 * 60_000;
 
 @Injectable()
 export class AgentSocket implements OnModuleDestroy, PairRelay {
@@ -53,6 +57,7 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
     private readonly pilotHosts: PilotHosts,
     private readonly leases: PilotLeases,
     private readonly tokens: AgentTokens,
+    private readonly tailnet: TailnetSwitch,
   ) {}
 
   attach(server: Server) {
@@ -140,6 +145,27 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
     if (refusal.count !== refusalLimit) return;
     this.leases.reject(agentId, attempt, phase, typeof error === 'string' ? error.slice(0, 300) : 'không rõ lý do');
     if (phase === 'arming') this.syncLease(agentId, connection);
+  }
+
+  // Agent trả lời bằng tailscale.switch-result; chuyển hỏng thì nó tự quay về mạng cũ.
+  private switchTailnet(agentId: string, connection: Connection) {
+    if (!this.tailnet.claim(agentId, connection)) return;
+    const { hostKey, loginServer } = this.settings.headscale;
+    this.logger.log(`Bảo ${agentId} chuyển Tailscale sang mạng PC Cloud`);
+    void this.sendOn(connection, 'tailscale.switch', { auth_key: hostKey, login_server: loginServer })
+      .then((sent) => { if (!sent) this.tailnet.unclaim(agentId); })
+      .catch(() => this.logger.warn('Could not record the unsent Tailscale switch'));
+  }
+
+  // unchanged: chủ máy đã tự chuyển trước. failed: OwnerAlerts nhắn chủ máy nếu PC vẫn ở mạng khác.
+  private tailnetSwitched(agentId: string, connection: Connection, data: unknown) {
+    const { status } = (data ?? {}) as Record<string, unknown>;
+    if (status === 'switched') this.tailnet.joined(agentId);
+    else if (status === 'failed' || status === 'unchanged') this.tailnet.notMoved(agentId);
+    else if (status === 'busy') {
+      this.tailnet.unclaim(agentId);
+      connection.foreignSince = undefined;
+    }
   }
 
   pair(agentId: string, command: PairCommand, signal?: AbortSignal): Promise<PairReply> {
@@ -254,7 +280,17 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
             agentId, status: message.data, peer: remote,
             signal: connection.status.signal, requestSetup,
             // Chủ máy đăng xuất mạng kia xong thì phải gửi lại lệnh vào mạng PC Cloud, dù đã gửi một lần trong kết nối này.
-            otherNetwork: () => { connection.setupSent = false; },
+            network: (state) => {
+              if (state !== 'other') {
+                connection.foreignSince = undefined;
+                // Tin switch-result có thể mất vì đường mạng vừa đổi. Đã gửi tailscale.setup thì PC vào mạng nhờ lệnh đó.
+                if (state === 'ours' && !connection.setupSent) this.tailnet.joinedWithoutReply(agentId);
+                return;
+              }
+              connection.setupSent = false;
+              connection.foreignSince ??= Date.now();
+              if (Date.now() - connection.foreignSince >= foreignLastingMs) this.switchTailnet(agentId, connection);
+            },
           }).catch(() => this.logger.warn('Discarded invalid or unsaved host status'));
         } else if (message?.type === 'host.health') {
           const health = message.data as Partial<HostHealth> | undefined;
@@ -263,6 +299,7 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
             connection.health = mergeHealth(connection.health, {
               uuid: health.uuid, api_ok: health.api_ok, port: health.port!, received: Date.now(),
               desktop: health.desktop === true, pilot_lease_gate: health.pilot_lease_gate === true, can_clean: health.can_clean === true,
+              can_switch_tailnet: health.can_switch_tailnet === true,
             });
             this.telemetry.touch(agentId);
           }
@@ -280,6 +317,8 @@ export class AgentSocket implements OnModuleDestroy, PairRelay {
           if (connection.secure) this.refuse(agentId, connection, message.data);
         } else if (message?.type === 'pilot.clean-result') {
           if (connection.secure) this.cleaned(agentId, connection, message.data);
+        } else if (message?.type === 'tailscale.switch-result') {
+          if (connection.secure) this.tailnetSwitched(agentId, connection, message.data);
         } else if (message?.type === 'sunshine.pair.result') {
           const result = message.data;
           if (typeof result?.req_id === 'string' && typeof result.ok === 'boolean') {

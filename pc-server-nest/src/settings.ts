@@ -12,6 +12,12 @@ export interface DiscordSettings {
   secret?: string;
   // URL callback của web, bắt buộc https và path /pilot/callback (giống server Go).
   webRedirect?: string;
+  // Bot nhắn chủ máy khi PC cần xử lý, và kênh nhận tin khi không nhắn riêng được. Bỏ trống = không nhắn.
+  botToken?: string;
+  adminChannel?: string;
+  // Server Discord chủ máy phải ở trong mới kích hoạt được PC, và link mời. Bỏ trống = không bắt buộc.
+  guild?: string;
+  invite?: string;
   // Chỉ test đổi để trỏ tới Discord giả lập.
   apiBase?: string;
 }
@@ -32,6 +38,8 @@ export interface ServerOptions {
   maxPcsPerOwner?: number;
   // Cho agent tự dọn desktop sau phiên. PC_CLOUD_AUTO_CLEAN=0 tắt mọi PC, dùng khi phát hiện dọn nhầm.
   autoClean?: boolean;
+  // Cho agent chuyển Tailscale của PC đang cho thuê sang mạng PC Cloud. PC_CLOUD_TAILNET_SWITCH=0 để tắt.
+  tailnetSwitch?: boolean;
   // Ví + thuê trả tiền (PC_CLOUD_PAYMENTS=1). Bỏ trống = tắt.
   payments?: PaymentSettings;
 }
@@ -76,6 +84,14 @@ export class Settings {
     if (redirect && !webRedirect(redirect)) {
       throw new Error('DISCORD_WEB_REDIRECT_URI must be an HTTPS URL ending in /pilot/callback');
     }
+    const { botToken, adminChannel, guild, invite } = options.discord ?? {};
+    if (botToken && /\s/.test(botToken)) throw new Error('DISCORD_BOT_TOKEN must not contain spaces');
+    if (adminChannel && (!botToken || !discordIdPattern.test(adminChannel))) {
+      throw new Error('DISCORD_ADMIN_CHANNEL_ID must be a channel ID and needs DISCORD_BOT_TOKEN');
+    }
+    if (guild && (!botToken || !discordIdPattern.test(guild) || !/^https:\/\/(discord\.gg|discord\.com\/invite)\/[A-Za-z0-9-]+$/.test(invite ?? ''))) {
+      throw new Error('DISCORD_GUILD_ID must be a server ID and needs DISCORD_BOT_TOKEN and DISCORD_INVITE_URL (https://discord.gg/...)');
+    }
   }
 
   get discord(): DiscordSettings {
@@ -88,6 +104,10 @@ export class Settings {
 
   get autoClean(): boolean {
     return this.options.autoClean !== false;
+  }
+
+  get tailnetSwitch(): boolean {
+    return this.options.tailnetSwitch !== false;
   }
 
   get maxPcsPerOwner(): number {

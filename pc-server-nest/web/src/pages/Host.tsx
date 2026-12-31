@@ -1,7 +1,7 @@
 import { Anchor, Button, Group, Modal, NumberInput, Paper, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { FormEvent, useState } from 'react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { rich } from '../i18n';
 import { Icon } from '../icons';
 import { formatVnd, numberSeparators } from '../lib/format';
@@ -92,6 +92,7 @@ export function HostPage() {
         <Callout tone="gray" onDismiss={() => { setCleaning(undefined); clearLink(); }}>{t('host.notWaiting')}</Callout>
       )}
       <Notice message={message} onDismiss={() => setMessage(undefined)} />
+      <DiscordNotice onResult={setMessage} />
       {!data ? (!error && <Text c="dimmed">{t('ui.loading')}</Text>) : data.length === 0 ? <Onboarding /> : (
         <>
           {dirty.filter((pc) => !autoCleaning(pc)).map((pc) => (
@@ -173,6 +174,37 @@ export function HostPage() {
       )}
     </Page>
   );
+}
+
+// Bot không nhắn riêng được cho chủ máy. Hỏi lỗi thì thôi, không che trang PC.
+function DiscordNotice({ onResult }: { onResult: (message: { ok: boolean; text: string }) => void }) {
+  const { data, refresh } = usePoll(() => api<{ state: 'ok' | 'outside' | 'blocked'; invite: string }>('/host/discord'), 60_000);
+  const [busy, setBusy] = useState(false);
+  const test = async () => {
+    setBusy(true);
+    try {
+      const { sent } = await api<{ sent: boolean }>('/host/discord/test', 'POST');
+      onResult({ ok: sent, text: t(sent ? 'host.discordSent' : 'host.discordNotSent') });
+      await refresh();
+    } catch (cause) {
+      onResult({ ok: false, text: cause instanceof ApiError ? cause.message : t('ui.loadFailed') });
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (data?.state === 'outside') return (
+    <Callout tone="yellow" title={t('host.discordJoinTitle')}>
+      {t('host.discordJoinText')}
+      <div><Button size="xs" mt="xs" component="a" href={data.invite} target="_blank" rel="noopener noreferrer">{t('host.discordJoin')}</Button></div>
+    </Callout>
+  );
+  if (data?.state === 'blocked') return (
+    <Callout tone="yellow" title={t('host.discordBlockedTitle')}>
+      {t('host.discordBlockedText')}
+      <div><Button size="xs" mt="xs" disabled={busy} onClick={() => void test()}>{t('host.discordTest')}</Button></div>
+    </Callout>
+  );
+  return null;
 }
 
 // Điện thoại: mỗi PC một thẻ, đủ để xem trạng thái, bật tắt và xác nhận dọn.

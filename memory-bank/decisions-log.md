@@ -2,6 +2,14 @@
 
 > Nhật ký các quyết định/thay đổi quan trọng theo thời gian, mới nhất lên đầu. Quyết định **thiết kế dài hạn** (giữ nguyên trừ khi được yêu cầu đổi) thì chuyển vào `CLAUDE.md` § Quyết định thiết kế, chỉ ghi ở đây một dòng trỏ tới đó. Mục từ 2026-12-19 trở về trước: xem `decisions-log-archive.md`.
 
+## 2026-12-31
+
+- **Chủ máy phải vào server Discord của PC Cloud mới kích hoạt được PC mới (người dùng duyệt, Claude làm, cùng nhánh `feat/tailnet-auto-switch`):** thiếu điều này thì bot không nhắn riêng được. Chủ máy cũ chỉ bị nhắc. Quyết định ở `docs/design-decisions.md` (mục cuối); điều khoản 1.3 mới có bản nháp.
+
+## 2026-12-30
+
+- **PC đang cho thuê ở mạng Tailscale khác: agent tự chuyển sang mạng PC Cloud, không hỏi chủ máy; không được thì bot Discord nhắn (người dùng duyệt, Claude làm, nhánh `feat/tailnet-auto-switch`):** trước đây server chỉ ẩn PC và hiện lời khuyên. Lệnh mới `tailscale.switch`, agent cũ không nhận. Quyết định ở `docs/design-decisions.md` (hai mục cuối). IT mạng xác nhận cách cũ (`tailscale up --reset`) bị từ chối khi đang đăng nhập mạng khác.
+
 ## 2026-12-26
 
 - **Trang Cập nhật hiện phiên bản app, host và link tải (Claude, nhánh `feat/admin-version-status`):** phiên bản app lưu ở `clients.app_version` lúc app gọi `clients/enroll` (mỗi lần mở app, bản đã phát hành cũng gửi). Không lấy từ API phiên thuê vì `pilotapi.cpp` không gửi `X-PC-Cloud-Version`, nên bảng chỉ có tên máy, chưa gắn với Discord. Không tăng `user_version` khi thêm cột: bản server trước gặp số lạ là không khởi động được.

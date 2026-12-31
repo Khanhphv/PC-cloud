@@ -2,7 +2,7 @@
 
 > Ảnh chụp **đang làm gì ngay bây giờ** — ghi đè khi trọng tâm đổi, giữ dưới ~50 dòng (`AGENTS.md` § Memory bank, quy tắc 5). Lịch sử: `decisions-log.md`; bản cũ của file này: `decisions-log-archive.md` § "Bản lưu `activeContext.md` cũ".
 
-Cập nhật lần cuối: 2026-12-27 (Claude: PR 54, 55 đã merge và phát hành; app mới nhất `pc-client-v0.4.5`, agent mới nhất `pc-agent-v0.5.9`).
+Cập nhật lần cuối: 2026-12-31 (Claude: nhánh `feat/tailnet-auto-switch`; app mới nhất `pc-client-v0.4.5`, agent mới nhất `pc-agent-v0.5.9`).
 
 ## Trọng tâm hiện tại
 
@@ -44,6 +44,7 @@ Kế hoạch 7 task ở `docs/i18n-plan.md`, nhánh `feat/i18n` (tách từ `fea
 
 ## Việc nhỏ còn treo (ngoài mục 3)
 
+- **PC ở mạng Tailscale khác: agent tự chuyển, không được thì bot Discord nhắn chủ máy (2026-12-30, Claude), nhánh `feat/tailnet-auto-switch`:** xong code, test Node, Go và IT mạng pass, đang mở PR. Bot đã vào server Discord; 4 biến `DISCORD_*` đã điền trong `.env` trên EC2 nhưng còn dấu `#`. Còn: duyệt và áp dụng điều khoản 1.3 (`docs/terms-1.3-draft.md`), rồi mới bỏ `#` cả 4 dòng cùng lúc và chạy `apply-env.sh`; merge (server tự lên production); phát hành agent cùng `pc-agent-v0.5.10` từ 2027-01-03; thử trên Windows (`docs/unverified-on-windows.md`). Chưa đặt bot thì server không tự chuyển mạng PC nào. Có `DISCORD_GUILD_ID` thì chủ máy phải vào server Discord mới kích hoạt được PC mới (2026-12-31).
 - **App cài Tailscale lỗi 1619, tải sẵn ở nền (2026-12-27, Claude), PR 55:** đã merge, CI Windows xanh, đã phát hành trong `pc-client-v0.4.5`. Còn: thử trên máy Windows chưa có Tailscale (`docs/unverified-on-windows.md`).
 - **App lấy dữ liệu từ server và cache (2026-12-27, Claude), PR 54:** đã merge, production đã chạy, app đã phát hành trong `pc-client-v0.4.5`. Còn: phát hành agent (chờ điều khoản 1.2), thử trên Windows (`docs/unverified-on-windows.md`). **Từ giờ không quay server về trước bản này** (`pc-server-nest/deploy/ec2/README.md`).
 - **Điều khoản 1.2 (2026-12-27, Claude), PR 53:** đã merge 2026-12-27, sớm hơn ngày áp dụng 2027-01-03, nên production đang phát bản 1.2 và app bắt đồng ý ngay. Còn: báo trên Discord (báo muộn hơn 7 ngày thì lùi ngày áp dụng); tới ngày áp dụng mới gắn tag `pc-agent-v0.5.10`.

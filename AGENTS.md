@@ -100,7 +100,7 @@ UT dùng đồ giả nên không thấy lỗi ở chỗ hai phần nối với n
 
 | Bài IT | Kiểm | Chạy |
 |---|---|---|
-| Mạng (`pc-client/tests/network/`) | App vào mạng, nối lại, tìm PC qua Tailscale và Headscale thật | `python scripts/check.py it-network` (cần Docker), CI job "IT mạng" |
+| Mạng (`pc-client/tests/network/`) | App vào mạng, nối lại, tìm PC; agent chuyển mạng, qua Tailscale và Headscale thật | `python scripts/check.py it-network` (cần Docker), CI job "IT mạng" |
 | Agent trên Windows (`.github/scripts/test-agent-*.ps1`) | Bộ cài, tự chạy lại, bộ gỡ | CI job `pc-agent` |
 | Cài Tailscale (`pc-client/tests/install/`) | App tải và cài bằng Windows Installer thật | CI job `pc-client` |
 | Server với simulator (`pc-server-nest/test`) | WebSocket agent, API | `python scripts/check.py pc-server-nest` |
@@ -225,6 +225,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 | `agent.update-status` | Tiến trình tự cập nhật agent |
 | `pilot.lease-ack` | Xác nhận đã cài hạn chờ hình / hạn phiên pilot trên host |
 | `pilot.clean-result` | Kết quả tự dọn desktop: kết quả nào PC cũng mở lại, lỗi thì web nhắc chủ máy phần còn sót |
+| `tailscale.switch-result` | Kết quả lệnh `tailscale.switch`: `switched`, `unchanged`, `busy` (có người ngồi máy, server gửi lại sau) hoặc `failed` (đã về mạng cũ) |
 | `pilot.lease-error` | Không thực hiện được lệnh `pilot.lease`, kèm lý do; hai lần liên tiếp thì server dừng giữ máy và tạm ẩn PC |
 
 | Server → Agent | |
@@ -233,6 +234,7 @@ Mỗi module vẫn là 1 `package main` duy nhất (không tách thêm `internal
 | `host.refresh` | Kiểm tra/cài/cấu hình lại Sunshine ngay |
 | `sunshine.pair` | `{req_id, pin, name}`: nhập PIN Moonlight |
 | `tailscale.setup` | `{auth_key, login_server}`: cài và join Tailscale |
+| `tailscale.switch` | Như trên, khi PC đang cho thuê ở mạng Tailscale khác; mỗi PC một lần, chỉ gửi khi agent báo `can_switch_tailnet` |
 | `agent.update` / `-approved` / `-confirmed` | Hàng đợi cập nhật agent (bản phát hành ký Ed25519) |
 | `pilot.lease` | Hạn pilot (`arming` khi giữ máy, `committing` khi có hình đầu); gửi ngay khi đổi phase + đồng bộ theo `host.health` |
 | `pilot.clean` | `{attempt}`: tự dọn desktop sau phiên; chỉ gửi khi agent báo `can_clean` và chủ máy bật |

@@ -50,12 +50,17 @@ import { OperationsController } from './operations/operations.controller';
 import { Settings } from './settings';
 import { Telemetry } from './telemetry';
 import { AttemptEvents } from './pilot/attempt-events';
+import { DiscordBot } from './pilot/discord-bot';
+import { DiscordGuild } from './pilot/discord-guild';
 import { DiscordOAuth } from './pilot/discord-oauth';
+import { OwnerAlerts } from './pilot/owner-alerts';
+import { OwnerContact } from './pilot/owner-contact';
 import { PilotAccounts } from './pilot/pilot-accounts';
 import { PilotClientController } from './pilot/pilot-client.controller';
 import { PilotHosts } from './pilot/pilot-hosts';
 import { PilotLeases } from './pilot/pilot-leases';
 import { PilotSessions } from './pilot/pilot-sessions';
+import { TailnetSwitch } from './pilot/tailnet-switch';
 import { TrialWatch } from './pilot/trial-watch';
 import { SpaController } from './web/spa.controller';
 import { TermsController } from './web/terms.controller';
@@ -94,6 +99,7 @@ class AgentsController {
   providers: [
     Database, Telemetry, AgentSocket, HostsSqlite, HeadscaleHttp, VersionPolicy, ManageUpdates, ReleaseCatalog, UpdatesSqlite, AgentQueries, AdminSqlite,
     AttemptEvents, AgentTokens, PilotAccounts, PilotHosts, PilotLeases, PilotSessions, TrialWatch, DiscordOAuth, AdminAccounts, WebAuth,
+    DiscordBot, DiscordGuild, OwnerContact, TailnetSwitch, OwnerAlerts,
     Ledger, Wallet, BankTransactions, SepayReconcile, TopupQr, FeeRates, Rentals, RentalWatch, FinanceAdmin, FinanceQueries, MetricsRetention, CrashReports,
     {
       provide: ListClientHosts,

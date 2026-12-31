@@ -61,7 +61,7 @@ export class PilotClientController {
           typeof verifier !== 'string' || !verifierPattern.test(verifier)) throw new PilotError(400, 'invalid request');
       let id: string;
       try {
-        id = await this.discord.identity(code, verifier, clientRedirect);
+        ({ id } = await this.discord.identity(code, verifier, clientRedirect));
       } catch {
         throw new PilotError(401, 'Discord login failed');
       }

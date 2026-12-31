@@ -53,6 +53,26 @@ Kế hoạch tính năng: [`docs/web-plan.md`](../docs/web-plan.md). Đăng nh�
 
 Biến môi trường thêm (xem `.env.example`): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_WEB_REDIRECT_URI` (https, path `/pilot/callback`).
 
+### Bot nhắn chủ máy
+
+Server nhắn Discord cho chủ máy khi PC đang cho thuê bị một lỗi họ tự sửa được kéo dài quá 15 phút (Tailscale ở mạng khác, chờ dọn desktop, firewall, Sunshine, host từ chối phiên), và sau khi tự chuyển Tailscale của họ. Mỗi đợt lỗi một tin, cùng một lỗi tối đa một tin mỗi ngày (`src/pilot/owner-alerts.ts`).
+
+1. Discord Developer Portal → app đang dùng để đăng nhập → Bot → Reset Token, đặt vào `DISCORD_BOT_TOKEN`. Không cần bật Privileged Gateway Intents.
+2. Mời bot vào server Discord của PC Cloud: `https://discord.com/oauth2/authorize?client_id=<DISCORD_CLIENT_ID>&scope=bot&permissions=3073` (tạo lời mời, xem kênh, gửi tin). Bot phải thuộc đúng app đang dùng để đăng nhập.
+   Tắt Membership Screening của server, hoặc thử nhắn cho người vừa vào: chưa rõ bot có nhắn được người chưa bấm đồng ý nội quy không.
+3. Tạo kênh riêng cho quản trị, cho bot vào, chép ID kênh vào `DISCORD_ADMIN_CHANNEL_ID`.
+
+4. Đặt `DISCORD_GUILD_ID` (bật Developer Mode, bấm phải tên server → Copy Server ID) và `DISCORD_INVITE_URL` (link mời không hết hạn). Chỉ đặt sau khi điều khoản 1.3 áp dụng (`docs/terms-1.3-draft.md`).
+
+Discord chỉ cho bot nhắn riêng người ở chung server và không chặn tin từ thành viên server. Có `DISCORD_GUILD_ID` thì (`src/pilot/discord-guild.ts`):
+
+- Chủ máy kích hoạt PC từ tray được hỏi thêm quyền `guilds.join` và được thêm vào server. Người thuê không bị hỏi.
+- Không thêm được (bị cấm, đủ số server, bot thiếu quyền Create Invite) thì chưa kích hoạt, trang web đưa link mời; log có `Không thêm được chủ máy vào server Discord` kèm mã lỗi. Bot thiếu quyền thì chủ máy mới nào cũng gặp trang này.
+- Discord đang lỗi, hoặc sai `DISCORD_GUILD_ID`/token bot nên không hỏi được, thì vẫn cho kích hoạt; log có `Không kiểm tra được chủ máy trong server Discord`.
+- PC đã kích hoạt từ trước không bị ảnh hưởng, kể cả khi chủ máy đăng nhập lại trên PC đó; họ thêm PC mới thì phải vào server. Trang PC của tôi nhắc vào server, hoặc mở tin nhắn riêng nếu lần nhắn gần nhất bị từ chối.
+
+Không nhắn được thì tin vào kênh quản trị kèm Discord ID của chủ máy.
+
 ### Tài khoản quản trị (username/password)
 
 - Lần đầu server chạy trên DB chưa có tài khoản nào, server tạo `admin` với mật khẩu ngẫu nhiên và in **một lần** vào log: `docker compose logs server | grep "quản trị mặc định"`. Đọc ngay sau lần `up` đầu — container tạo lại (đổi image) là mất log đó, khi ấy dùng script reset bên dưới. Đăng nhập ở `/app/login` → "Quản trị đăng nhập bằng mật khẩu", server bắt đổi mật khẩu (≥ 12 ký tự) trước khi dùng được API/trang quản trị nào khác.
@@ -88,6 +108,7 @@ Headscale và DERP chạy như các dịch vụ riêng. Cấu hình Caddy của 
 | `HEADSCALE_CLIENT_USER_ID` | ID người dùng Headscale dành cho client. |
 | `PC_CLOUD_AUTO_GRANT_HOSTS` | Mặc định tắt. Đặt `1` cho thử nghiệm kín để thiết bị đã đăng ký tự có quyền với mọi host. |
 | `PC_CLOUD_AUTO_CLEAN` | Mặc định bật: agent tự dọn desktop sau phiên rồi mở lại PC, chủ máy tắt được cho từng PC trên web. Đặt `0` để tắt trên mọi PC khi phát hiện dọn nhầm. |
+| `PC_CLOUD_TAILNET_SWITCH` | Mặc định bật: PC đang cho thuê mà Tailscale ở mạng khác thì agent tự chuyển sang mạng PC Cloud, mỗi PC một lần. Cần `DISCORD_BOT_TOKEN` để báo lại chủ máy. Đặt `0` để tắt, server chỉ nhắn chủ máy. |
 | `PC_CLOUD_MAX_PCS_PER_OWNER` | Số PC tối đa mỗi tài khoản Discord được kích hoạt, mặc định 20. |
 | `PC_CLOUD_PAYMENTS`, `SEPAY_*`, `PC_CLOUD_BANK*`, `PC_CLOUD_PLATFORM_FEE_PERCENT` | Thanh toán, mặc định tắt. Cách bật và vận hành: [`docs/payments.md`](../docs/payments.md). |
 | `PC_CLOUD_OPEN_SIGNUP` | Mặc định tắt. Đặt `1` để ai đăng nhập Discord cũng thành người thuê, mỗi tài khoản 1 lượt thử tự động dùng ở PC nào cũng được. Người bị thu hồi không tự đăng ký lại được. |

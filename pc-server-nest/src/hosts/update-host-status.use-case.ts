@@ -20,14 +20,14 @@ function fields(value: unknown): Fields {
   return value as Fields;
 }
 
-// Agent cũ không gửi control_url, hoặc không đọc được: không kết luận gì. Chỉ so tên miền: PC join từ trước có thể còn
+// PC đang ở mạng Tailscale nào. Agent cũ không gửi control_url, hoặc không đọc được: không kết luận gì. Chỉ so tên miền: PC join từ trước có thể còn
 // dùng cổng :8443 của cùng máy chủ Headscale (pc-server/headscale/Caddyfile).
-function otherNetwork(current: unknown, expected: string | undefined): boolean {
-  if (typeof current !== 'string' || !current || !expected) return false;
+function tailnet(current: unknown, expected: string | undefined): 'ours' | 'other' | undefined {
+  if (typeof current !== 'string' || !current || !expected) return undefined;
   try {
-    return new URL(current).hostname !== new URL(expected).hostname;
+    return new URL(current).hostname === new URL(expected).hostname ? 'ours' : 'other';
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -41,7 +41,8 @@ export class UpdateHostStatus {
     peer: string;
     signal: AbortSignal;
     requestSetup: () => void;
-    otherNetwork?: () => void;
+    // Gọi sau mỗi lần kiểm tra xong. other: khách không vào được vì PC ở mạng Tailscale khác; ours: PC ở mạng PC Cloud.
+    network?: (state: 'ours' | 'other' | undefined) => void;
   }) {
     if (input.status == null) throw new Error('Missing host status');
     const status = fields(input.status);
@@ -62,6 +63,7 @@ export class UpdateHostStatus {
 
     const connection: HostConnection = { mode: 'none', address: '', detail };
     const address = typeof tailscale.ip === 'string' ? tailscale.ip : '';
+    const network = address ? tailnet(tailscale.control_url, this.loginServer) : undefined;
     if (sunshine.running === true) {
       const candidate = publicAddress(input.peer) || publicAddress(this.store.latestStunAddress(input.agentId));
       if (candidate) {
@@ -73,10 +75,9 @@ export class UpdateHostStatus {
           connection.address = candidate;
         }
       }
-      if (connection.mode === 'none' && address && otherNetwork(tailscale.control_url, this.loginServer)) {
+      if (connection.mode === 'none' && network === 'other') {
         // Có địa chỉ 100.x nhưng của mạng khác: app của khách không nối tới được.
         detail.tailnet = 'other';
-        input.otherNetwork?.();
       } else if (connection.mode === 'none' && address) {
         connection.mode = 'tailscale';
         connection.address = address;
@@ -87,6 +88,7 @@ export class UpdateHostStatus {
 
     if (input.signal.aborted) return;
     this.store.saveStatus(input.agentId, status, Math.floor(Date.now() / 1000), connection);
+    input.network?.(network === 'other' && detail.tailnet !== 'other' ? undefined : network);
     if (connection.mode === 'none' && sunshine.running === true && !address && !blocked) {
       input.requestSetup();
     }

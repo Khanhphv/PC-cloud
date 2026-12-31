@@ -17,7 +17,8 @@ SUNSHINE = "pc-agent/sunshine/"
 CADDYFILE = "pc-server/headscale/Caddyfile"
 # Bài IT mạng (pc-client/tests/network): app + Tailscale + Headscale thật. Ngoài app, các file này cũng đổi được kết quả.
 NETWORK = {"pc-server-nest/src/hosts/headscale-http.ts", "pc-server/headscale/config/config.yaml",
-           "pc-server/headscale/docker-compose.yml", "pc-agent/internal/hostsetup/hostsetup.go"}
+           "pc-server/headscale/docker-compose.yml", "pc-agent/internal/hostsetup/hostsetup.go",
+           "pc-agent/internal/hostsetup/tailscale.go", "pc-agent/internal/hostsetup/tailnet_switch.go"}
 
 
 def select(paths, main):

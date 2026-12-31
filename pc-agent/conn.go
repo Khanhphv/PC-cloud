@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"pc-agent/internal/collect"
 	"pc-agent/internal/hostsetup"
 	"pc-agent/internal/proto"
 	"pc-agent/internal/traystate"
@@ -80,6 +81,7 @@ func runConn(ctx context.Context, url, token, agentID string, hello proto.Hello,
 			health := cmds.mgr.Health(probe)
 			cancel()
 			health.CanClean = cmds.cleaner != nil
+			health.CanSwitchTailnet = cmds.mgr.CanSwitchTailnet()
 			if guard, err := readGuard(exeDir()); err == nil {
 				health = hideBlockedHost(health, cmds.mgr.PilotFirewallError(), guard, time.Now().UnixMilli())
 			}
@@ -247,9 +249,37 @@ func (h *cmdHandler) handle(ctx context.Context, cmd proto.Command) {
 			}
 			h.refresh()
 		}()
+	case "tailscale.switch":
+		var ts proto.TailscaleSetup
+		_ = json.Unmarshal(cmd.Data, &ts)
+		go func() {
+			switched, err := h.mgr.SwitchTailscale(ctx, ts, collect.IdleSeconds)
+			if err != nil {
+				log.Printf("tailscale: %v", err)
+			}
+			h.ob.Push(envelope(h.agentID, "tailscale.switch-result", newTailnetResult(switched, err)))
+			h.refresh()
+		}()
 	default:
 		log.Printf("bỏ qua lệnh không hỗ trợ: %q", cmd.Type)
 	}
+}
+
+// tailnetResult: message tailscale.switch-result. switched thì server báo chủ máy, busy thì server gửi lại lệnh sau.
+type tailnetResult struct {
+	Status string `json:"status"` // switched | unchanged | busy | failed
+}
+
+func newTailnetResult(switched bool, err error) tailnetResult {
+	switch {
+	case switched: // vào được mạng rồi thì lỗi còn lại chỉ là dọn file
+		return tailnetResult{"switched"}
+	case errors.Is(err, hostsetup.ErrTailnetBusy):
+		return tailnetResult{"busy"}
+	case err != nil:
+		return tailnetResult{"failed"}
+	}
+	return tailnetResult{"unchanged"}
 }
 
 func (h *cmdHandler) refresh() {
