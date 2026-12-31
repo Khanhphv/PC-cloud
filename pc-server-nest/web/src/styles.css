@@ -208,6 +208,9 @@ td code { white-space: nowrap; }
 .landing-preview > div b { display: block; color: var(--mantine-color-text); font-size: 12px; }
 .landing-preview p { display: flex; gap: 10px; padding: 12px; border-radius: 6px; background: var(--tone-bg); font-size: 13px; }
 .landing-preview p b, .landing-preview p svg { color: var(--tone); }
+.landing-video { max-width: 1200px; margin: 0 auto; padding: 0 32px 72px; box-sizing: border-box; }
+.landing-video video { display: block; width: 100%; height: auto; border: 1px solid var(--divider); border-radius: 10px; background: #16150f; box-shadow: 0 24px 60px -20px rgba(22, 21, 15, .25); }
+.landing-video p { margin: 14px 0 0; font-size: 14px; color: var(--text-2); }
 .landing-white { background: #fff; border: solid var(--divider); border-width: 1px 0; }
 .landing-split > * { flex: 1 1 360px; min-width: 0; }
 .landing-split p { margin: 12px 0 0; color: var(--text-2); }

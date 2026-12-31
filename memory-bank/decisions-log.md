@@ -4,6 +4,7 @@
 
 ## 2026-12-31
 
+- **Trang giới thiệu có video 36 giây (người dùng yêu cầu, Claude làm, nhánh `feat/landing-video`):** file ở `pc-server-nest/web/src/assets/gioi-thieu.mp4` (2,8 MB, tiếng Việt, giá minh họa), chỉ tải khi bấm phát và chỉ hiện khi server bật cả đăng ký tự do lẫn thanh toán. `/app/assets/*.mp4` trả theo Range vì Safari cần.
 - **Chủ máy phải vào server Discord của PC Cloud mới kích hoạt được PC mới (người dùng duyệt, Claude làm, cùng nhánh `feat/tailnet-auto-switch`):** thiếu điều này thì bot không nhắn riêng được. Chủ máy cũ chỉ bị nhắc. Quyết định ở `docs/design-decisions.md` (mục cuối); điều khoản 1.3 mới có bản nháp.
 
 ## 2026-12-30
