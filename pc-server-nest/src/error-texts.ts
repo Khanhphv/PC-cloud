@@ -9,6 +9,7 @@ export const errorTexts = {
   password_change_required: ['Cần đổi mật khẩu trước khi tiếp tục', 'Change your password to continue', '请先修改密码再继续'],
   role_required: ['Tài khoản không có quyền làm việc này', 'Your account is not allowed to do this', '你的账号无权执行此操作'],
 
+  discord_unavailable: ['Discord đang bận, thử lại sau.', 'Discord is busy. Please try again later.', 'Discord 繁忙，请稍后重试。'],
   discord_required: ['Cần đăng nhập Discord', 'You need to sign in with Discord', '需要使用 Discord 登录'],
   owner_revoked: [
     'Tài khoản đã bị thu hồi quyền chủ máy.', 'This account is no longer allowed to rent out PCs.', '此账号的机主权限已被撤销。',

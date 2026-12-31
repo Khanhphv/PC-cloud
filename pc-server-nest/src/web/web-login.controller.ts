@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Post, Query, RawBodyRequest, Req, Res } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { DiscordGuild } from '../pilot/discord-guild';
 import { DiscordOAuth } from '../pilot/discord-oauth';
 import { PilotAccounts, sha256, webSessionSeconds } from '../pilot/pilot-accounts';
 import { PilotHosts } from '../pilot/pilot-hosts';
@@ -10,7 +11,7 @@ import { PeerRateLimit } from '../peer-limit';
 import { parseLang, rememberLang, requestLang } from '../request-lang';
 import { isSecure, readCookie } from '../request-security';
 import { Settings } from '../settings';
-import { connectCSP, connectPage } from './connect-page';
+import { connectCSP, connectPage, joinServerPage } from './connect-page';
 import { sameOrigin, sessionCookie, setCookie, stateCookie } from './web-auth';
 
 // Đăng nhập web bằng Discord (port từ pc-server/pilot_web.go), giữ nguyên đường dẫn
@@ -25,6 +26,7 @@ export class WebLoginController {
     private readonly discord: DiscordOAuth,
     private readonly accounts: PilotAccounts,
     private readonly hosts: PilotHosts,
+    private readonly guild: DiscordGuild,
   ) {}
 
   @Get('pilot/login')
@@ -64,10 +66,19 @@ export class WebLoginController {
         return failure(response, new PilotError(401, 'Đăng nhập đã hủy. Bạn có thể thử lại từ tray.', 'web_login_cancelled'));
       }
       let discord: string;
+      let access: string;
       try {
-        discord = await this.discord.identity(code, flow.verifier, redirect);
+        ({ id: discord, access } = await this.discord.identity(code, flow.verifier, redirect));
       } catch {
         return failure(response, new PilotError(401, 'Discord login failed', 'web_login_failed'));
+      }
+      if (flow.claim && this.guild.required) {
+        const { own } = this.accounts.checkActivation(discord, flow.claim);
+        // Chỉ chặn khi Discord xác nhận họ ở ngoài: Discord lỗi không được làm hỏng việc kích hoạt. Chủ máy đăng nhập lại
+        // PC đã là của mình thì không chặn, trang PC của tôi sẽ nhắc.
+        if (await this.guild.add(discord, access) === 'outside' && !own) {
+          return this.page(response, 403, joinServerPage(requestLang(request) ?? 'en', this.guild.invite));
+        }
       }
       const { token, agent } = this.accounts.completeWebLogin(discord, flow.claim);
       result = 'linked';
@@ -97,14 +108,9 @@ export class WebLoginController {
   @Get('pilot/connect')
   connect(@Req() request: IncomingMessage, @Res() response: ServerResponse, @Query('lang') query: unknown) {
     if (!isSecure(request, this.settings.proxySecret)) return send(response, 403, 'HTTPS required');
-    response.setHeader('Referrer-Policy', 'no-referrer');
-    response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('Content-Security-Policy', connectCSP);
-    response.setHeader('Content-Type', 'text/html; charset=utf-8');
-    response.setHeader('Cache-Control', 'no-store');
     const chosen = parseLang(query);
     if (chosen) rememberLang(response, chosen);
-    response.end(connectPage(chosen ?? requestLang(request) ?? 'en'));
+    this.page(response, 200, connectPage(chosen ?? requestLang(request) ?? 'en', this.guild.required));
   }
 
   @Post('pilot/logout')
@@ -148,7 +154,17 @@ export class WebLoginController {
     }
     setCookie(response, stateCookie, flow.state, 180);
     const challenge = createHash('sha256').update(flow.verifier).digest('base64url');
-    this.redirectTo(response, this.discord.authorizeUrl(flow.state, challenge, redirect));
+    this.redirectTo(response, this.discord.authorizeUrl(flow.state, challenge, redirect, !!claim && this.guild.required));
+  }
+
+  private page(response: ServerResponse, status: number, html: string) {
+    response.statusCode = status;
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Content-Security-Policy', connectCSP);
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.setHeader('Cache-Control', 'no-store');
+    response.end(html);
   }
 
   private redirect(): string | undefined {

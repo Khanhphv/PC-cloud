@@ -55,6 +55,7 @@ test('chữ gốc và mã trạng thái của mọi lỗi có mã được giữ
     'activation_invalid 400 invalid host proof',
     'attempt_unavailable 403 PC or attempt unavailable',
     'command_failed 502 Không gửi được lệnh',
+    'discord_unavailable 503 Discord đang bận, thử lại sau.',
     'discord_required 403 Cần đăng nhập Discord',
     'file_missing 404 Không có file này.',
     'login_locked 429 Sai quá nhiều lần, thử lại sau 15 phút',

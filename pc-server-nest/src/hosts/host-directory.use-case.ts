@@ -18,6 +18,8 @@ export interface HostHealth {
   pilot_lease_gate?: boolean;
   // Agent tự dọn được desktop sau phiên (lệnh pilot.clean). Agent cũ không gửi trường này.
   can_clean?: boolean;
+  // Agent chuyển được Tailscale sang mạng PC Cloud (lệnh tailscale.switch). Agent cũ không gửi trường này.
+  can_switch_tailnet?: boolean;
 }
 
 // Quá hạn này không có health tốt nào thì host không còn được coi là sẵn sàng.
@@ -42,6 +44,8 @@ export interface LiveHost {
   refusal?: LeaseRefusal;
   // Lần thuê đang bảo agent dọn và lúc gửi lệnh đầu tiên trong kết nối này.
   cleanAsked?: { attempt: string; at: number };
+  // PC ở mạng Tailscale khác liên tục từ lúc nào, trong kết nối này.
+  foreignSince?: number;
 }
 
 // Host báo không thực hiện được lệnh phiên thuê (pilot.lease-error). Giữ trong bộ nhớ: nối lại thì đếm từ đầu.

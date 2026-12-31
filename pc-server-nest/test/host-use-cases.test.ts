@@ -259,7 +259,7 @@ test('a host signed in to another Tailscale network is not offered to renters', 
   }, async () => false, 'https://hs.example.com');
   const mode = async (control_url?: unknown) => {
     await update.execute({
-      agentId: 'host', peer: '', signal: new AbortController().signal, requestSetup: () => { setups++; }, otherNetwork: () => { left++; },
+      agentId: 'host', peer: '', signal: new AbortController().signal, requestSetup: () => { setups++; }, network: (state) => { if (state === 'other') left++; },
       status: { sunshine: { running: true }, tailscale: { ip: '100.127.99.121', control_url } },
     });
     return [saved.at(-1)!.mode, saved.at(-1)!.detail.tailnet];
@@ -271,4 +271,24 @@ test('a host signed in to another Tailscale network is not offered to renters', 
   assert.equal(left, 1);
   // Agent cũ hoặc không đọc được: giữ như trước.
   for (const unknown of [undefined, '', 'rác', 5]) assert.deepEqual(await mode(unknown), ['tailscale', undefined]);
+  assert.equal(left, 1, 'không đọc được thì không kết luận gì');
+});
+
+test('a superseded check or an open public port never reports another Tailscale network', async () => {
+  const reports: unknown[] = [];
+  const run = (open: boolean, abort = false) => {
+    const controller = new AbortController();
+    return new UpdateHostStatus({ latestStunAddress: () => '', saveStatus: () => {} }, async () => {
+      if (abort) controller.abort();
+      return open;
+    }, 'https://hs.example.com').execute({
+      agentId: 'host', peer: '8.8.8.8', signal: controller.signal, requestSetup: () => {}, network: (state) => { reports.push(state); },
+      status: { sunshine: { running: true }, tailscale: { ip: '100.127.99.121', control_url: 'https://controlplane.tailscale.com' } },
+    });
+  };
+  await run(false, true);
+  assert.deepEqual(reports, [], 'lượt bị hủy không được kết luận');
+  await run(true);
+  await run(false);
+  assert.deepEqual(reports, [undefined, 'other']);
 });

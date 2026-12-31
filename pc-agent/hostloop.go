@@ -16,6 +16,9 @@ func hostLoop(ctx context.Context, agentID string, ob *outbox, mgr *hostsetup.Ma
 	every time.Duration, refresh <-chan struct{}, tray *trayPublisher, recoverPilot func() error) {
 
 	run := func() {
+		if mgr.RecoverTailnet(ctx) {
+			ob.Push(envelope(agentID, "tailscale.switch-result", newTailnetResult(true, nil)))
+		}
 		st := mgr.Ensure(ctx)
 		log.Printf("host: stage=%s sunshine(installed=%v running=%v api=%v ver=%s upnp=%v paired=%d) tailscale=%s firewall(open=%v rules=%v app=%v block=%d profiles=%v) %s",
 			st.Stage, st.Sunshine.Installed, st.Sunshine.Running, st.Sunshine.APIOK, st.Sunshine.Version,

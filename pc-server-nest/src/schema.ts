@@ -111,6 +111,13 @@ CREATE TABLE IF NOT EXISTS attempt_events(
   kind TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
   at_ms INTEGER NOT NULL
 );
+-- Lời nhắc Discord cho chủ máy (src/pilot/owner-alerts.ts), giây. since: lỗi đang có từ lúc nào, 0 là đã hết.
+CREATE TABLE IF NOT EXISTS owner_alerts(agent TEXT NOT NULL,code TEXT NOT NULL,since INTEGER NOT NULL,notified INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(agent,code));
+-- Chủ máy mà lần nhắn riêng gần nhất bị Discord từ chối (src/pilot/owner-contact.ts).
+CREATE TABLE IF NOT EXISTS owner_unreachable(discord TEXT PRIMARY KEY NOT NULL);
+-- Lần duy nhất server bảo agent chuyển Tailscale sang mạng PC Cloud (src/pilot/tailnet-switch.ts). joined: lúc PC vào
+-- được mạng, 0 là chưa; told: đã báo chủ máy.
+CREATE TABLE IF NOT EXISTS tailnet_switches(agent TEXT PRIMARY KEY NOT NULL,asked INTEGER NOT NULL,joined INTEGER NOT NULL DEFAULT 0,told INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS idx_attempt_events ON attempt_events(attempt, id);
 CREATE INDEX IF NOT EXISTS idx_attempt_events_agent ON attempt_events(agent, id);
 CREATE INDEX IF NOT EXISTS idx_attempt_events_kind ON attempt_events(kind, at_ms);

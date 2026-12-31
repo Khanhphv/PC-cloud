@@ -6,6 +6,7 @@ import { Database } from '../database';
 import { discordIdPattern, Settings } from '../settings';
 import { AttemptEvents } from './attempt-events';
 import { endSessions } from './pilot-leases';
+import { forgetOwnerState } from './owner-state';
 import { PilotError, transaction } from './transaction';
 
 export type Role = 'admin' | 'owner' | 'renter';
@@ -71,16 +72,7 @@ export class PilotAccounts {
       if (!claim) this.ensureRenter(discord);
       let agent: string | undefined;
       if (claim) {
-        if (this.db.prepare('SELECT 1 FROM pilot_owner_blocked WHERE discord=?').get(discord)) {
-          throw new PilotError(403, 'Tài khoản đã bị thu hồi quyền chủ máy.', 'owner_revoked');
-        }
-        // Chủ đăng nhập lại PC của mình thì không tính là thêm PC, kể cả khi đang vượt trần.
-        const own = this.db.prepare('SELECT 1 FROM pilot_pcs WHERE owner=? AND claim=?').get(discord, claim);
-        const { others } = this.db.prepare('SELECT count(*) AS others FROM pilot_pcs WHERE owner=?').get(discord) as { others: number };
-        if (!own && others >= this.settings.maxPcsPerOwner) {
-          throw new PilotError(409, `Mỗi tài khoản liên kết tối đa ${this.settings.maxPcsPerOwner} PC. Gỡ PC không dùng trên web hoặc liên hệ quản trị.`,
-            'pc_limit', { max: this.settings.maxPcsPerOwner });
-        }
+        this.checkActivation(discord, claim);
         this.db.prepare('INSERT INTO pilot_owners VALUES(?) ON CONFLICT DO NOTHING').run(discord);
         const linked = this.db.prepare(
           'UPDATE pilot_pcs SET owner=? WHERE claim=? AND (owner IS NULL OR owner=?) RETURNING agent',
@@ -93,6 +85,25 @@ export class PilotAccounts {
       const roles = this.roles(discord);
       return { token: this.createWebSession(discord), roles, agent };
     });
+  }
+
+  // Tài khoản này được kích hoạt PC có claim không. own: PC đã là của họ, đây chỉ là đăng nhập lại.
+  checkActivation(discord: string, claim: Buffer): { own: boolean } {
+    if (this.db.prepare('SELECT 1 FROM pilot_owner_blocked WHERE discord=?').get(discord)) {
+      throw new PilotError(403, 'Tài khoản đã bị thu hồi quyền chủ máy.', 'owner_revoked');
+    }
+    // Chủ đăng nhập lại PC của mình thì không tính là thêm PC, kể cả khi đang vượt trần.
+    const own = !!this.db.prepare('SELECT 1 FROM pilot_pcs WHERE owner=? AND claim=?').get(discord, claim);
+    const { others } = this.db.prepare('SELECT count(*) AS others FROM pilot_pcs WHERE owner=?').get(discord) as { others: number };
+    if (!own && others >= this.settings.maxPcsPerOwner) {
+      throw new PilotError(409, `Mỗi tài khoản liên kết tối đa ${this.settings.maxPcsPerOwner} PC. Gỡ PC không dùng trên web hoặc liên hệ quản trị.`,
+        'pc_limit', { max: this.settings.maxPcsPerOwner });
+    }
+    // Kiểm trước khi đưa họ vào server Discord. UPDATE trong completeWebLogin vẫn chống hai người giành một PC.
+    if (!this.db.prepare('SELECT 1 FROM pilot_pcs WHERE claim=? AND (owner IS NULL OR owner=?)').get(claim, discord)) {
+      throw new PilotError(409, 'PC chưa kết nối hoặc đã thuộc tài khoản khác.', 'pc_not_linkable');
+    }
+    return { own };
   }
 
   // Tự nhận vai trò chủ máy từ web ("Cho thuê máy của tôi"), cùng quy tắc với đăng nhập từ tray.
@@ -235,10 +246,14 @@ export class PilotAccounts {
       if (busy) throw new PilotError(409, 'PC của chủ máy này đang có phiên hoặc chờ xác nhận sạch');
       if (this.db.prepare('DELETE FROM pilot_owners WHERE discord=?').run(discord).changes !== 1) return undefined;
       this.db.prepare('INSERT INTO pilot_owner_blocked VALUES(?) ON CONFLICT DO NOTHING').run(discord);
+      this.db.prepare('DELETE FROM owner_unreachable WHERE discord=?').run(discord);
       // Claim cũ đổi ngẫu nhiên (xem PilotHosts.release); đọc trước vì RETURNING trả giá trị mới.
       const pcs = this.db.prepare('SELECT agent,claim FROM pilot_pcs WHERE owner=?').all(discord);
       this.db.prepare('UPDATE pilot_pcs SET owner=NULL,enabled=0,claim=randomblob(32) WHERE owner=?').run(discord);
-      for (const pc of pcs) this.db.prepare('DELETE FROM pilot_tray_login WHERE claim=?').run(pc.claim as Uint8Array);
+      for (const pc of pcs) {
+        this.db.prepare('DELETE FROM pilot_tray_login WHERE claim=?').run(pc.claim as Uint8Array);
+        forgetOwnerState(this.db, String(pc.agent));
+      }
       return pcs.map((pc) => String(pc.agent));
     });
   }

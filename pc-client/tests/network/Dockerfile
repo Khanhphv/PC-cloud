@@ -14,6 +14,14 @@ COPY pc-server-nest/tsconfig.json ./
 COPY pc-server-nest/src ./src
 RUN npx tsc --rootDir . --outDir dist && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
+# Phần chuyển mạng của agent, chạy với Tailscale thật (agent-switch.sh).
+FROM golang:1.26-trixie AS agent
+WORKDIR /agent
+COPY pc-agent/go.mod pc-agent/go.sum ./
+RUN go mod download
+COPY pc-agent/internal ./internal
+RUN CGO_ENABLED=0 go test -c -o /hostsetup.test ./internal/hostsetup
+
 FROM debian:trixie-slim AS base
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       build-essential pkg-config qt6-base-dev qt6-declarative-dev libssl-dev libsdl2-dev \
@@ -42,5 +50,6 @@ COPY --from=server /server/node_modules /server/node_modules
 COPY --from=server /server/dist /server/dist
 COPY pc-server/headscale/config/config.yaml /etc/headscale/config.yaml
 COPY --from=app /build/it/tst_network /it/tst_network
-COPY pc-client/tests/network/start.sh pc-client/tests/network/keyserver.cjs pc-client/tests/network/sunshine.py /it/
+COPY --from=agent /hostsetup.test /it/hostsetup.test
+COPY pc-client/tests/network/start.sh pc-client/tests/network/agent-switch.sh pc-client/tests/network/keyserver.cjs pc-client/tests/network/sunshine.py /it/
 CMD ["bash", "/it/start.sh"]

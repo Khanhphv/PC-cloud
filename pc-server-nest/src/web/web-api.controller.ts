@@ -4,11 +4,14 @@ import { AgentSocket } from '../agent-socket';
 import { AgentTokens } from '../hosts/agent-tokens';
 import { AgentQueries } from '../operations/agent-queries';
 import { AttemptEvents } from '../pilot/attempt-events';
+import { OwnerContact } from '../pilot/owner-contact';
+import { DiscordGuild } from '../pilot/discord-guild';
 import { PilotAccounts } from '../pilot/pilot-accounts';
 import { replyAsync } from '../pilot/pilot-client.controller';
 import { PilotHosts } from '../pilot/pilot-hosts';
 import { PilotLeases } from '../pilot/pilot-leases';
 import { PilotSessions } from '../pilot/pilot-sessions';
+import { PeerRateLimit } from '../peer-limit';
 import { Settings } from '../settings';
 import { PilotError } from '../pilot/transaction';
 import { Telemetry } from '../telemetry';
@@ -18,6 +21,8 @@ import { WebAuth } from './web-auth';
 // API JSON cho SPA (pc-server-nest/web). Mỗi route kiểm tra phiên + vai trò ở server.
 @Controller('api/web')
 export class WebApiController {
+  private readonly messageLimit = new PeerRateLimit(5);
+
   constructor(
     private readonly auth: WebAuth,
     private readonly accounts: PilotAccounts,
@@ -30,6 +35,8 @@ export class WebApiController {
     private readonly telemetry: Telemetry,
     private readonly tokens: AgentTokens,
     private readonly settings: Settings,
+    private readonly contact: OwnerContact,
+    private readonly guild: DiscordGuild,
   ) {}
 
   // Công khai: trang giới thiệu cần biết đăng ký tự do và thanh toán có bật không để ghi đúng về lượt thử và tiền.
@@ -71,6 +78,28 @@ export class WebApiController {
     return replyAsync(response, async () => {
       const user = this.auth.require(request, 'owner');
       return this.hosts.ownerPcs(user.discord, this.live);
+    });
+  }
+
+  // Bot có nhắn riêng được cho chủ máy không, để trang này nhắc họ vào server Discord hoặc mở tin nhắn.
+  @Get('host/discord')
+  discord(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request, 'owner');
+      return { state: await this.contact.state(user.discord), invite: this.guild.invite };
+    });
+  }
+
+  // Chủ máy sửa cài đặt Discord xong thì gửi thử một tin.
+  @Post('host/discord/test')
+  testDiscord(@Req() request: IncomingMessage, @Res() response: ServerResponse) {
+    return replyAsync(response, async () => {
+      const user = this.auth.require(request, 'owner');
+      this.messageLimit.require(request, response, this.settings.proxySecret);
+      const result = this.settings.discord.botToken
+        ? await this.contact.message(user.discord, 'PC Cloud nhắn được cho bạn rồi. Bạn sẽ nhận tin ở đây khi PC cần xử lý.') : 'failed';
+      if (result === 'failed') throw new PilotError(503, 'Discord đang bận, thử lại sau.', 'discord_unavailable');
+      return { sent: result === 'sent' };
     });
   }
 

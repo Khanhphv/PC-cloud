@@ -49,6 +49,7 @@ class SelectionTests(unittest.TestCase):
             (["pc-server/headscale/docker-compose.yml"], False, True),
             (["pc-server/main.go"], False, False),
             (["pc-agent/internal/hostsetup/hostsetup.go"], False, True),
+            (["pc-agent/internal/hostsetup/tailnet_switch.go"], False, True),
             (["pc-agent/main.go"], False, False),
             # main-release chờ bài này: bị bỏ qua thì bản build main cũng bị bỏ qua.
             (["pc-agent/main.go"], True, True),

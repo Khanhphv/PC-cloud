@@ -233,7 +233,7 @@ test('real responses match the documented schemas', async (t) => {
     // offers rỗng vì PC đang chờ dọn; Offer đã so ở lần hỏi phiên có catalog.
     check('GET /api/web/renter/overview', { headers: renter }, ['offers']),
     ...['info', 'me', 'renter/wallet', 'renter/entries', 'renter/rentals'].map((path) => check('GET /api/web/' + path, { headers: renter })),
-    ...['host/pcs', 'host/revenue'].map((path) => check('GET /api/web/' + path, { headers: owner })),
+    ...['host/pcs', 'host/discord', 'host/revenue'].map((path) => check('GET /api/web/' + path, { headers: owner })),
     ...['metrics', 'network'].map((name) => check(`GET /api/web/host/pcs/{agent}/${name}`, { path: '/api/web/host/pcs/host-1/' + name, headers: owner })),
     ...['me', 'admin/users', 'admin/grants', 'admin/overview', 'admin/pcs', 'admin/finance', 'admin/finance/pending', 'admin/finance/bank', 'admin/finance/rentals', 'admin/finance/fees',
       'admin/logs/server', 'admin/logs/devices', 'admin/crashes', 'admin/updates'].map((path) => check('GET /api/web/' + path, { headers: admin }, ['entries'])),
