@@ -763,6 +763,21 @@ test('SPA is served under /app with a strict CSP and asset paths cannot escape t
   const asset = await fetch(url + '/app/assets/app-1.js');
   assert.equal(asset.headers.get('content-type'), 'text/javascript; charset=utf-8');
   assert.equal((await fetch(url + '/app/assets/..%2F..%2Fpilot.db')).status, 404);
+  // Safari chỉ phát video khi server trả được từng đoạn (Range → 206).
+  writeFileSync(join(dir, 'assets', 'intro-1.mp4'), '0123456789');
+  const video = (range?: string) => fetch(url + '/app/assets/intro-1.mp4', { headers: range ? { range } : {} });
+  const whole = await video();
+  assert.deepEqual([whole.status, whole.headers.get('content-type'), whole.headers.get('accept-ranges'), whole.headers.get('content-length')], [200, 'video/mp4', 'bytes', '10']);
+  assert.equal(await whole.text(), '0123456789');
+  for (const [range, body, contentRange] of [['bytes=0-1', '01', 'bytes 0-1/10'], ['bytes=4-', '456789', 'bytes 4-9/10'], ['bytes=-3', '789', 'bytes 7-9/10'], ['bytes=8-99', '89', 'bytes 8-9/10']]) {
+    const part = await video(range);
+    assert.deepEqual([part.status, part.headers.get('content-range'), await part.text()], [206, contentRange, body], range);
+  }
+  for (const range of ['bytes=10-', 'bytes=-0']) {
+    const outside = await video(range);
+    assert.deepEqual([outside.status, outside.headers.get('content-range'), await outside.text()], [416, 'bytes */10', ''], range);
+  }
+  for (const range of ['bytes=5-2', 'bytes=-', 'bytes=0-1,4-5', 'items=0-1']) assert.equal((await video(range)).status, 200, 'Range sai cú pháp hoặc nhiều đoạn thì trả cả file: ' + range);
   const landing = await fetch(url + '/', { redirect: 'manual' });
   assert.equal(landing.status, 200, 'trang giới thiệu, không chuyển sang đăng nhập');
   assert.match(await landing.text(), /id="root"/);

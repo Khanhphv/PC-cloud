@@ -31,6 +31,12 @@ export const siteText = {
     'Sign in with Discord. During the pilot, renters need an invitation from an admin.',
     '使用 Discord 登录。试运营阶段，租用者需由管理员邀请。',
   ],
+  'hero.video': ['Video giới thiệu PC Cloud, 36 giây', 'PC Cloud intro video, 36 seconds, in Vietnamese', 'PC Cloud 介绍视频，36 秒，越南语'],
+  'hero.videoNote': [
+    'PC Cloud trong 36 giây. Tên máy, giá và số liệu trong video là minh họa.',
+    'PC Cloud in 36 seconds, in Vietnamese. PC names, prices and figures in the video are examples.',
+    '36 秒了解 PC Cloud（越南语）。视频中的主机名称、价格和数据仅为示例。',
+  ],
   'hero.cleanTitle': ['{name} chờ dọn máy', '{name} needs cleanup', '{name} 待清理'],
   'hero.cleanText': ['Xác nhận sạch để cho thuê tiếp', 'Confirm it is clean to rent it out again', '确认清理完成后即可继续出租'],
 

@@ -4,6 +4,8 @@ import { langChoice, LanguageSwitch, rich } from '../i18n';
 import { Brand, Icon } from '../icons';
 import { useInfo } from '../info';
 import { dashboardHref, t } from '../lib/i18n';
+import introPoster from '../assets/gioi-thieu.jpg';
+import introVideo from '../assets/gioi-thieu.mp4';
 
 const releasesUrl = 'https://github.com/Khanhphv/pc-cloud/releases';
 // Trang giới thiệu ở domain khác web quản lý nên không chung cookie: link phải mang theo ngôn ngữ.
@@ -86,6 +88,13 @@ export function LandingPage() {
             <p className="tone-yellow"><Icon name="alert" /><span><b>{t('hero.cleanTitle', { name: 'SG-01' })}</b><br />{t('hero.cleanText')}</span></p>
           </div>
         </section>
+        {/* Video nói có lượt đầu miễn phí và tính tiền theo phút: chỉ hiện khi server đang bật cả hai. */}
+        {openSignup && payments && (
+          <section className="landing-video" aria-label={t('hero.video')}>
+            <video controls playsInline preload="none" width={1920} height={1080} poster={introPoster} src={introVideo} aria-label={t('hero.video')} />
+            <p className="landing-note">{t('hero.videoNote')}</p>
+          </section>
+        )}
         <section id="nguoi-choi" className="landing-white">
           <div className="landing-split">
             <div><div className="eyebrow landing-blue">{t('play.eyebrow')}</div><h2>{t('play.title')}</h2><p>{t('play.text')}</p></div>
